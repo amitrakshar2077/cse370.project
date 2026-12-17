@@ -1,0 +1,37 @@
+---
+import Base from '../layouts/Base.astro';
+import PartTable from '../components/PartTable.astro';
+import SqlNote from '../components/SqlNote.astro';
+import { searchParts, SQL_SEARCH } from '../lib/queries';
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
+const results = q ? await searchParts(q) : [];
+---
+
+<Base title={q ? `“${q}”` : 'Search'}>
+  {!q ? (
+    <>
+      <h1>Search parts</h1>
+      <p class="muted lead">Type a part name, a value like 10k, or a package like DIP-8 in the box above.</p>
+    </>
+  ) : (
+    <>
+      <h1>{results.length} {results.length === 1 ? 'result' : 'results'} for “{q}”</h1>
+      {results.length > 0 ? (
+        <div class="results">
+          <PartTable parts={results} caption={`Search results for ${q}`} showCategory />
+        </div>
+      ) : (
+        <p class="panel lead">
+          No part name, description, package or category matches “{q}”. Try a shorter word, or <a href="/">browse the drawers</a>.
+        </p>
+      )}
+      <SqlNote statements={[{ label: 'Search (the term is bound as a parameter, never pasted into SQL)', sql: SQL_SEARCH }]} />
+    </>
+  )}
+</Base>
+
+<style>
+  h1 { margin-bottom: 1.25rem; }
+  .lead { max-width: 44rem; }
+</style>

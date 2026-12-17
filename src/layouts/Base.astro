@@ -1,0 +1,126 @@
+---
+import '@fontsource-variable/archivo/wdth.css';
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+
+const { title, description = 'Electronic components sorted into drawers: resistors, capacitors, ICs, microcontrollers, sensors and modules.' } = Astro.props;
+const q = Astro.url.searchParams.get('q') ?? '';
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="description" content={description} />
+    <title>{title ? `${title} | Electro2077` : 'Electro2077'}</title>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <div class="bar">
+        <a class="wordmark" href="/">Electro2077</a>
+        <form class="search" action="/search" method="get" role="search">
+          <label class="visually-hidden" for="q">Search parts</label>
+          <input id="q" name="q" type="search" value={q} placeholder="Search parts, e.g. ESP32 or 10k" autocomplete="off" />
+          <button type="submit">Search</button>
+        </form>
+      </div>
+    </header>
+    <main id="content">
+      <slot />
+    </main>
+    <footer class="site-footer">
+      <p>Electro2077 is a CSE370 database project.</p>
+    </footer>
+  </body>
+</html>
+
+<style>
+  .skip {
+    position: absolute;
+    left: 1rem;
+    top: -3rem;
+    background: var(--tape);
+    color: var(--ink);
+    padding: 0.5rem 0.8rem;
+    z-index: 10;
+  }
+  .skip:focus { top: 0.5rem; }
+
+  .site-header {
+    background: var(--ink);
+    color: var(--face);
+    border-bottom: 4px solid var(--steel-deep);
+  }
+  .bar {
+    max-width: var(--page);
+    margin: 0 auto;
+    padding: 0.9rem 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+  }
+  .wordmark {
+    color: var(--face);
+    text-decoration: none;
+    font-size: 1.6rem;
+    font-weight: 800;
+    font-stretch: var(--wide);
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  .wordmark:focus-visible { outline-color: var(--tape); }
+
+  .search {
+    margin-left: auto;
+    display: flex;
+    flex: 1 1 18rem;
+    max-width: 30rem;
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 1rem;
+    padding: 0.55rem 0.8rem;
+    border: 2px solid var(--face);
+    border-right: 0;
+    border-radius: var(--radius-small) 0 0 var(--radius-small);
+    background: var(--face);
+    color: var(--ink);
+  }
+  .search button {
+    font: inherit;
+    font-weight: 700;
+    font-stretch: var(--narrow);
+    font-size: 1rem;
+    padding: 0 1rem;
+    border: 2px solid var(--tape);
+    border-radius: 0 var(--radius-small) var(--radius-small) 0;
+    background: var(--tape);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .search input:focus-visible,
+  .search button:focus-visible {
+    outline: 3px solid var(--tape);
+    outline-offset: 2px;
+  }
+
+  .site-footer {
+    border-top: 1px solid var(--steel-deep);
+    padding: 1.5rem 1.25rem 2rem;
+    max-width: var(--page);
+    margin: 0 auto;
+    width: 100%;
+    color: var(--ink-soft);
+    font-size: var(--fs-small);
+  }
+</style>

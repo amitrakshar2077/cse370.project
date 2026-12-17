@@ -1,0 +1,45 @@
+---
+import type { Crumb } from '../lib/queries';
+
+interface Props {
+  path: Crumb[];
+  /** Link the last crumb too (true on component pages, where the page itself is not a category). */
+  linkLast?: boolean;
+}
+
+const { path, linkLast = false } = Astro.props;
+---
+
+<nav aria-label="Breadcrumb">
+  <ol>
+    <li><a href="/">All drawers</a></li>
+    {path.map((c, i) => {
+      const last = i === path.length - 1;
+      return (
+        <li>
+          {last && !linkLast
+            ? <span aria-current="page">{c.name}</span>
+            : <a href={`/category/${c.category_id}`}>{c.name}</a>}
+        </li>
+      );
+    })}
+  </ol>
+</nav>
+
+<style>
+  ol {
+    list-style: none;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    font-size: 0.95rem;
+  }
+  li + li::before {
+    content: '/';
+    color: var(--ink-soft);
+    margin-right: 0.35rem;
+  }
+  [aria-current] { color: var(--ink-soft); }
+</style>

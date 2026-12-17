@@ -1,0 +1,131 @@
+---
+import Base from '../../layouts/Base.astro';
+import Breadcrumb from '../../components/Breadcrumb.astro';
+import Drawer from '../../components/Drawer.astro';
+import PartTable from '../../components/PartTable.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import {
+  categoryDrawers, categoryPath, isSortKey, partsInCategory, sqlPartsInCategory,
+  SQL_CATEGORY_DRAWERS, SQL_CATEGORY_PATH, type SortKey,
+} from '../../lib/queries';
+
+const id = Number(Astro.params.id);
+if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
+
+const sortParam = Astro.url.searchParams.get('sort');
+const sort: SortKey = isSortKey(sortParam) ? sortParam : 'name';
+const inStockOnly = Astro.url.searchParams.get('stock') === 'in';
+
+const [path, children, parts] = await Promise.all([
+  categoryPath(id),
+  categoryDrawers(id),
+  partsInCategory(id, sort, inStockOnly),
+]);
+if (path.length === 0) return Astro.rewrite('/404');
+
+const current = path[path.length - 1];
+const sorts: [SortKey, string][] = [
+  ['name', 'Name'],
+  ['price-asc', 'Price, low to high'],
+  ['price-desc', 'Price, high to low'],
+  ['stock', 'Most in stock'],
+];
+---
+
+<Base title={current.name}>
+  <Breadcrumb path={path} />
+  <h1 class="tape title">{current.name}</h1>
+
+  {children.length > 0 && (
+    <section class="section" aria-labelledby="inside">
+      <h2 id="inside">Inside this drawer</h2>
+      <div class="drawers">
+        {children.map((c) => <Drawer category={c} size="small" />)}
+      </div>
+    </section>
+  )}
+
+  <section class="section" aria-labelledby="parts">
+    <div class="parts-head">
+      <h2 id="parts">
+        {parts.length} {parts.length === 1 ? 'part' : 'parts'}
+        {children.length > 0 && <span class="muted"> in {current.name.toLowerCase()} and below</span>}
+      </h2>
+      <form method="get" class="filters">
+        <label>
+          Sort by
+          <select name="sort">
+            {sorts.map(([value, label]) => (
+              <option value={value} selected={value === sort}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <label class="check">
+          <input type="checkbox" name="stock" value="in" checked={inStockOnly} />
+          In stock only
+        </label>
+        <button type="submit">Apply</button>
+      </form>
+    </div>
+
+    {parts.length > 0 ? (
+      <PartTable parts={parts} caption={`Parts in ${current.name}`} showCategory={children.length > 0} />
+    ) : (
+      <p class="panel empty">
+        {inStockOnly
+          ? <>Nothing here is in stock right now. <a href={`/category/${id}`}>Show out-of-stock parts too</a>.</>
+          : <>No parts are filed in this drawer yet. <a href="/">Browse the other drawers</a>.</>}
+      </p>
+    )}
+  </section>
+
+  <SqlNote statements={[
+    { label: 'Breadcrumb: walk up the parent_id chain', sql: SQL_CATEGORY_PATH },
+    { label: 'Subcategory drawers (parent_id = this category)', sql: SQL_CATEGORY_DRAWERS },
+    { label: 'Parts in this category and every category below it', sql: sqlPartsInCategory(sort, inStockOnly) },
+  ]} />
+</Base>
+
+<style>
+  .title { font-size: var(--fs-h1); padding: 0.2em 0.5em 0.24em; }
+  .drawers {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+    gap: 0.75rem;
+  }
+  .parts-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+  .parts-head h2 { margin: 0; }
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.9rem;
+    font-size: 0.95rem;
+  }
+  .filters label { display: flex; align-items: center; gap: 0.45rem; }
+  select, button {
+    font: inherit;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--steel-deep);
+    border-radius: var(--radius-small);
+    background: var(--face);
+    color: var(--ink);
+  }
+  button {
+    font-weight: 700;
+    font-stretch: var(--narrow);
+    background: var(--ink);
+    color: var(--face);
+    border-color: var(--ink);
+    cursor: pointer;
+  }
+  .check input { width: 1.05rem; height: 1.05rem; accent-color: var(--link); }
+  .empty { max-width: 40rem; }
+</style>

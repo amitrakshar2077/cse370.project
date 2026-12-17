@@ -1,16 +1,129 @@
 ---
+import Base from '../layouts/Base.astro';
+import Drawer from '../components/Drawer.astro';
+import SqlNote from '../components/SqlNote.astro';
+import {
+  categoryDrawers, lowStock, recentPriceChanges, totals,
+  SQL_CATEGORY_DRAWERS, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS,
+} from '../lib/queries';
+import { date, stock, taka } from '../lib/format';
+
+const [drawers, low, changes, count] = await Promise.all([
+  categoryDrawers(null),
+  lowStock(),
+  recentPriceChanges(),
+  totals(),
+]);
 ---
 
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="viewport" content="width=device-width" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
-	</head>
-	<body>
-		<h1>Astro</h1>
-	</body>
-</html>
+<Base>
+  <section class="intro">
+    <h1>Drawers/Categories</h1>
+    <p class="muted">
+      {count.parts} parts across {count.categories} categories.
+    </p>
+  </section>
+
+  <section class="cabinet" aria-label="Categories">
+    <div class="drawers">
+      {drawers.map((c) => <Drawer category={c} />)}
+    </div>
+  </section>
+
+  <div class="lists">
+    <section class="section">
+      <h2>Running low</h2>
+      {low.length === 0 ? (
+        <p class="muted">Every part has at least 10 in stock.</p>
+      ) : (
+        <ul class="rows panel">
+          {low.map((p) => {
+            const s = stock(p.stock_qty);
+            return (
+              <li>
+                <a href={`/component/${p.component_id}`}>{p.name}</a>
+                <span class="stock" data-level={s.level}>{s.text}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+
+    <section class="section">
+      <h2>Recent price changes</h2>
+      {changes.length === 0 ? (
+        <p class="muted">No price has changed yet.</p>
+      ) : (
+        <ul class="rows panel">
+          {changes.map((c) => {
+            const up = c.new_price > c.old_price;
+            return (
+              <li>
+                <span>
+                  <a href={`/component/${c.component_id}`}>{c.name}</a>
+                  <span class="when muted">{date(c.changed_at)}</span>
+                </span>
+                <span class="change" data-up={up}>
+                  <s>{taka(c.old_price)}</s> {taka(c.new_price)}
+                  <span class="visually-hidden">{up ? '(price went up)' : '(price went down)'}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  </div>
+
+  <SqlNote statements={[
+    { label: 'Top-level drawers, with part counts across each subtree (parent_id = NULL)', sql: SQL_CATEGORY_DRAWERS },
+    { label: 'Totals', sql: SQL_TOTALS },
+    { label: 'Running low (the long SELECT also works out each part’s subtype)', sql: SQL_LOW_STOCK },
+    { label: 'Recent price changes', sql: SQL_RECENT_PRICE_CHANGES },
+  ]} />
+</Base>
+
+<style>
+  .intro { margin-bottom: 1.75rem; }
+  .intro h1 { max-width: 18ch; margin-bottom: 0.6rem; }
+
+  /* The cabinet: a steel frame around a grid of drawers. */
+  .cabinet {
+    background: linear-gradient(#cfd7de, #c3ccd4);
+    border: 1px solid #aab5bf;
+    border-radius: 10px;
+    padding: 0.9rem;
+    box-shadow: inset 0 1px 0 #e9eef2, 0 3px 0 #aab5bf;
+  }
+  .drawers {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
+    gap: 0.75rem;
+  }
+
+  .lists {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    column-gap: 2rem;
+  }
+  .rows {
+    list-style: none;
+    margin: 0;
+    padding: 0.4rem 1.2rem;
+  }
+  .rows li {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--steel);
+  }
+  .rows li:last-child { border-bottom: 0; }
+  .when { display: block; font-size: var(--fs-small); }
+  .change { font-weight: 650; white-space: nowrap; }
+  .change s { font-weight: 400; color: var(--ink-soft); margin-right: 0.3rem; }
+  .change[data-up='true'] { color: var(--out); }
+  .change[data-up='false'] { color: var(--ok); }
+</style>

@@ -1,0 +1,81 @@
+---
+// One category, drawn as a drawer in the parts cabinet (CSS only).
+import type { CategoryCount } from '../lib/queries';
+
+interface Props {
+  category: CategoryCount;
+  size?: 'large' | 'small';
+}
+
+const { category, size = 'large' } = Astro.props;
+const children = category.child_names ? category.child_names.split('|') : [];
+const parts = category.part_count;
+const out = parts - category.in_stock_count;
+---
+
+<a class:list={['drawer', size]} href={`/category/${category.category_id}`}>
+  <span class="tape label">{category.name}</span>
+  <span class="count">
+    {parts === 0 ? 'Empty for now' : `${parts} ${parts === 1 ? 'part' : 'parts'}`}{out > 0 && (
+      <span class="muted">{`, ${out} out of stock`}</span>
+    )}
+  </span>
+  {size === 'large' && children.length > 0 && (
+    <span class="children">{children.join(', ')}</span>
+  )}
+  <span class="pull" aria-hidden="true"></span>
+</a>
+
+<style>
+  .drawer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 1rem 1rem 2.6rem;
+    background: var(--face);
+    border: 1px solid var(--steel-deep);
+    border-radius: var(--radius-drawer);
+    box-shadow:
+      inset 0 0 0 4px #fff,
+      inset 0 0 0 5px #e6ebef,
+      0 2px 0 var(--steel-deep);
+    color: var(--ink);
+    text-decoration: none;
+    transition: transform 160ms ease-out, box-shadow 160ms ease-out;
+  }
+  .drawer:hover,
+  .drawer:focus-visible {
+    /* the drawer slides out toward you */
+    transform: translateY(-3px);
+    box-shadow:
+      inset 0 0 0 4px #fff,
+      inset 0 0 0 5px #e6ebef,
+      0 7px 0 var(--steel-deep),
+      0 12px 18px rgb(26 36 48 / 0.12);
+  }
+  .label { align-self: flex-start; font-size: 1.2rem; }
+  .small .label { font-size: 1.02rem; }
+
+  .count { font-weight: 600; }
+  .children {
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+    line-height: 1.4;
+  }
+
+  .pull {
+    position: absolute;
+    left: 50%;
+    bottom: 0.9rem;
+    width: 3.2rem;
+    height: 0.55rem;
+    translate: -50% 0;
+    border-radius: 999px;
+    background: linear-gradient(#aeb9c3, #8796a4);
+    box-shadow: 0 1px 0 #fff;
+  }
+
+  .small { padding-bottom: 2.2rem; }
+  .small .pull { width: 2.4rem; height: 0.45rem; bottom: 0.75rem; }
+</style>

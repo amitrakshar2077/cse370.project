@@ -3,11 +3,12 @@ dist/
 
 # generated types
 .astro/
-.vscode/
+
 
 # REYNEP's stuffs
-.drawio
 .drawio/
+.claude/
+.vscode/
 
 # dependencies
 node_modules/

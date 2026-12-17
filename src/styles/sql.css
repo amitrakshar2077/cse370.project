@@ -1,0 +1,27 @@
+/* SQL syntax colours, from REYNEP's GitHub Dark theme
+   (BRAC/.rey/.astro.220/src/code.themes/rey.github.dark.json).
+   Class names come from src/lib/sql-highlight.ts via SqlNote.astro. */
+
+.sql-code {
+  display: block;
+  margin: 0;
+  padding: 1rem 1.1rem;
+  overflow-x: auto;
+  background: #24292e;
+  color: #dadada;
+  border-radius: var(--radius-drawer);
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  /* show <=>, >=, <> as typed, not as joined arrow glyphs */
+  font-variant-ligatures: none;
+  font-feature-settings: 'calt' 0, 'liga' 0;
+}
+
+.sql-code .k { color: #f97482; }                     /* keywords */
+.sql-code .f { color: #d1a7ff; }                     /* functions */
+.sql-code .s { color: #a5d6ff; }                     /* strings */
+.sql-code .n { color: #79c0ff; }                     /* numbers */
+.sql-code .c { color: #959da5; font-style: italic; } /* comments */
+.sql-code .p { color: #ffa657; font-weight: 700; }   /* ? placeholders */
+.sql-code .q { color: #ffa657; }                     /* `quoted` names */

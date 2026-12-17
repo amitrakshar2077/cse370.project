@@ -1,0 +1,60 @@
+---
+import type { PartRow } from '../lib/queries';
+import { keySpec, stock, taka } from '../lib/format';
+
+interface Props {
+  parts: PartRow[];
+  caption: string;
+  showCategory?: boolean;
+}
+
+const { parts, caption, showCategory = false } = Astro.props;
+---
+
+<div class="table-wrap">
+  <table>
+    <caption class="visually-hidden">{caption}</caption>
+    <thead>
+      <tr>
+        <th scope="col">Part</th>
+        <th scope="col">Key spec</th>
+        {showCategory && <th scope="col">Category</th>}
+        <th scope="col">Package</th>
+        <th scope="col">Stock</th>
+        <th scope="col" class="num">Price</th>
+      </tr>
+    </thead>
+    <tbody>
+      {parts.map((p) => {
+        const s = stock(p.stock_qty);
+        return (
+          <tr>
+            <td>
+              <a class="part" href={`/component/${p.component_id}`}>{p.name}</a>
+              <span class="kind">{p.kind}</span>
+            </td>
+            <td>{keySpec(p)}</td>
+            {showCategory && (
+              <td><a href={`/category/${p.category_id}`}>{p.category_name}</a></td>
+            )}
+            <td>{p.package ?? '—'}</td>
+            <td><span class="stock" data-level={s.level}>{s.text}</span></td>
+            <td class="num price">{taka(p.price)}</td>
+          </tr>
+        );
+      })}
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .part { font-weight: 650; }
+  .kind {
+    display: block;
+    font-size: var(--fs-small);
+    color: var(--ink-soft);
+  }
+  .price { font-weight: 700; white-space: nowrap; }
+  td { min-width: 6rem; }
+  td:first-child { min-width: 14rem; }
+</style>

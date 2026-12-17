@@ -1,0 +1,157 @@
+/* Electro2077 · "Parts Cabinet" theme
+   The store is a small-parts cabinet: steel frame, white drawer fronts,
+   yellow label-maker tape for names. One typeface, Archivo, whose width
+   axis does the work: wide for the wordmark, condensed for labels. */
+
+:root {
+  /* palette */
+  --steel: #dce3e8;        /* cabinet body, page background */
+  --steel-deep: #c3ccd4;   /* frame edges, rails */
+  --face: #f7fafb;         /* drawer fronts, panels */
+  --tape: #f2c230;         /* label-maker tape */
+  --ink: #1a2430;          /* text */
+  --ink-soft: #4d5a68;     /* secondary text (7.0:1 on --face) */
+  --link: #1b4f9c;
+  --ok: #2f7d4f;
+  --low: #8a5200;
+  --out: #b3261e;
+
+  /* type scale: 17px base, ratio 1.25 */
+  --fs-small: 0.8rem;
+  --fs-body: 1.0625rem;
+  --fs-h3: 1.33rem;
+  --fs-h2: 1.66rem;
+  --fs-h1: 2.6rem;
+  --fs-price: 2.1rem;
+
+  --font: 'Archivo Variable', 'Archivo', system-ui, sans-serif;
+  --wide: 125%;
+  --narrow: 72%;
+
+  --page: 74rem;
+  --gap: 1.5rem;
+  --radius-drawer: 6px;
+  --radius-small: 3px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  font-family: var(--font);
+  font-size: 100%;
+  color: var(--ink);
+  background: var(--steel);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+h1, h2, h3 {
+  line-height: 1.15;
+  margin: 0;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+h1 { font-size: var(--fs-h1); font-stretch: 88%; }
+h2 { font-size: var(--fs-h2); font-stretch: 88%; }
+h3 { font-size: var(--fs-h3); }
+
+p { margin: 0; max-width: 68ch; }
+
+a { color: var(--link); text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+
+:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+  border-radius: var(--radius-small);
+}
+
+/* Label-maker tape: the one recurring signature. */
+.tape {
+  display: inline-block;
+  background: var(--tape);
+  color: var(--ink);
+  font-stretch: var(--narrow);
+  font-weight: 700;
+  line-height: 1.1;
+  padding: 0.28em 0.6em 0.3em;
+  border-radius: 2px;
+  box-shadow: 0 1px 0 rgb(26 36 48 / 0.25);
+}
+
+.muted { color: var(--ink-soft); }
+
+.panel {
+  background: var(--face);
+  border: 1px solid var(--steel-deep);
+  border-radius: var(--radius-drawer);
+  padding: 1.25rem 1.4rem;
+}
+
+.section { margin-top: 3rem; }
+.section > h2 { margin-bottom: 1rem; }
+
+/* Stock status: colour plus words, never colour alone. */
+.stock { font-weight: 600; white-space: nowrap; }
+.stock[data-level='ok']  { color: var(--ok); }
+.stock[data-level='low'] { color: var(--low); }
+.stock[data-level='out'] { color: var(--out); }
+
+/* Data tables */
+.table-wrap { overflow-x: auto; border-radius: var(--radius-drawer); }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--face);
+  border: 1px solid var(--steel-deep);
+}
+th, td {
+  text-align: left;
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid var(--steel);
+  vertical-align: top;
+}
+th {
+  font-size: var(--fs-small);
+  font-weight: 650;
+  font-stretch: var(--narrow);
+  color: var(--ink-soft);
+  background: #eef2f5;
+}
+td.num, th.num { text-align: right; }
+tbody tr:last-child td { border-bottom: 0; }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  :root { --fs-h1: 2rem; --fs-h2: 1.4rem; --fs-price: 1.75rem; }
+  main { padding-top: 1.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

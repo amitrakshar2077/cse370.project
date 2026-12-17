@@ -1,0 +1,203 @@
+---
+import Base from '../../layouts/Base.astro';
+import Breadcrumb from '../../components/Breadcrumb.astro';
+import PartTable from '../../components/PartTable.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import {
+  categoryPath, part, partAlternatives, partImages, partPins, partPriceHistory,
+  SQL_ALTERNATIVES, SQL_CATEGORY_PATH, SQL_IMAGES, SQL_PART, SQL_PINS, SQL_PRICE_HISTORY,
+} from '../../lib/queries';
+import { date, specRows, stock, taka } from '../../lib/format';
+
+const id = Number(Astro.params.id);
+if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
+
+const p = await part(id);
+if (!p) return Astro.rewrite('/404');
+
+const [path, images, pins, history, alternatives] = await Promise.all([
+  categoryPath(p.category_id),
+  partImages(id),
+  partPins(id),
+  partPriceHistory(id),
+  partAlternatives(id),
+]);
+
+const s = stock(p.stock_qty);
+const specs: [string, string][] = [
+  ...specRows(p),
+  ['Package', p.package ?? 'Not listed'],
+  ['Category', p.category_name],
+];
+---
+
+<Base title={p.name} description={p.description ?? undefined}>
+  <Breadcrumb path={path} linkLast />
+
+  <article class="part">
+    <div class="photo">
+      {images.length > 0 ? (
+        <>
+          <img src={images[0]} alt={p.name} width="640" height="480" />
+          {images.length > 1 && (
+            <ul class="thumbs">
+              {images.slice(1).map((src) => (
+                <li><img src={src} alt="" width="120" height="90" loading="lazy" /></li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : (
+        <div class="no-photo">
+          <span>No photo yet</span>
+        </div>
+      )}
+    </div>
+
+    <div class="summary">
+      <span class="tape kind">{p.kind}</span>
+      <h1>{p.name}</h1>
+      <p class="price">{taka(p.price)}</p>
+      <p class="stock" data-level={s.level}>{s.text}</p>
+      {p.description && <p class="desc">{p.description}</p>}
+      <p class="datasheet">
+        {p.datasheet
+          ? <a href={p.datasheet} rel="noopener" target="_blank">Open the datasheet (PDF, new tab)</a>
+          : <span class="muted">No datasheet on file.</span>}
+      </p>
+    </div>
+  </article>
+
+  <section class="section" aria-labelledby="specs">
+    <h2 id="specs">Specifications</h2>
+    <dl class="specs panel">
+      {specs.map(([k, v]) => (
+        <div><dt>{k}</dt><dd>{v}</dd></div>
+      ))}
+    </dl>
+  </section>
+
+  {pins.length > 0 && (
+    <section class="section" aria-labelledby="pins">
+      <h2 id="pins">Pinout</h2>
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">Pins of {p.name}</caption>
+          <thead>
+            <tr><th scope="col" class="num">Pin</th><th scope="col">Label</th><th scope="col">What it does</th></tr>
+          </thead>
+          <tbody>
+            {pins.map((pin) => (
+              <tr><td class="num">{pin.pin_no}</td><td class="pin-label">{pin.label}</td><td>{pin.function}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )}
+
+  <section class="section" aria-labelledby="history">
+    <h2 id="history">Price history</h2>
+    {history.length === 0 ? (
+      <p class="muted">The price hasn’t changed since this part was listed.</p>
+    ) : (
+      <div class="table-wrap narrow">
+        <table>
+          <caption class="visually-hidden">Price changes for {p.name}</caption>
+          <thead>
+            <tr><th scope="col">Date</th><th scope="col" class="num">Was</th><th scope="col" class="num">Became</th></tr>
+          </thead>
+          <tbody>
+            {history.map((h) => (
+              <tr>
+                <td>{date(h.changed_at)}</td>
+                <td class="num muted">{taka(h.old_price)}</td>
+                <td class="num"><strong>{taka(h.new_price)}</strong></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+
+  {alternatives.length > 0 && (
+    <section class="section" aria-labelledby="alts">
+      <h2 id="alts">Alternatives</h2>
+      <PartTable parts={alternatives} caption={`Alternatives to ${p.name}`} />
+    </section>
+  )}
+
+  <SqlNote statements={[
+    { label: 'The part, with its subtype columns', sql: SQL_PART },
+    { label: 'Breadcrumb', sql: SQL_CATEGORY_PATH },
+    { label: 'Photos (COMPONENT_IMAGE)', sql: SQL_IMAGES },
+    { label: 'Pinout (PIN)', sql: SQL_PINS },
+    { label: 'Price history (filled by trigger trg_component_price_log)', sql: SQL_PRICE_HISTORY },
+    { label: 'Alternatives (alternative_of, both directions)', sql: SQL_ALTERNATIVES },
+  ]} />
+</Base>
+
+<style>
+  .part {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: 2.5rem;
+    align-items: start;
+  }
+  @media (max-width: 760px) {
+    .part { grid-template-columns: 1fr; gap: 1.5rem; }
+  }
+
+  .photo img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: contain;
+    background: var(--face);
+    border: 1px solid var(--steel-deep);
+    border-radius: var(--radius-drawer);
+  }
+  .no-photo {
+    aspect-ratio: 4 / 3;
+    display: grid;
+    place-items: center;
+    background: var(--face);
+    border: 2px dashed var(--steel-deep);
+    border-radius: var(--radius-drawer);
+    color: var(--ink-soft);
+    font-weight: 600;
+  }
+  .thumbs {
+    list-style: none;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    display: flex;
+    gap: 0.5rem;
+  }
+  .thumbs img { width: 5.5rem; }
+
+  .summary { display: flex; flex-direction: column; gap: 0.75rem; align-items: flex-start; }
+  .kind { font-size: 1rem; }
+  .price {
+    font-size: var(--fs-price);
+    font-weight: 800;
+    font-stretch: 110%;
+    line-height: 1;
+    margin-top: 0.25rem;
+  }
+  .desc { max-width: 52ch; }
+
+  .specs {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+    gap: 1rem 2rem;
+  }
+  .specs dt { font-size: var(--fs-small); color: var(--ink-soft); font-weight: 600; }
+  .specs dd { margin: 0.1rem 0 0; font-weight: 650; }
+
+  .pin-label { font-weight: 700; font-stretch: var(--narrow); }
+  .narrow { max-width: 34rem; }
+</style>
