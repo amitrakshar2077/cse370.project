@@ -6,7 +6,7 @@ import PartTable from '../../components/PartTable.astro';
 import SqlNote from '../../components/SqlNote.astro';
 import {
   categoryDrawers, categoryPath, isSortKey, partsInCategory, sqlPartsInCategory,
-  SQL_CATEGORY_DRAWERS, SQL_CATEGORY_PATH, type SortKey,
+  sqlCategoryDrawers, SQL_CATEGORY_PATH, type SortKey,
 } from '../../lib/queries';
 
 const id = Number(Astro.params.id);
@@ -81,7 +81,7 @@ const sorts: [SortKey, string][] = [
 
   <SqlNote statements={[
     { label: 'Breadcrumb: walk up the parent_id chain', sql: SQL_CATEGORY_PATH },
-    { label: 'Subcategory drawers (parent_id = this category)', sql: SQL_CATEGORY_DRAWERS },
+    { label: 'Subcategory drawers (parent_id = this category)', sql: sqlCategoryDrawers(false) },
     { label: 'Parts in this category and every category below it', sql: sqlPartsInCategory(sort, inStockOnly) },
   ]} />
 </Base>

@@ -54,7 +54,7 @@ INSERT INTO module (component_id, interface, input_voltage) VALUES
   (29, 'I²C', '3.3–5 V'), (30, 'I²C', '5 V'),
   (31, 'GPIO and PWM', '5–35 V'), (32, 'None (screw terminals)', '4–40 V');
 
-INSERT INTO pin (component_id, pin_no, label, `function`) VALUES
+INSERT INTO pin (component_id, pin_no, label, function) VALUES
   (9, 1, 'GND', 'Ground'),
   (9, 2, 'TRIG', 'Starts a timing cycle when pulled below ⅓ Vcc'),
   (9, 3, 'OUT', 'Output'),

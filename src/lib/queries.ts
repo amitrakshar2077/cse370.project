@@ -1,5 +1,7 @@
 // Every SQL statement the site runs lives here. Each page shows the statements it used,
 // so the SQL can be read next to the result it produced.
+// The statements run unchanged on MariaDB/MySQL and on PostgreSQL (see db.ts), so they
+// avoid dialect-only syntax such as <=>, GROUP_CONCAT and backtick-quoted names.
 import { query } from './db';
 
 export type Kind = 'Resistor' | 'Capacitor' | 'IC' | 'Microcontroller' | 'Sensor' | 'Module';
@@ -64,8 +66,9 @@ export interface PriceChange {
 /* ---------- Categories ---------- */
 
 // For every category under one parent (or every top-level one): how many parts sit
-// anywhere in its subtree, and the names of its direct children.
-export const SQL_CATEGORY_DRAWERS = `WITH RECURSIVE tree AS (
+// anywhere in its subtree.
+export function sqlCategoryDrawers(topLevel: boolean) {
+  return `WITH RECURSIVE tree AS (
   SELECT category_id AS root_id, category_id
   FROM category
   UNION ALL
@@ -75,19 +78,35 @@ export const SQL_CATEGORY_DRAWERS = `WITH RECURSIVE tree AS (
 )
 SELECT cat.category_id, cat.name, cat.parent_id,
        COUNT(co.component_id) AS part_count,
-       COUNT(CASE WHEN co.stock_qty > 0 THEN 1 END) AS in_stock_count,
-       (SELECT GROUP_CONCAT(ch.name ORDER BY ch.category_id SEPARATOR '|')
-          FROM category ch
-         WHERE ch.parent_id = cat.category_id) AS child_names
+       COUNT(CASE WHEN co.stock_qty > 0 THEN 1 END) AS in_stock_count
 FROM category cat
 JOIN tree t ON t.root_id = cat.category_id
 LEFT JOIN component co ON co.category_id = t.category_id
-WHERE cat.parent_id <=> ?
+WHERE ${topLevel ? 'cat.parent_id IS NULL' : 'cat.parent_id = ?'}
 GROUP BY cat.category_id, cat.name, cat.parent_id
 ORDER BY cat.category_id`;
+}
 
-export const categoryDrawers = (parentId: number | null) =>
-  query<CategoryCount>(SQL_CATEGORY_DRAWERS, [parentId]);
+// The direct children of each drawer, listed on its front.
+export const SQL_CHILD_NAMES = `SELECT ch.parent_id, ch.name
+FROM category ch
+JOIN category cat ON cat.category_id = ch.parent_id
+WHERE cat.parent_id IS NULL
+ORDER BY ch.category_id`;
+
+export async function categoryDrawers(parentId: number | null) {
+  const topLevel = parentId === null;
+  const [drawers, children] = await Promise.all([
+    query<CategoryCount>(sqlCategoryDrawers(topLevel), topLevel ? [] : [parentId]),
+    // only the large top-level drawers show their children's names
+    topLevel ? query<{ parent_id: number; name: string }>(SQL_CHILD_NAMES) : Promise.resolve([]),
+  ]);
+  for (const d of drawers) {
+    const names = children.filter((c) => c.parent_id === d.category_id).map((c) => c.name);
+    d.child_names = names.length ? names.join('|') : null;
+  }
+  return drawers;
+}
 
 // The chain from the top-level category down to this one, for the breadcrumb.
 export const SQL_CATEGORY_PATH = `WITH RECURSIVE up AS (
@@ -157,12 +176,14 @@ ORDER BY ${ORDER_BY[sort]}`;
 export const partsInCategory = (categoryId: number, sort: SortKey, inStockOnly: boolean) =>
   query<PartRow>(sqlPartsInCategory(sort, inStockOnly), [categoryId]);
 
+// LOWER() on both sides: MariaDB's LIKE ignores case, PostgreSQL's doesn't.
 export const SQL_SEARCH = `${PART_SELECT}
-WHERE co.name LIKE ? OR co.description LIKE ? OR co.package LIKE ? OR cat.name LIKE ?
+WHERE LOWER(co.name) LIKE ? OR LOWER(co.description) LIKE ?
+   OR LOWER(co.package) LIKE ? OR LOWER(cat.name) LIKE ?
 ORDER BY co.stock_qty = 0, co.name`;
 
 export function searchParts(term: string) {
-  const like = `%${term.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+  const like = `%${term.toLowerCase().replace(/[\\%_]/g, (c) => '\\' + c)}%`;
   return query<PartRow>(SQL_SEARCH, [like, like, like, like]);
 }
 
@@ -182,7 +203,7 @@ export const SQL_IMAGES = `SELECT image FROM component_image WHERE component_id 
 export const partImages = (id: number) =>
   query<{ image: string }>(SQL_IMAGES, [id]).then((rows) => rows.map((r) => r.image));
 
-export const SQL_PINS = `SELECT pin_no, label, \`function\`
+export const SQL_PINS = `SELECT pin_no, label, function
 FROM pin
 WHERE component_id = ?
 ORDER BY pin_no`;

@@ -15,7 +15,7 @@ Stack: Astro (server-rendered) + MySQL/MariaDB through `mysql2`.
 ```sh
 npm install
 npm run db:reset     # drops and recreates the electro2077 database, then loads sample data
-npm run dev          # http://localhost:4321 (use --port 4322 if that port is taken)
+npm run dev          # http://localhost:4322, and on your Wi-Fi at http://<this PC's IP>:4322
 ```
 
 ## Pages
@@ -31,9 +31,8 @@ Each page has a "SQL behind this page" section at the bottom that shows the exac
 
 ## Database
 
-- `db/schema.tables.db`: the tables for CATEGORY, COMPONENT, COMPONENT_IMAGE, PIN, PRICE_HISTORY and the six component subtypes (RESISTOR, CAPACITOR, IC, MICROCONTROLLER, SENSOR, MODULE).
-- `db/components.db`: the 32 COMPONENT rows. `db/data.db`: 22 categories, subtypes, pins and price history. Prices are in taka.
-- The `.db` files are plain SQL text, not SQLite files.
+- `db/schema.tables.sql`: the tables for CATEGORY, COMPONENT, COMPONENT_IMAGE, PIN, PRICE_HISTORY and the six component subtypes (RESISTOR, CAPACITOR, IC, MICROCONTROLLER, SENSOR, MODULE).
+- `db/components.sql`: the 32 COMPONENT rows. `db/data.sql`: 22 categories, subtypes, pins and price history. Prices are in taka.
 - The subtypes are a disjoint, total specialization: each component has exactly one subtype row.
 - Trigger `trg_component_price_log` adds a PRICE_HISTORY row whenever a component's price changes.
 - Category pages use recursive CTEs (`WITH RECURSIVE`) to walk the category tree.

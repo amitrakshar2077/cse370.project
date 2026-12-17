@@ -4,7 +4,7 @@ import Drawer from '../components/Drawer.astro';
 import SqlNote from '../components/SqlNote.astro';
 import {
   categoryDrawers, lowStock, recentPriceChanges, totals,
-  SQL_CATEGORY_DRAWERS, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS,
+  sqlCategoryDrawers, SQL_CHILD_NAMES, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS,
 } from '../lib/queries';
 import { date, stock, taka } from '../lib/format';
 
@@ -77,7 +77,8 @@ const [drawers, low, changes, count] = await Promise.all([
   </div>
 
   <SqlNote statements={[
-    { label: 'Top-level drawers, with part counts across each subtree (parent_id = NULL)', sql: SQL_CATEGORY_DRAWERS },
+    { label: 'Top-level drawers, with part counts across each subtree (parent_id IS NULL)', sql: sqlCategoryDrawers(true) },
+    { label: 'Subcategory names printed on each drawer', sql: SQL_CHILD_NAMES },
     { label: 'Totals', sql: SQL_TOTALS },
     { label: 'Running low (the long SELECT also works out each part’s subtype)', sql: SQL_LOW_STOCK },
     { label: 'Recent price changes', sql: SQL_RECENT_PRICE_CHANGES },
