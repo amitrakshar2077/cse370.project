@@ -1,0 +1,112 @@
+---
+import Base from '../../layouts/Base.astro';
+import ComponentFields from '../../components/ComponentFields.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import {
+  categoryOptions, componentOptions, createComponent, sqlSubtypeInsert, SQL_COMPONENT_INSERT,
+} from '../../lib/queries';
+import { KINDS, SUBTYPES } from '../../lib/subtypes';
+import { draftOf, parseComponent, parseSubtype } from '../../lib/forms';
+
+const actor = Astro.locals.actor;
+if (!actor?.is_staff) return Astro.redirect(`/switch-user?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+
+const [categories, parts] = await Promise.all([categoryOptions(), componentOptions()]);
+let errors: string[] = [];
+let v: Record<string, string> = {};
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  v = draftOf(form);
+  const kind = KINDS.find((k) => k === v.kind);
+
+  const base = parseComponent(form, {
+    categoryIds: new Set(categories.map((c) => c.category_id)),
+    componentIds: new Set(parts.map((p) => p.component_id)),
+  });
+  errors = [...base.errors];
+
+  let sub: Record<string, string | number> | undefined;
+  if (!kind) {
+    errors.push('Pick what kind of part this is.');
+  } else {
+    const r = parseSubtype(form, kind);
+    errors.push(...r.errors);
+    sub = r.values;
+  }
+
+  if (errors.length === 0) {
+    try {
+      const id = await createComponent(base.value!, kind!, sub!);
+      return Astro.redirect(`/component/${id}?added=1`);
+    } catch (err) {
+      console.error(err);
+      errors.push('The part could not be saved. Try again.');
+    }
+  }
+  Astro.response.status = 400;
+}
+---
+
+<Base title="Add a part">
+  <h1 class="tape page-title">Add a part</h1>
+  <p class="muted" style="margin-top: 1rem">New parts start with 0 in stock. Log a restock to put them on the shelf.</p>
+
+  {errors.length > 0 && (
+    <div class="flash error" role="alert">
+      Fix these and save again:
+      <ul>{errors.map((e) => <li>{e}</li>)}</ul>
+    </div>
+  )}
+
+  <form method="post" class="form" style="margin-top: 1.5rem">
+    <label>Kind of part <span class="hint">each part is exactly one kind</span>
+      <select name="kind" id="kind" required>
+        <option value="">Choose a kind</option>
+        {KINDS.map((k) => <option value={k} selected={v.kind === k}>{k}</option>)}
+      </select>
+    </label>
+
+    {KINDS.map((k) => (
+      <fieldset data-kind={k} hidden={v.kind !== k} disabled={v.kind !== k}>
+        <legend>{k} details</legend>
+        {SUBTYPES[k].fields.map((f) => (
+          <label>{f.label}
+            <input
+              name={f.name}
+              value={v[f.name] ?? ''}
+              required
+              inputmode={f.type === 'text' ? undefined : f.type === 'int' ? 'numeric' : 'decimal'}
+              maxlength={f.type === 'text' ? f.max : undefined}
+            />
+          </label>
+        ))}
+      </fieldset>
+    ))}
+
+    <ComponentFields v={v} categories={categories} parts={parts} />
+
+    <div class="actions">
+      <button class="btn" type="submit">Add part</button>
+      <a class="btn plain" href="/staff">Cancel</a>
+    </div>
+  </form>
+
+  <SqlNote statements={[
+    { label: 'The part (stock starts at 0)', sql: SQL_COMPONENT_INSERT },
+    { label: 'Its one subtype row, inserted in the same transaction (shown for a resistor)', sql: sqlSubtypeInsert('Resistor') },
+  ]} />
+</Base>
+
+<script>
+  // Show only the fieldset of the chosen kind. Hidden ones are also disabled so they aren't sent.
+  const select = document.querySelector<HTMLSelectElement>('#kind');
+  const sets = document.querySelectorAll<HTMLFieldSetElement>('fieldset[data-kind]');
+  const show = () => sets.forEach((s) => {
+    const on = s.dataset.kind === select?.value;
+    s.hidden = !on;
+    s.disabled = !on;
+  });
+  select?.addEventListener('change', show);
+  show();
+</script>

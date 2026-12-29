@@ -18,6 +18,15 @@ npm run db:reset     # drops and recreates the electro2077 database, then loads 
 npm run dev          # http://localhost:4322, and on your Wi-Fi at http://<this PC's IP>:4322
 ```
 
+## Resources
+1. https://github.com/basverdoes/ElectricalSymbolLibrary
+2. https://github.com/sjgallagher2/SchematicSymbolsSVG
+3. https://ohmio.dev/c/divider
+4. https://github.com/ccamilobedoya/protoboard-iso
+5. https://github.com/fritzing/fritzing-parts/tree/develop
+6. https://github.com/wokwi/wokwi-elements
+7. https://gitlab.com/kicad/libraries/kicad-packages3D
+
 ## Pages
 
 | URL | Shows |

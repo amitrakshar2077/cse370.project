@@ -1,0 +1,49 @@
+---
+// The fields every part has, shared by "add a part" and "edit a part".
+import type { CategoryOption } from '../lib/queries';
+
+interface Props {
+  v: Record<string, string>;
+  categories: CategoryOption[];
+  parts: { component_id: number; name: string }[];
+  selfId?: number;
+}
+
+const { v, categories, parts, selfId } = Astro.props;
+---
+
+<label>Name
+  <input name="name" value={v.name ?? ''} maxlength="120" required />
+</label>
+<div class="form-row">
+  <label>Price (৳)
+    <input name="price" inputmode="decimal" value={v.price ?? ''} required />
+  </label>
+  <label>Package <span class="hint">optional</span>
+    <input name="package" value={v.package ?? ''} maxlength="40" />
+  </label>
+</div>
+<label>Category
+  <select name="category_id" required>
+    <option value="">Choose a category</option>
+    {categories.map((c) => (
+      <option value={c.category_id} selected={String(c.category_id) === v.category_id}>
+        {c.parent_name ? `${c.parent_name} › ${c.name}` : c.name}
+      </option>
+    ))}
+  </select>
+</label>
+<label>Description <span class="hint">optional</span>
+  <textarea name="description" maxlength="2000">{v.description ?? ''}</textarea>
+</label>
+<label>Datasheet link <span class="hint">optional, starts with http:// or https://</span>
+  <input name="datasheet" type="url" value={v.datasheet ?? ''} maxlength="255" />
+</label>
+<label>Alternative to <span class="hint">optional: the part this one can replace</span>
+  <select name="alternative_of">
+    <option value="">None</option>
+    {parts.filter((p) => p.component_id !== selfId).map((p) => (
+      <option value={p.component_id} selected={String(p.component_id) === v.alternative_of}>{p.name}</option>
+    ))}
+  </select>
+</label>

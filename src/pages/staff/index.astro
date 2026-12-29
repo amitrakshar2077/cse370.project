@@ -1,0 +1,107 @@
+---
+import Base from '../../layouts/Base.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import { inventory, recentRestocks, sqlInventory, SQL_RECENT_RESTOCKS } from '../../lib/queries';
+import { date, stock, taka } from '../../lib/format';
+
+const actor = Astro.locals.actor;
+if (!actor?.is_staff) return Astro.redirect(`/switch-user?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+
+const lowOnly = Astro.url.searchParams.get('stock') === 'low';
+const [parts, restocks] = await Promise.all([inventory(lowOnly), recentRestocks()]);
+const outCount = parts.filter((p) => p.stock_qty === 0).length;
+const lowCount = parts.filter((p) => p.stock_qty > 0 && p.stock_qty < 10).length;
+---
+
+<Base title="Inventory">
+  <h1 class="tape page-title">Inventory</h1>
+
+  <div class="actions" style="margin-top: 1.25rem">
+    <a class="btn" href="/staff/new">Add a part</a>
+    <a class="btn plain" href="/suppliers">Suppliers</a>
+    {lowOnly
+      ? <a class="btn plain" href="/staff">Show every part</a>
+      : <a class="btn plain" href="/staff?stock=low">Only parts under 10</a>}
+  </div>
+
+  <p class="muted" style="margin-top: 1rem">
+    {lowOnly
+      ? `${parts.length} parts with fewer than 10 in stock.`
+      : `${parts.length} parts: ${outCount} out of stock, ${lowCount} running low.`}
+  </p>
+
+  <section class="section" aria-labelledby="stock">
+    <h2 id="stock">Stock</h2>
+    <div class="table-wrap">
+      <table>
+        <caption class="visually-hidden">Stock of every part, emptiest first</caption>
+        <thead>
+          <tr>
+            <th scope="col">Part</th>
+            <th scope="col">Category</th>
+            <th scope="col">Stock</th>
+            <th scope="col" class="num">Price</th>
+            <th scope="col"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {parts.map((p) => {
+            const s = stock(p.stock_qty);
+            return (
+              <tr>
+                <td>
+                  <a href={`/component/${p.component_id}`}><strong>{p.name}</strong></a>
+                  <span class="kind">{p.kind}</span>
+                </td>
+                <td>{p.category_name}</td>
+                <td><span class="stock" data-level={s.level}>{s.text}</span></td>
+                <td class="num">{taka(p.price)}</td>
+                <td><a href={`/staff/component/${p.component_id}`}>Edit or restock</a></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="recent">
+    <h2 id="recent">Latest restocks</h2>
+    {restocks.length === 0 ? (
+      <p class="muted">No deliveries logged yet.</p>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">The ten most recent restocks</caption>
+          <thead>
+            <tr>
+              <th scope="col">Date</th><th scope="col">Part</th><th scope="col">Supplier</th>
+              <th scope="col" class="num">Quantity</th><th scope="col">Logged by</th>
+            </tr>
+          </thead>
+          <tbody>
+            {restocks.map((r) => (
+              <tr>
+                <td>{date(r.restock_date)}</td>
+                <td><a href={`/staff/component/${r.component_id}`}>{r.component_name}</a></td>
+                <td><a href={`/suppliers/${r.supplier_id}`}>{r.supplier_name}</a></td>
+                <td class="num">+{r.quantity.toLocaleString('en-IN')}</td>
+                <td>{r.staff_first} {r.staff_last}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+
+  <SqlNote statements={[
+    { label: 'Every part with its subtype, emptiest first', sql: sqlInventory(lowOnly) },
+    { label: 'Latest restocks (RESTOCK joined to part, supplier and staff member)', sql: SQL_RECENT_RESTOCKS },
+  ]} />
+</Base>
+
+<style>
+  .kind { display: block; font-size: var(--fs-small); color: var(--ink-soft); }
+  td:first-child { min-width: 14rem; }
+</style>

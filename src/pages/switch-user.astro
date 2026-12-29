@@ -1,0 +1,80 @@
+---
+// Stand-in for login: pick which seeded account you are acting as. The choice is a cookie.
+// Anyone can pick any account, so this must go before the site is public.
+import Base from '../layouts/Base.astro';
+import SqlNote from '../components/SqlNote.astro';
+import { actorById, demoUsers, SQL_ACTOR, SQL_DEMO_USERS } from '../lib/queries';
+
+// Only paths on this site: "/staff" yes, "//evil.example" and "https://..." no.
+const localPath = (v: unknown) => (typeof v === 'string' && v.startsWith('/') && !v.startsWith('//') && !v.includes('\\') ? v : '/');
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const to = localPath(form.get('next'));
+  if (form.get('signout')) {
+    Astro.cookies.delete('demo_user', { path: '/' });
+  } else {
+    const id = Number(form.get('user_id'));
+    if (Number.isInteger(id) && id > 0 && (await actorById(id))) {
+      Astro.cookies.set('demo_user', String(id), { path: '/', httpOnly: true, sameSite: 'lax', maxAge: 60 * 60 * 8 });
+    }
+  }
+  return Astro.redirect(to);
+}
+
+const next = localPath(Astro.url.searchParams.get('next'));
+const needStaff = Astro.url.searchParams.get('need') === 'staff';
+const actor = Astro.locals.actor;
+const users = await demoUsers();
+---
+
+<Base title="Choose a demo account">
+  <h1 class="tape page-title">Demo accounts</h1>
+  <p class="muted" style="margin-top: 1rem">
+    There is no login yet, so pick who you are acting as. Staff accounts can manage stock and suppliers;
+    customer accounts can write reviews. Sadia is both.
+  </p>
+
+  {needStaff && <p class="flash error">That page is for staff. Choose a staff account to continue.</p>}
+
+  <div class="table-wrap" style="margin-top: 1.5rem">
+    <table>
+      <caption class="visually-hidden">Demo accounts</caption>
+      <thead>
+        <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th><th scope="col"></th></tr>
+      </thead>
+      <tbody>
+        {users.map((u) => (
+          <tr>
+            <td>{u.first_name} {u.last_name}</td>
+            <td>{u.email}</td>
+            <td>{[u.is_staff && 'Staff', u.is_customer && 'Customer'].filter(Boolean).join(' + ')}</td>
+            <td>
+              {actor?.user_id === u.user_id ? (
+                <strong>Acting as this account</strong>
+              ) : (
+                <form method="post" class="inline-form">
+                  <input type="hidden" name="user_id" value={u.user_id} />
+                  <input type="hidden" name="next" value={next} />
+                  <button class="btn" type="submit">Act as {u.first_name}</button>
+                </form>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  {actor && (
+    <form method="post" class="actions" style="margin-top: 1rem">
+      <input type="hidden" name="next" value={next} />
+      <button class="btn plain" type="submit" name="signout" value="1">Stop acting as {actor.first_name}</button>
+    </form>
+  )}
+
+  <SqlNote statements={[
+    { label: 'The accounts, with their roles from the specialization tables', sql: SQL_DEMO_USERS },
+    { label: 'The account in your cookie (run on every page)', sql: SQL_ACTOR },
+  ]} />
+</Base>

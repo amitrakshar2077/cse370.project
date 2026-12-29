@@ -1,0 +1,172 @@
+---
+import Base from '../../layouts/Base.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import {
+  stopSupplyingPart, supplier, supplierBrands, supplierRestocks, suppliedParts, supplyPart, unsuppliedParts,
+  updateSupplier,
+  SQL_BRANDS_CLEAR, SQL_SUPPLIED_PARTS, SQL_SUPPLIER, SQL_SUPPLIER_BRANDS, SQL_SUPPLIER_RESTOCKS,
+  SQL_SUPPLIER_UPDATE, SQL_SUPPLIES_DELETE, SQL_SUPPLIES_INSERT, SQL_UNSUPPLIED_PARTS,
+} from '../../lib/queries';
+import { draftOf, parseBrands, text, whole } from '../../lib/forms';
+import { date, stock, taka } from '../../lib/format';
+
+const id = Number(Astro.params.id);
+if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
+
+const actor = Astro.locals.actor;
+if (!actor?.is_staff) return Astro.redirect(`/switch-user?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+
+const s = await supplier(id);
+if (!s) return Astro.rewrite('/404');
+
+let errors: string[] = [];
+let v: Record<string, string> = { name: s.name, phone: s.phone, brands: (await supplierBrands(id)).join(', ') };
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = text(form, 'action', 20);
+
+  if (action === 'update') {
+    v = draftOf(form);
+    const name = text(form, 'name', 100);
+    const phone = text(form, 'phone', 25);
+    if (!name) errors.push('Give the supplier a name.');
+    if (!/^\+?[0-9][0-9 ()-]{5,}$/.test(phone)) errors.push('Enter a phone number, digits only (spaces, brackets and dashes are fine).');
+    if (errors.length === 0) {
+      await updateSupplier(id, name, phone, parseBrands(text(form, 'brands', 500)));
+      return Astro.redirect(`/suppliers/${id}?done=saved`);
+    }
+  } else if (action === 'supply') {
+    const componentId = whole(form, 'component_id');
+    const open = await unsuppliedParts(id);
+    if (componentId !== null && open.some((o) => o.component_id === componentId)) {
+      await supplyPart(id, componentId);
+      return Astro.redirect(`/suppliers/${id}?done=added#parts`);
+    }
+    errors.push('Pick a part from the list.');
+  } else if (action === 'unsupply') {
+    const componentId = whole(form, 'component_id');
+    if (componentId !== null) await stopSupplyingPart(id, componentId);
+    return Astro.redirect(`/suppliers/${id}?done=removed#parts`);
+  }
+  if (errors.length > 0) Astro.response.status = 400;
+}
+
+const done = Astro.url.searchParams.get('done');
+const [fresh, supplied, open, history] = await Promise.all([
+  supplier(id), suppliedParts(id), unsuppliedParts(id), supplierRestocks(id),
+]);
+---
+
+<Base title={fresh!.name}>
+  <p><a href="/suppliers">← Suppliers</a></p>
+  <h1 style="margin-top: 0.75rem">{fresh!.name}</h1>
+  <p class="muted" style="margin-top: 0.5rem">{fresh!.phone} · supplies {fresh!.component_count} {fresh!.component_count === 1 ? 'part' : 'parts'}</p>
+
+  {done === 'created' && <p class="flash" role="status">Supplier added. Choose the parts it can supply below.</p>}
+  {done === 'saved' && <p class="flash" role="status">Supplier saved.</p>}
+  {done === 'added' && <p class="flash" role="status">Part added to this supplier.</p>}
+  {done === 'removed' && <p class="flash" role="status">Part removed from this supplier. Past restocks stay in the history.</p>}
+  {errors.length > 0 && (
+    <div class="flash error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>
+  )}
+
+  <section class="section" id="parts" aria-labelledby="supplies">
+    <h2 id="supplies">Parts this supplier can supply</h2>
+    {supplied.length === 0 ? (
+      <p class="muted">None yet.</p>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">Parts supplied by {fresh!.name}</caption>
+          <thead>
+            <tr><th scope="col">Part</th><th scope="col">Stock</th><th scope="col" class="num">Price</th><th scope="col"></th></tr>
+          </thead>
+          <tbody>
+            {supplied.map((p) => {
+              const st = stock(p.stock_qty);
+              return (
+                <tr>
+                  <td><a href={`/staff/component/${p.component_id}`}>{p.name}</a></td>
+                  <td><span class="stock" data-level={st.level}>{st.text}</span></td>
+                  <td class="num">{taka(p.price)}</td>
+                  <td>
+                    <form method="post" class="inline-form">
+                      <input type="hidden" name="action" value="unsupply" />
+                      <input type="hidden" name="component_id" value={p.component_id} />
+                      <button class="btn danger" type="submit">Remove</button>
+                    </form>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+
+    {open.length > 0 && (
+      <form method="post" class="form" style="margin-top: 1.25rem">
+        <input type="hidden" name="action" value="supply" />
+        <label>Add a part
+          <select name="component_id" required>
+            <option value="">Choose a part</option>
+            {open.map((o) => <option value={o.component_id}>{o.name}</option>)}
+          </select>
+        </label>
+        <div class="actions"><button class="btn" type="submit">Add part</button></div>
+      </form>
+    )}
+  </section>
+
+  <section class="section" aria-labelledby="history">
+    <h2 id="history">Deliveries from this supplier</h2>
+    {history.length === 0 ? (
+      <p class="muted">No deliveries logged yet.</p>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">Restocks from {fresh!.name}</caption>
+          <thead>
+            <tr><th scope="col">Date</th><th scope="col">Part</th><th scope="col" class="num">Quantity</th><th scope="col">Logged by</th></tr>
+          </thead>
+          <tbody>
+            {history.map((r) => (
+              <tr>
+                <td>{date(r.restock_date)}</td>
+                <td><a href={`/staff/component/${r.component_id}`}>{r.component_name}</a></td>
+                <td class="num">+{r.quantity.toLocaleString('en-IN')}</td>
+                <td>{r.staff_first} {r.staff_last}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+
+  <section class="section" aria-labelledby="edit">
+    <h2 id="edit">Edit supplier</h2>
+    <form method="post" class="form">
+      <input type="hidden" name="action" value="update" />
+      <label>Name <input name="name" value={v.name} maxlength="100" required /></label>
+      <label>Phone <input name="phone" type="tel" value={v.phone} maxlength="25" required /></label>
+      <label>Brands <span class="hint">separated by commas</span>
+        <input name="brands" value={v.brands} maxlength="500" />
+      </label>
+      <div class="actions"><button class="btn" type="submit">Save supplier</button></div>
+    </form>
+  </section>
+
+  <SqlNote statements={[
+    { label: 'The supplier', sql: SQL_SUPPLIER },
+    { label: 'Its brands', sql: SQL_SUPPLIER_BRANDS },
+    { label: 'Parts it can supply (SUPPLIER_COMPONENT)', sql: SQL_SUPPLIED_PARTS },
+    { label: 'Parts that could still be added', sql: SQL_UNSUPPLIED_PARTS },
+    { label: 'Add a part to the supplier', sql: SQL_SUPPLIES_INSERT },
+    { label: 'Remove a part from the supplier', sql: SQL_SUPPLIES_DELETE },
+    { label: 'Deliveries from this supplier', sql: SQL_SUPPLIER_RESTOCKS },
+    { label: 'Save supplier, step 1: contact details', sql: SQL_SUPPLIER_UPDATE },
+    { label: 'Save supplier, step 2: clear the old brands, then insert the new ones', sql: SQL_BRANDS_CLEAR },
+  ]} />
+</Base>
