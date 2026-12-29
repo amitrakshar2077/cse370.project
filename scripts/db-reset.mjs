@@ -5,10 +5,11 @@
 //   DB_CLIENT=postgres  db/schema.tables.postgres.sql  (drops and recreates the tables)
 //   both                db/components.sql              COMPONENT rows
 //                       db/data.sql                    categories, subtypes, pins, price history
-//                       db/shop.sql                    users, suppliers, restocks, reviews
+//                       db/data.user.sql               users, suppliers, restocks, reviews, orders
 // The three data files are shared by both databases.
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { hashPassword } from '../src/lib/password.ts';
 
 try { process.loadEnvFile('.env'); } catch { /* no .env: use defaults */ }
 const env = (key, fallback = '') => process.env[key] || fallback;
@@ -24,6 +25,13 @@ function tls() {
   const ca = (env('DB_CA') || (env('DB_CA_FILE') ? readFileSync(env('DB_CA_FILE'), 'utf8') : '')).replace(/\\n/g, '\n');
   return ca ? { ca, rejectUnauthorized: true } : { rejectUnauthorized: false };
 }
+
+// The sample accounts get DEMO_PASSWORD as their password. Without one they stay locked, except
+// on a database on this computer, where a well-known password does no harm.
+const local = client === 'mysql' && ['127.0.0.1', 'localhost', '::1'].includes(env('DB_HOST', '127.0.0.1'));
+const demoPassword = env('DEMO_PASSWORD', local ? 'electro2077' : '');
+const demoHash = demoPassword && (await hashPassword(demoPassword));
+const UNLOCK = (p, param) => `UPDATE ${p}users SET password = ${param} WHERE password = 'demo-account-no-login'`;
 
 // Rows that break the ER rules: a part with no category, or not exactly one subtype.
 const CHECK = (p) => `SELECT
@@ -61,9 +69,10 @@ if (client === 'mysql') {
   await conn.query('SET FOREIGN_KEY_CHECKS = 0');
   await conn.query(await read('db/components.sql'));
   await conn.query(await read('db/data.sql'));
-  await conn.query(await read('db/shop.sql'));
+  await conn.query(await read('db/data.user.sql'));
   await conn.query('SET FOREIGN_KEY_CHECKS = 1');
-  console.log('ran db/components.sql, db/data.sql, db/shop.sql');
+  if (demoHash) await conn.query(UNLOCK('electro2077.', '?'), [demoHash]);
+  console.log('ran db/components.sql, db/data.sql, db/data.user.sql');
 
   [[result]] = await conn.query(CHECK('electro2077.'));
   await conn.end();
@@ -84,25 +93,30 @@ if (client === 'mysql') {
     await conn.query('SET CONSTRAINTS ALL DEFERRED');
     await conn.query(forPostgres(await read('db/components.sql')));
     await conn.query(forPostgres(await read('db/data.sql')));
-    await conn.query(forPostgres(await read('db/shop.sql')));
+    await conn.query(forPostgres(await read('db/data.user.sql')));
+    if (demoHash) await conn.query(UNLOCK('', '$1'), [demoHash]);
     await conn.query('COMMIT');
   } catch (err) {
     await conn.query('ROLLBACK');
     throw err;
   }
-  console.log('ran db/components.sql, db/data.sql, db/shop.sql');
+  console.log('ran db/components.sql, db/data.sql, db/data.user.sql');
 
   // Rows were inserted with explicit ids; move the id counters past them.
   await conn.query(`SELECT setval(pg_get_serial_sequence('category', 'category_id'), (SELECT MAX(category_id) FROM category));
                     SELECT setval(pg_get_serial_sequence('component', 'component_id'), (SELECT MAX(component_id) FROM component));
                     SELECT setval(pg_get_serial_sequence('users', 'user_id'), (SELECT MAX(user_id) FROM users));
-                    SELECT setval(pg_get_serial_sequence('supplier', 'supplier_id'), (SELECT MAX(supplier_id) FROM supplier));`);
+                    SELECT setval(pg_get_serial_sequence('supplier', 'supplier_id'), (SELECT MAX(supplier_id) FROM supplier));
+                    SELECT setval(pg_get_serial_sequence('orders', 'order_id'), (SELECT MAX(order_id) FROM orders));`);
 
   result = (await conn.query(CHECK(''))).rows[0];
   await conn.end();
 }
 
 console.log({ categories: Number(result.categories), components: Number(result.components) });
+console.log(demoHash
+  ? `sample accounts: log in with ${env('DEMO_PASSWORD') ? 'DEMO_PASSWORD from .env' : `the password "${demoPassword}"`}`
+  : 'sample accounts are locked: set DEMO_PASSWORD and run this again to log in with them');
 if (Number(result.components_without_category) > 0 || Number(result.components_without_exactly_one_subtype) > 0) {
   console.error('Data problem:', result);
   process.exitCode = 1;

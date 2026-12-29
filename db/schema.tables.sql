@@ -142,11 +142,13 @@ FOR EACH ROW
 CREATE TABLE users (
   user_id    INT           NOT NULL AUTO_INCREMENT,
   first_name VARCHAR(50)   NOT NULL,
-  last_name  VARCHAR(50)   NOT NULL,
+  last_name  VARCHAR(50)   NULL,
+  username   VARCHAR(30)   NOT NULL,   -- not in the ER diagram; log in with this or the email
   email      VARCHAR(100)  NOT NULL,
-  password   VARCHAR(255)  NOT NULL,   -- 255 so a password_hash / bcrypt hash fits
+  password   VARCHAR(255)  NOT NULL,   -- a scrypt hash, see src/lib/password.ts
   joined_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id),
+  UNIQUE KEY uq_users_username (username),
   UNIQUE KEY uq_users_email (email)
 );
 
@@ -169,6 +171,17 @@ CREATE TABLE staff (
   role    VARCHAR(40)  NOT NULL,
   PRIMARY KEY (user_id),
   CONSTRAINT fk_staff_user FOREIGN KEY (user_id)
+    REFERENCES users (user_id) ON DELETE CASCADE
+);
+
+-- USER_SESSION: who is logged in on which browser. Needed by the site, not part of the ER diagram.
+-- token_hash is the SHA-256 of the random token in the browser's cookie.
+CREATE TABLE user_session (
+  token_hash CHAR(64)  NOT NULL,
+  user_id    INT       NOT NULL,
+  expires_at DATETIME  NOT NULL,
+  PRIMARY KEY (token_hash),
+  CONSTRAINT fk_session_user FOREIGN KEY (user_id)
     REFERENCES users (user_id) ON DELETE CASCADE
 );
 
@@ -229,4 +242,69 @@ CREATE TABLE review (
     REFERENCES customer (user_id) ON DELETE CASCADE,
   CONSTRAINT fk_review_component FOREIGN KEY (component_id)
     REFERENCES component (component_id) ON DELETE CASCADE
+);
+
+-- CART: a CUSTOMER has one cart (1:1, so customer_id is unique), made when they first add a part
+CREATE TABLE cart (
+  cart_id     INT       NOT NULL AUTO_INCREMENT,
+  created_at  DATETIME  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  customer_id INT       NOT NULL,
+  PRIMARY KEY (cart_id),
+  UNIQUE KEY uq_cart_customer (customer_id),
+  CONSTRAINT fk_cart_customer FOREIGN KEY (customer_id)
+    REFERENCES customer (user_id) ON DELETE CASCADE
+);
+
+-- CART_ITEM: COMPONENT added to CART (m:n, with a quantity)
+CREATE TABLE cart_item (
+  cart_id      INT  NOT NULL,
+  component_id INT  NOT NULL,
+  quantity     INT  NOT NULL,
+  PRIMARY KEY (cart_id, component_id),
+  CONSTRAINT chk_cart_item_quantity CHECK (quantity > 0),
+  CONSTRAINT fk_cart_item_cart FOREIGN KEY (cart_id)
+    REFERENCES cart (cart_id) ON DELETE CASCADE,
+  CONSTRAINT fk_cart_item_component FOREIGN KEY (component_id)
+    REFERENCES component (component_id) ON DELETE CASCADE
+);
+
+-- VOUCHER: a discount code. Here because ORDER references it; nothing uses vouchers yet.
+CREATE TABLE voucher (
+  code     VARCHAR(30)   NOT NULL,
+  discount DECIMAL(5,2)  NOT NULL,   -- percent off the order
+  expiry   DATE          NOT NULL,
+  PRIMARY KEY (code),
+  CONSTRAINT chk_voucher_discount CHECK (discount > 0 AND discount <= 100)
+);
+
+-- ORDER (renamed orders: ORDER is a reserved word). A CUSTOMER places many.
+-- order_total is derived in the ER diagram, so it is worked out from ORDER_ITEM, not stored.
+CREATE TABLE orders (
+  order_id     INT           NOT NULL AUTO_INCREMENT,
+  order_date   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  status       VARCHAR(20)   NOT NULL DEFAULT 'pending',
+  ship_to      VARCHAR(255)  NOT NULL,   -- the address at that time; moving house doesn't change old orders
+  customer_id  INT           NOT NULL,
+  voucher_code VARCHAR(30)   NULL,
+  PRIMARY KEY (order_id),
+  CONSTRAINT chk_orders_status CHECK (status IN ('pending', 'shipped', 'delivered', 'cancelled')),
+  CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id)
+    REFERENCES customer (user_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_orders_voucher FOREIGN KEY (voucher_code)
+    REFERENCES voucher (code) ON DELETE RESTRICT
+);
+
+-- ORDER_ITEM: ORDER contains COMPONENT (m:n). unit_price is the price on the day of the order.
+CREATE TABLE order_item (
+  order_id     INT            NOT NULL,
+  component_id INT            NOT NULL,
+  quantity     INT            NOT NULL,
+  unit_price   DECIMAL(10,2)  NOT NULL,
+  PRIMARY KEY (order_id, component_id),
+  CONSTRAINT chk_order_item_quantity CHECK (quantity > 0),
+  CONSTRAINT chk_order_item_price CHECK (unit_price >= 0),
+  CONSTRAINT fk_order_item_order FOREIGN KEY (order_id)
+    REFERENCES orders (order_id) ON DELETE CASCADE,
+  CONSTRAINT fk_order_item_component FOREIGN KEY (component_id)
+    REFERENCES component (component_id) ON DELETE RESTRICT
 );

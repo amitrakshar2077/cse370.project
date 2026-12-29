@@ -1,0 +1,113 @@
+---
+// A number box with − and + joined to it. It sends a "change" event for both clicks and typing.
+interface Props {
+  label: string;
+  max: number;
+  value?: number;
+}
+
+const { label, max, value = 1 } = Astro.props;
+---
+
+<span class="quantity">
+  {/* Not Tab stops: in the box itself, the up and down arrow keys do the same. */}
+  <button type="button" tabindex="-1" data-step="-1" aria-label="One less" disabled={value <= 1}>−</button>
+  <input name="quantity" type="number" inputmode="numeric" min="1" max={max} value={value} required aria-label={label} />
+  <button type="button" tabindex="-1" data-step="1" aria-label="One more" disabled={value >= max}>+</button>
+</span>
+
+<style>
+  .quantity {
+    display: inline-flex;
+    height: 2.75rem;
+    background: var(--face);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius-small);
+    overflow: hidden;
+  }
+  /* While typing: the frame itself turns blue with a soft glow, and the number sits on a light blue. */
+  .quantity:has(input:focus) {
+    border-color: var(--link);
+    box-shadow: 0 0 0 1px var(--link), 0 0 0 5px rgb(27 79 156 / 0.22);
+  }
+  .quantity input:focus { background: #e3ecf8; color: var(--link); }
+  input {
+    width: 3.6rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 700;
+    text-align: center;
+    appearance: textfield;
+  }
+  input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+  button {
+    width: 2.75rem;
+    padding: 0;
+    border: 0;
+    background: #eef2f5;
+    color: var(--ink);
+    font: inherit;
+    font-size: 1.35rem;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation; /* quick taps don't zoom a phone */
+  }
+  button:first-child { border-right: 1px solid var(--steel-deep); }
+  button:last-child { border-left: 1px solid var(--steel-deep); }
+  button:hover:not(:disabled) { background: var(--tape); }
+  button:disabled { color: var(--steel-deep); cursor: default; }
+  @media (scripting: none) { button { display: none; } }
+</style>
+
+<script>
+  // Listens on the document, so it also works for boxes the cart page puts in later.
+  const boxOf = (el: Element) => el.closest('.quantity')?.querySelector('input');
+  const sync = (input: HTMLInputElement) => {
+    const n = Number(input.value);
+    const [less, more] = input.parentElement!.querySelectorAll('button');
+    less.disabled = n <= Number(input.min);
+    more.disabled = n >= Number(input.max);
+  };
+
+  const step = (input: HTMLInputElement, up: boolean) => {
+    if (up) input.stepUp();
+    else input.stepDown();
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  // The whole number is selected, so typing replaces it.
+  for (const event of ['focusin', 'click']) {
+    document.addEventListener(event, (e) => {
+      const input = e.target as HTMLInputElement;
+      if (input.matches?.('.quantity input')) input.select();
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const button = (e.target as Element).closest<HTMLButtonElement>('.quantity [data-step]');
+    const input = button && boxOf(button);
+    if (input) step(input, button.dataset.step === '1');
+  });
+
+  // Scrolling over the box changes it, but only after clicking into it, so scrolling the page never does.
+  document.addEventListener('wheel', (e) => {
+    const input = e.target as HTMLInputElement;
+    if (input !== document.activeElement || !input.matches('.quantity input') || e.deltaY === 0) return;
+    e.preventDefault();
+    step(input, e.deltaY < 0);
+  }, { passive: false });
+
+  // Capturing, so the number is already within the limits when the page hears about the change.
+  document.addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    if (!input.matches?.('.quantity input')) return;
+    const n = Math.trunc(Number(input.value)) || 1;
+    input.value = String(Math.max(Number(input.min), Math.min(Number(input.max), n)));
+    sync(input);
+  }, true);
+</script>

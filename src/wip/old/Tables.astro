@@ -1,0 +1,26 @@
+---
+// Every table in the design with its columns, area by area.
+import { areas } from './relations';
+---
+
+{areas.map((area) => (
+  <Fragment>
+    <h3>{area.name}</h3>
+    <table class="tables">
+      <thead><tr><th>Table</th><th>Columns</th><th>Status</th></tr></thead>
+      <tbody>
+        {area.tables.map((t) => (
+          <tr>
+            <td><strong>{t.name}</strong></td>
+            <td>
+              {t.columns.map((c, i) => (
+                <Fragment>{i > 0 && ', '}{c.primary ? <u>{c.name}</u> : c.name}{c.references && <small> → {c.references}</small>}</Fragment>
+              ))}
+            </td>
+            <td>{t.built ? <span class="tag built">Built</span> : <span class="tag">Not yet</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Fragment>
+))}

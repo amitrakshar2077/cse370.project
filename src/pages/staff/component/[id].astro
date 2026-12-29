@@ -13,7 +13,7 @@ const id = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
 const actor = Astro.locals.actor;
-if (!actor?.is_staff) return Astro.redirect(`/switch-user?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
 
 const p = await part(id);
 if (!p) return Astro.rewrite('/404');

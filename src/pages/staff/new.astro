@@ -9,7 +9,7 @@ import { KINDS, SUBTYPES } from '../../lib/subtypes';
 import { draftOf, parseComponent, parseSubtype } from '../../lib/forms';
 
 const actor = Astro.locals.actor;
-if (!actor?.is_staff) return Astro.redirect(`/switch-user?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
 
 const [categories, parts] = await Promise.all([categoryOptions(), componentOptions()]);
 let errors: string[] = [];

@@ -1,0 +1,217 @@
+---
+import Base from '../layouts/Base.astro';
+import Quantity from '../components/Quantity.astro';
+import SqlNote from '../components/SqlNote.astro';
+import { text, whole } from '../lib/forms';
+import { stock, taka } from '../lib/format';
+import {
+  cartItems, cartTotal, removeFromCart, setCartQuantity,
+  SQL_CART_ITEMS, SQL_CART_REMOVE, SQL_CART_STOCK, SQL_CART_TOTAL, SQL_CART_UPDATE,
+} from '../lib/queries';
+
+const actor = Astro.locals.actor;
+if (!actor) return Astro.redirect('/login?next=/cart');
+const isCustomer = actor.is_customer;
+
+let error = '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const action = text(form, 'action', 20);
+  const componentId = whole(form, 'component_id');
+  const quantity = whole(form, 'quantity');
+  if (!isCustomer) {
+    Astro.response.status = 403;
+  } else if (action === 'remove' && componentId !== null) {
+    await removeFromCart(actor.user_id, componentId);
+    return Astro.redirect('/cart?done=removed', 303);
+  } else if (action === 'update' && componentId !== null && quantity !== null && quantity > 0) {
+    const left = await setCartQuantity(actor.user_id, componentId, quantity);
+    if (left === null) return Astro.redirect('/cart', 303);
+    Astro.response.status = 409;
+    error = left > 0 ? `Only ${left} in stock, so the quantity wasn’t changed.` : 'That part is out of stock, so the quantity wasn’t changed.';
+  } else {
+    Astro.response.status = 400;
+    error = 'The quantity must be a whole number, 1 or more.';
+  }
+}
+
+const [items, total] = isCustomer
+  ? await Promise.all([cartItems(actor.user_id), cartTotal(actor.user_id)])
+  : [[], 0];
+const done = Astro.url.searchParams.get('done');
+---
+
+<Base title="Your cart">
+  <h1 class="tape page-title">Your cart</h1>
+
+  <p id="saved" class="visually-hidden" role="status"></p>
+  <div id="cart">
+  {error && <p class="flash error" role="alert">{error}</p>}
+  {!error && done === 'removed' && <p class="flash" role="status">Removed from your cart.</p>}
+
+  {!isCustomer ? (
+    <p class="empty">Only customer accounts have a cart.</p>
+  ) : items.length === 0 ? (
+    <p class="empty">Your cart is empty. <a href="/">Browse the drawers</a>.</p>
+  ) : (
+    <>
+      <div class="table-wrap">
+        <table>
+          <caption class="visually-hidden">Parts in your cart</caption>
+          <thead>
+            <tr>
+              <th scope="col">Part</th>
+              <th scope="col" class="num">Price</th>
+              <th scope="col">Quantity</th>
+              <th scope="col" class="num">Subtotal</th>
+              <th scope="col"><span class="visually-hidden">Remove</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((i) => {
+              const s = stock(i.stock_qty);
+              return (
+                <tr>
+                  <td>
+                    <a class="part" href={`/component/${i.component_id}`}>{i.name}</a>
+                    {/* Stock can drop after the part went into the cart. */}
+                    <span class="each">{taka(i.price)} each</span>
+                    {i.quantity > i.stock_qty && <span class="stock short" data-level="out">{s.text}</span>}
+                  </td>
+                  <td class="num">{taka(i.price)}</td>
+                  <td>
+                    <form method="post" action="/cart" class="qty-form" data-auto data-id={i.component_id} data-price={i.price}>
+                      <input type="hidden" name="component_id" value={i.component_id} />
+                      <Quantity label={`Quantity of ${i.name}`} max={Math.max(1, i.stock_qty)} value={i.quantity} />
+                      <button class="btn plain" type="submit" name="action" value="update" aria-label={`Update quantity of ${i.name}`}>Update</button>
+                    </form>
+                  </td>
+                  <td class="num"><strong data-subtotal>{taka(i.subtotal)}</strong></td>
+                  <td>
+                    <form method="post" action="/cart" class="inline-form">
+                      <input type="hidden" name="component_id" value={i.component_id} />
+                      <button class="btn danger" type="submit" name="action" value="remove" aria-label={`Remove ${i.name}`}>Remove</button>
+                    </form>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p class="total">Total <strong id="total">{taka(total)}</strong></p>
+    </>
+  )}
+  </div>
+
+  <SqlNote statements={[
+    { label: 'The parts in your cart, at today’s prices', sql: SQL_CART_ITEMS },
+    { label: 'The total', sql: SQL_CART_TOTAL },
+    { label: 'Before a quantity changes: how many are in stock', sql: SQL_CART_STOCK },
+    { label: 'Update a quantity', sql: SQL_CART_UPDATE },
+    { label: 'Remove a part', sql: SQL_CART_REMOVE },
+  ]} />
+</Base>
+
+<style>
+  .table-wrap, .empty { margin-top: 1.5rem; }
+  .table-wrap { position: relative; } /* keeps the hidden labels inside the scroll box */
+  td { vertical-align: middle; }
+  td:first-child { min-width: 12rem; }
+  .part { font-weight: 650; }
+  .each { display: none; font-size: var(--fs-small); color: var(--ink-soft); }
+  .short { display: block; font-size: var(--fs-small); }
+  .qty-form { display: flex; gap: 0.4rem; margin: 0; }
+  .qty-form .btn { padding: 0.25rem 0.7rem; }
+  @media (scripting: enabled) { .qty-form .btn { display: none; } } /* changes save themselves */
+  .total { margin: 1.25rem 0 0 auto; width: fit-content; font-size: var(--fs-h3); }
+  .total strong { margin-left: 0.6rem; font-weight: 800; }
+
+  /* Phones: each part becomes a block, name and subtotal above its buttons, so nothing is off to the side. */
+  @media (max-width: 640px) {
+    table, tbody { display: block; }
+    thead, td:nth-child(2) { display: none; }
+    tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.6rem; padding: 0.8rem 0.9rem; }
+    tr + tr { border-top: 1px solid var(--steel); }
+    td { padding: 0; border: 0; }
+    .each { display: block; }
+    td:first-child { min-width: 0; }
+    td:nth-child(4) { grid-area: 1 / 2; }
+  }
+</style>
+
+<script>
+  // A changed quantity is saved shortly after the last click, by sending the same form as the Update button.
+  // The answer is the whole page; its cart, total and header count replace the ones on screen.
+  import { taka } from '../lib/format';
+
+  // Subtotals and the total follow the boxes at once. The saved answer then replaces them with the database's numbers.
+  document.addEventListener('input', recount);
+  document.addEventListener('change', recount);
+  function recount(e: Event) {
+    if (!(e.target as Element).closest('form[data-auto]')) return;
+    let total = 0;
+    document.querySelectorAll<HTMLFormElement>('form[data-auto]').forEach((form) => {
+      const quantity = Math.max(0, Math.trunc(Number(form.querySelector<HTMLInputElement>('[name="quantity"]')!.value)) || 0);
+      const paisa = Math.round(Number(form.dataset.price) * 100) * quantity; // whole paisa, so sums stay exact
+      form.closest('tr')!.querySelector('[data-subtotal]')!.textContent = taka(paisa / 100);
+      total += paisa;
+    });
+    document.querySelector('#total')!.textContent = taka(total / 100);
+  }
+
+  const timers = new Map<string, number>();
+  const unsaved = new Map<string, URLSearchParams>();
+  let queue = Promise.resolve();
+  let waiting = 0;
+
+  async function save(id: string, body: URLSearchParams) {
+    try {
+      const res = await fetch('/cart', { method: 'POST', body });
+      const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+      const fresh = page.querySelector('#cart');
+      if (!fresh) return location.reload(); // logged out in the meantime, or a server error
+      // More clicks came in while this was on its way: their answer will be newer.
+      if (waiting > 1 || timers.size > 0) return;
+
+      const hadFocus = document.activeElement?.closest(`form[data-auto][data-id="${id}"]`);
+      document.querySelector('#cart')!.replaceWith(fresh);
+      const count = page.querySelector('#cart-count')?.textContent;
+      if (count) document.querySelector('#cart-count')!.textContent = count;
+      if (hadFocus) fresh.querySelector<HTMLElement>(`form[data-id="${id}"] [name="quantity"]`)?.focus({ preventScroll: true });
+      const total = fresh.querySelector('#total')?.textContent;
+      document.querySelector('#saved')!.textContent = total ? `Saved. Total ${total}` : '';
+    } catch {
+      location.reload(); // offline: show what is really saved
+    } finally {
+      waiting--;
+    }
+  }
+
+  document.addEventListener('change', (e) => {
+    const form = (e.target as Element).closest<HTMLFormElement>('form[data-auto]');
+    if (!form) return;
+    const id = form.dataset.id!;
+    const body = new URLSearchParams(new FormData(form) as unknown as Record<string, string>);
+    body.set('action', 'update');
+    unsaved.set(id, body);
+    clearTimeout(timers.get(id));
+    timers.set(id, window.setTimeout(() => {
+      timers.delete(id);
+      unsaved.delete(id);
+      waiting++;
+      queue = queue.then(() => save(id, body));
+    }, 350));
+  });
+  // Leaving right after a click: send what hasn't been saved yet.
+  addEventListener('pagehide', () => {
+    timers.forEach((timer) => clearTimeout(timer));
+    timers.clear();
+    unsaved.forEach((body) => navigator.sendBeacon('/cart', body));
+    unsaved.clear();
+  });
+  // Enter in the box: the change above already saves it.
+  document.addEventListener('submit', (e) => {
+    if ((e.target as Element).matches('form[data-auto]')) e.preventDefault();
+  });
+</script>

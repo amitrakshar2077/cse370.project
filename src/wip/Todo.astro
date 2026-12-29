@@ -1,0 +1,140 @@
+---
+// The /wip page: what is left to build, on one screen. The list is in todo.md, the look in todo.css.
+import '@fontsource-variable/source-serif-4/index.css';
+import type { MarkdownInstance } from 'astro';
+import './todo.css';
+import ThemeSwitch from './ThemeSwitch.astro';
+import { dueText, groups, settings } from './todo';
+
+// Short notes on how finished things work, under the list: notes/*.md.
+const notes = Object.values(import.meta.glob<MarkdownInstance<{ title: string }>>('./notes/*.md', { eager: true }));
+
+const { editable } = Astro.props;
+const list = await groups();
+const look = await settings();
+const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
+---
+
+<!doctype html>
+<html lang="en" class:list={[look.dark ? 'dm' : look.paper, !look.compact && 'full']} data-paper={look.paper}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="description" content="What is left to build for Electro2077." />
+    {/* Before the first paint: tag mode, and on other people's screens the look they chose themselves. */}
+    <script is:inline define:vars={{ editable }}>try {
+      const root = document.documentElement.classList;
+      if (sessionStorage.getItem('wip-tagging')) root.add('tagging');
+      if (!editable) {
+        window.wipOwn = true;
+        const [dark, paper, compact] = ['wip-dm', 'wip-paper', 'wip-compact'].map((k) => localStorage.getItem(k));
+        if (dark) root.toggle('dm', dark === '1');
+        if (paper) { root.remove('white', 'overcast', 'fog', 'cream'); root.add(paper); }
+        if (dark !== '0' && root.contains('dm')) root.remove('white', 'overcast', 'fog', 'cream');
+        if (compact) root.toggle('full', compact === '0');
+      }
+    } catch {}</script>
+    <title>Still to build · Electro2077</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Still to build</h1>
+        <p id="count">{list.done} of {list.total} done</p>
+        {editable && (
+          <button type="button" id="tagging" class="tag" aria-pressed="false"><span class="when-off">Tag who worked on it</span><span class="when-on">Done tagging</span></button>
+        )}
+        <ThemeSwitch />
+      </header>
+
+      {/* The script swaps this block for a fresh one when something in it changed. */}
+      <div id="list">
+        {list.groups.map((g) => (
+          <section class:list={[g.name === 'Now' && 'now', g.name === 'Done' && 'done']}>
+            <h2 style={`--vt: wip-${g.name.replaceAll(' ', '-')}`}>{g.name}{g.name === 'Done' && <button type="button" id="compact" title="Show the finished items on one line">Compact</button>}</h2>
+            {g.name === 'Done' && (
+              <p class="line">{g.items.map((i) => i.title).join(', ')}</p>
+            )}
+            {g.items.map((item) => (
+              <Fragment>
+              <form method="post" class="item" data-item={item.no} style={`--vt: wip-item-${item.no}`}>
+                <input type="hidden" name="item" value={item.no} />
+                <h3>
+                  <span class="no">{item.no}</span>
+                  <span>
+                    {editable && g.name === 'Can start too'
+                      ? <button class="title" name="now" value="1" title="Work on this now">{item.title}</button>
+                      : <span class="title">{item.title}</span>}
+                    <span class="tags">
+                      {item.who.map((name) => (editable
+                        ? <button class="tag" name="untag" value={name} form={`who-${item.no}`} style={color(name)} disabled aria-label={`Take ${name}'s tag off ${item.title}`}>{name}</button>
+                        : <span class="tag" style={color(name)}>{name}</span>))}
+                      {editable && (
+                        <span class="tag blank"><input name="tag" form={`who-${item.no}`} placeholder="who?" list="team" maxlength="60" autocomplete="off" aria-label={`Tag who worked on ${item.title}`} /></span>
+                      )}
+                    </span>
+                    <small>
+                      {item.after.length > 0 && <span>after {item.after.map((a) => a.title).join(', ')}</span>}
+                      {g.name !== 'Done' && (item.due || editable) && (
+                        <span class:list={['due', !item.due && 'none', item.due && dueText(item.due).soon && 'soon']}>
+                          {item.due ? dueText(item.due).text : '+ due date'}
+                          {editable && <input type="date" name="due" form={`due-${item.no}`} value={item.due} min="2026-01-01" max="2099-12-31" title={item.due ? 'Change the date, or clear it' : 'Set a date'} aria-label={`Due date of ${item.title}`} />}
+                        </span>
+                      )}
+                    </small>
+                  </span>
+                </h3>
+                <ul>
+                  {item.steps.map((s) => (
+                    <li>
+                      {editable
+                        ? <button class="step" role="checkbox" aria-checked={String(s.done)} name="toggle" value={s.text} title="Double-click the words to change them"><span class="words">{s.text}</span></button>
+                        : <span class="step" data-done={String(s.done)}><span class="words">{s.text}</span>{s.done && <span class="sr"> (done)</span>}</span>}
+                    </li>
+                  ))}
+                  {editable && g.name !== 'Done' && (
+                    <li class="add"><input name="add" form={`add-${item.no}`} placeholder="+ add" maxlength="80" autocomplete="off" aria-label={`Add a step to ${item.title}`} /></li>
+                  )}
+                </ul>
+              </form>
+              {editable && ['add', 'who', 'due'].map((what) => (
+                <form method="post" id={`${what}-${item.no}`} hidden><input type="hidden" name="item" value={item.no} /></form>
+              ))}
+              </Fragment>
+            ))}
+          </section>
+        ))}
+        <datalist id="team">{list.team.map((name) => <option value={name} />)}</datalist>
+      </div>
+      {notes.map(({ frontmatter, Content }) => (
+        <article>
+          <h2>{frontmatter.title}</h2>
+          <div class="note"><Content /></div>
+        </article>
+      ))}
+
+      {editable && <div id="toast" role="status"></div>}
+
+      <footer><a href="/wip/old">Old plan</a><a href="/">Store</a><a href="/code">Code</a></footer>
+    </main>
+
+    <script>
+      // "Compact" shows the Done items as one line.
+      const root = document.documentElement;
+      const show = () => document.getElementById('compact')?.setAttribute('aria-pressed', String(!root.classList.contains('full')));
+      show();
+      document.addEventListener('click', (event) => {
+        if (!(event.target as Element).closest('#compact')) return;
+        const full = root.classList.toggle('full');
+        try { localStorage.setItem('wip-compact', full ? '0' : '1'); } catch {}
+        document.dispatchEvent(new CustomEvent('wip:set', { detail: ['compact', full ? '0' : '1'] }));
+        show();
+      });
+    </script>
+
+    {editable && <script>import './edit';</script>}
+    {!editable && <script>import './watch';</script>}
+  </body>
+</html>

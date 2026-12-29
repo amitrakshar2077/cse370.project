@@ -1,0 +1,16 @@
+---
+// The to-do list. Everything it needs is in src/wip/.
+import Todo from '../wip/Todo.astro';
+import { canEdit, change } from '../wip/todo';
+
+const editable = canEdit(Astro.request, Astro.clientAddress);
+if (Astro.request.method === 'POST') {
+  if (!editable) return new Response('This list can only be changed on the computer that runs the dev server.', { status: 403 });
+  const refused = await change(await Astro.request.formData());
+  // The page's own script fetches the list afterwards; without it the browser needs a page to show.
+  if (Astro.request.headers.has('x-wip')) return refused ? new Response(refused, { status: 409 }) : new Response(null, { status: 204 });
+  return Astro.redirect('/wip', 303);
+}
+---
+
+<Todo editable={editable} />

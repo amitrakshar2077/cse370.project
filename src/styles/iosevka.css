@@ -1,0 +1,24 @@
+/* Iosevka Term Slab 34.10.0, served by this site so every visitor gets it (nothing to install).
+   The files in assets/fonts are cut down to the characters code needs: about 65 KB each, not 12 MB.
+   Licence: SIL Open Font License 1.1, assets/fonts/LICENSE.md. */
+@font-face {
+  font-family: 'Iosevka Term Slab Web';
+  src: url('../assets/fonts/iosevka-term-slab-regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Iosevka Term Slab Web';
+  src: url('../assets/fonts/iosevka-term-slab-italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Iosevka Term Slab Web';
+  src: url('../assets/fonts/iosevka-term-slab-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}

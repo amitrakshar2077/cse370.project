@@ -1,13 +1,14 @@
--- Electro2077 · phase 2 sample data: users, suppliers, restocks, reviews.
--- Every account has the same placeholder password: there is no login yet (see README).
+-- Electro2077 · phase 2 sample data: users, suppliers, restocks, reviews, orders.
+-- The passwords here are placeholders that never match, because this file is public (/code, GitHub).
+-- scripts/db-reset.mjs replaces them with the hash of DEMO_PASSWORD from .env (see README).
 USE electro2077;
 
-INSERT INTO users (user_id, first_name, last_name, email, password, joined_at) VALUES
-  (1, 'Nusrat',   'Jahan',     'nusrat.jahan@example.com',     'demo-account-no-login', '2026-03-14 10:20:00'),
-  (2, 'Tanvir',   'Ahmed',     'tanvir.ahmed@example.com',     'demo-account-no-login', '2026-05-02 16:05:00'),
-  (3, 'Mahmudul', 'Hasan',     'mahmudul.hasan@example.com',   'demo-account-no-login', '2026-08-19 09:40:00'),
-  (4, 'Rafi',     'Chowdhury', 'rafi.chowdhury@example.com',   'demo-account-no-login', '2026-01-10 09:00:00'),
-  (5, 'Sadia',    'Islam',     'sadia.islam@example.com',      'demo-account-no-login', '2026-01-10 09:05:00');
+INSERT INTO users (user_id, first_name, last_name, username, email, password, joined_at) VALUES
+  (1, 'Nusrat',   'Jahan',     'nusrat',   'nusrat.jahan@example.com',     'demo-account-no-login', '2026-03-14 10:20:00'),
+  (2, 'Tanvir',   'Ahmed',     'tanvir',   'tanvir.ahmed@example.com',     'demo-account-no-login', '2026-05-02 16:05:00'),
+  (3, 'Mahmudul', 'Hasan',     'mahmudul', 'mahmudul.hasan@example.com',   'demo-account-no-login', '2026-08-19 09:40:00'),
+  (4, 'Rafi',     'Chowdhury', 'rafi',     'rafi.chowdhury@example.com',   'demo-account-no-login', '2026-01-10 09:00:00'),
+  (5, 'Sadia',    'Islam',     'sadia',    'sadia.islam@example.com',      'demo-account-no-login', '2026-01-10 09:05:00');
 
 -- Overlapping specialization: Sadia is both staff and a customer.
 INSERT INTO customer (user_id, reward_points, street, area, district) VALUES
@@ -56,3 +57,27 @@ INSERT INTO review (customer_id, component_id, rating, comment) VALUES
   (3, 21, 4, 'Slower than the DHT11, but the readings are much steadier.'),
   (1, 9,  5, 'Classic NE555, exactly as described.'),
   (2, 26, 3, 'Works once the I²C pull-up resistors are fitted. The listing could mention that.');
+
+-- Past orders. Like the restocks above they are history only: component.stock_qty is already current.
+-- unit_price is what the part cost on that date (see price_history in data.sql), not what it costs now.
+INSERT INTO orders (order_id, order_date, status, ship_to, customer_id) VALUES
+  (1, '2026-05-20 18:10:00', 'delivered', '7 Station Road, Agrabad, Chattogram', 2),
+  (2, '2026-09-12 11:25:00', 'delivered', '12 Green Road, Dhanmondi, Dhaka',     1),
+  (3, '2026-10-15 20:40:00', 'delivered', '12 Green Road, Dhanmondi, Dhaka',     1),
+  (4, '2026-11-06 13:05:00', 'cancelled', '7 Station Road, Agrabad, Chattogram', 2),
+  (5, '2026-12-22 16:30:00', 'shipped',   '3 Lake Drive, Uttara, Dhaka',         5),
+  (6, '2026-12-28 09:15:00', 'pending',   '12 Green Road, Dhanmondi, Dhaka',     1);
+
+INSERT INTO order_item (order_id, component_id, quantity, unit_price) VALUES
+  (1, 17, 2,  600.00),
+  (1, 24, 1,  120.00),
+  (2, 17, 1,  680.00),
+  (2, 21, 2,  380.00),
+  (2, 1,  20, 1.00),
+  (3, 15, 1,  1150.00),
+  (3, 9,  5,  12.00),
+  (4, 26, 1,  220.00),
+  (5, 18, 1,  420.00),
+  (5, 2,  10, 1.00),
+  (6, 17, 1,  650.00),
+  (6, 24, 2,  120.00);

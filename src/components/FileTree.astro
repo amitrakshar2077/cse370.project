@@ -1,0 +1,60 @@
+---
+// One level of the folder tree on /code; subfolders render this component again.
+import { codeUrl, type Folder } from '../lib/source-files';
+
+interface Props {
+  folder: Folder;
+  /** Path of the open file: its folders start expanded. */
+  current: string;
+}
+
+const { folder, current } = Astro.props;
+---
+
+<ul>
+  {folder.folders.map((f) => (
+    <li>
+      <details open={!f.path.includes('/') || current.startsWith(`${f.path}/`)}>
+        <summary>{f.name}/</summary>
+        <Astro.self folder={f} current={current} />
+      </details>
+    </li>
+  ))}
+  {folder.files.map((f) => (
+    <li><a href={codeUrl(f.path)} aria-current={f.path === current ? 'page' : undefined}>{f.name}</a></li>
+  ))}
+</ul>
+
+<style>
+  ul { list-style: none; margin: 0; padding: 0; }
+  /* Nested levels hang off a guide line under the folder's arrow. */
+  details > :global(ul) {
+    margin-left: 0.8rem;
+    padding-left: 0.4rem;
+    border-left: 1px solid var(--steel-deep);
+  }
+  summary, a {
+    display: block;
+    padding: 0.2rem 0.5rem;
+    border-radius: var(--radius-small);
+    font-size: 1rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  summary { font-weight: 700; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before {
+    content: '';
+    display: inline-block;
+    width: 0.4rem;
+    height: 0.4rem;
+    margin: 0 0.55rem 0.15rem 0;
+    border: solid var(--ink-soft);
+    border-width: 0 2px 2px 0;
+    rotate: -45deg;
+  }
+  details[open] > summary::before { rotate: 45deg; }
+  a { color: var(--ink); text-decoration: none; }
+  a:hover, summary:hover { background: var(--steel); }
+  a[aria-current] { background: var(--tape); font-weight: 700; }
+</style>

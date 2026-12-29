@@ -2,14 +2,15 @@
 import Base from '../../layouts/Base.astro';
 import Breadcrumb from '../../components/Breadcrumb.astro';
 import PartTable from '../../components/PartTable.astro';
+import Quantity from '../../components/Quantity.astro';
 import SqlNote from '../../components/SqlNote.astro';
 import {
-  categoryPath, deleteReview, myReview, part, partAlternatives, partImages, partPins, partPriceHistory,
+  addToCart, categoryPath, deleteReview, myReview, part, partAlternatives, partImages, partPins, partPriceHistory,
   partReviews, ratingSummary, saveReview,
-  SQL_ALTERNATIVES, SQL_CATEGORY_PATH, SQL_IMAGES, SQL_MY_REVIEW, SQL_PART, SQL_PINS, SQL_PRICE_HISTORY,
+  SQL_ALTERNATIVES, SQL_CART_ADD, SQL_CART_INSERT, SQL_CART_UPDATE, SQL_CATEGORY_PATH, SQL_IMAGES, SQL_MY_REVIEW, SQL_PART, SQL_PINS, SQL_PRICE_HISTORY,
   SQL_RATING, SQL_REVIEW_DELETE, SQL_REVIEW_INSERT, SQL_REVIEW_UPDATE, SQL_REVIEWS,
 } from '../../lib/queries';
-import { date, specRows, stars, stock, taka } from '../../lib/format';
+import { cartRefusal, date, specRows, stars, stock, taka } from '../../lib/format';
 import { optional, text, whole } from '../../lib/forms';
 
 const id = Number(Astro.params.id);
@@ -21,14 +22,30 @@ if (!p) return Astro.rewrite('/404');
 // Reviews: only customers write them, one per part, and only their own can be changed.
 const actor = Astro.locals.actor;
 let reviewError = '';
+let cartError = '';
 let posted: { rating: string; comment: string } | null = null;
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const action = text(form, 'action', 20);
-  if (!actor?.is_customer) {
+  if (action === 'add_to_cart') {
+    const quantity = whole(form, 'quantity');
+    if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(`/component/${id}`)}`, 303);
+    if (!actor.is_customer) {
+      Astro.response.status = 403;
+      cartError = 'Only customer accounts have a cart.';
+    } else if (quantity === null || quantity < 1) {
+      Astro.response.status = 400;
+      cartError = 'The quantity must be a whole number, 1 or more.';
+    } else {
+      const r = await addToCart(actor.user_id, id, quantity);
+      if (r.added) return Astro.redirect(`/component/${id}?cart=added`, 303);
+      Astro.response.status = 409;
+      cartError = cartRefusal(r);
+    }
+  } else if (!actor?.is_customer) {
     Astro.response.status = 403;
-    reviewError = 'Only customers can review parts. Choose a customer account first.';
+    reviewError = 'Only customers can review parts. Log in with a customer account first.';
   } else if (action === 'delete_review') {
     await deleteReview(actor.user_id, id);
     return Astro.redirect(`/component/${id}?review=removed#reviews`);
@@ -58,6 +75,7 @@ const [path, images, pins, history, alternatives, reviews, rating, mine] = await
 ]);
 const draft = posted ?? { rating: mine ? String(mine.rating) : '', comment: mine?.comment ?? '' };
 const flash = Astro.url.searchParams.get('review');
+const inCart = Astro.url.searchParams.get('cart') === 'added';
 const added = Astro.url.searchParams.get('added') === '1';
 
 const s = stock(p.stock_qty);
@@ -97,6 +115,16 @@ const specs: [string, string][] = [
       <h1>{p.name}</h1>
       <p class="price">{taka(p.price)}</p>
       <p class="stock" data-level={s.level}>{s.text}</p>
+      {cartError && <p class="flash error" role="alert">{cartError}</p>}
+      {inCart && !cartError && <p class="flash" role="status">Added. <a href="/cart">See your cart</a>.</p>}
+      {p.stock_qty > 0 && (actor?.is_customer ? (
+        <form method="post" action={`/component/${id}`} class="actions">
+          <Quantity label="Quantity" max={p.stock_qty} />
+          <button class="btn add" type="submit" name="action" value="add_to_cart">Add to cart</button>
+        </form>
+      ) : !actor && (
+        <a class="btn" href={`/login?next=${encodeURIComponent(`/component/${id}`)}`}>Log in to buy</a>
+      ))}
       {p.description && <p class="desc">{p.description}</p>}
       <p class="datasheet">
         {p.datasheet
@@ -217,9 +245,9 @@ const specs: [string, string][] = [
         </div>
       </form>
     ) : actor ? (
-      <p class="muted">Reviews are written from customer accounts. <a href="/switch-user">Switch account</a>.</p>
+      <p class="muted">Only customer accounts can write reviews.</p>
     ) : (
-      <p class="muted"><a href="/switch-user">Choose a customer account</a> to write a review.</p>
+      <p class="muted"><a href={`/login?next=${encodeURIComponent(`/component/${id}#reviews`)}`}>Log in</a> to write a review.</p>
     )}
   </section>
 
@@ -235,6 +263,9 @@ const specs: [string, string][] = [
     { label: 'Your own review, if you have one', sql: SQL_MY_REVIEW },
     { label: 'Post a review (first time)', sql: SQL_REVIEW_INSERT },
     { label: 'Update your review (one review per customer per part)', sql: SQL_REVIEW_UPDATE },
+    { label: 'Add to cart: make the cart (first time only)', sql: SQL_CART_INSERT },
+    { label: 'Add to cart: a new part', sql: SQL_CART_ADD },
+    { label: 'Add to cart: more of a part already in it', sql: SQL_CART_UPDATE },
     { label: 'Delete your review', sql: SQL_REVIEW_DELETE },
   ]} />
 </Base>
@@ -288,6 +319,8 @@ const specs: [string, string][] = [
     line-height: 1;
     margin-top: 0.25rem;
   }
+  .summary .flash { margin: 0; }
+  .add { height: 2.75rem; padding: 0 1.4rem; } /* as tall as the quantity box */
   .desc { max-width: 52ch; }
 
   .specs {

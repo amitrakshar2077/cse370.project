@@ -5,7 +5,7 @@ import { inventory, recentRestocks, sqlInventory, SQL_RECENT_RESTOCKS } from '..
 import { date, stock, taka } from '../../lib/format';
 
 const actor = Astro.locals.actor;
-if (!actor?.is_staff) return Astro.redirect(`/switch-user?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
 
 const lowOnly = Astro.url.searchParams.get('stock') === 'low';
 const [parts, restocks] = await Promise.all([inventory(lowOnly), recentRestocks()]);

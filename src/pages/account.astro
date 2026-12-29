@@ -1,0 +1,110 @@
+---
+import Base from '../layouts/Base.astro';
+import SqlNote from '../components/SqlNote.astro';
+import { date, taka } from '../lib/format';
+import { customerOrders, SQL_ORDER_LINES, SQL_ORDERS } from '../lib/queries';
+
+const actor = Astro.locals.actor;
+if (!actor) return Astro.redirect('/login?next=/account');
+
+// Always the logged-in user's own id, so nobody can ask for someone else's orders.
+const orders = actor.is_customer ? await customerOrders(actor.user_id) : [];
+const STATUS = { pending: 'Pending', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' };
+---
+
+<Base title="Your account">
+  <h1 class="tape page-title">Your account</h1>
+  <p class="person">
+    <strong>{[actor.first_name, actor.last_name].filter(Boolean).join(' ')}</strong>
+    <span class="muted">{actor.email}</span>
+  </p>
+
+  <section class="section" aria-labelledby="orders">
+    <h2 id="orders">Order history</h2>
+    {!actor.is_customer ? (
+      <p>Only customer accounts have orders.</p>
+    ) : orders.length === 0 ? (
+      <p>You have no orders yet.</p>
+    ) : (
+      <ol class="orders">
+        {orders.map((o) => (
+          <li class="order">
+            <header>
+              <h3>Order {o.order_id}</h3>
+              <span class="status" data-status={o.status}>{STATUS[o.status]}</span>
+              <span class="when">{date(o.order_date)}</span>
+              <span class="to">Ship to: {o.ship_to}</span>
+            </header>
+            <table>
+              <caption class="visually-hidden">Parts in order {o.order_id}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Part</th>
+                  <th scope="col" class="num">Price then</th>
+                  <th scope="col" class="num">Quantity</th>
+                  <th scope="col" class="num">Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {o.lines.map((l) => (
+                  <tr>
+                    <td><a href={`/component/${l.component_id}`}>{l.name}</a></td>
+                    <td class="num">{taka(l.unit_price)}</td>
+                    <td class="num">{l.quantity}</td>
+                    <td class="num">{taka(l.subtotal)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colspan="3">Total</th>
+                  <td class="num"><strong>{taka(o.order_total)}</strong></td>
+                </tr>
+              </tfoot>
+            </table>
+          </li>
+        ))}
+      </ol>
+    )}
+  </section>
+
+  {actor.is_customer && (
+    <SqlNote statements={[
+      { label: 'Your orders, newest first, with each total added up from its parts', sql: SQL_ORDERS },
+      { label: 'The parts in those orders, at the price on that day', sql: SQL_ORDER_LINES },
+    ]} />
+  )}
+</Base>
+
+<style>
+  .person { margin-top: 1.25rem; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
+  .person span { overflow-wrap: anywhere; }
+
+  .orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.5rem; }
+  .order {
+    position: relative; /* holds the hidden caption */
+    background: var(--face);
+    border: 1px solid var(--steel-deep);
+    border-radius: var(--radius-drawer);
+    overflow: hidden;
+  }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; padding: 0.9rem; }
+  .when { margin-left: auto; }
+  .to { flex-basis: 100%; color: var(--ink-soft); }
+  .status { font-weight: 650; }
+  .status[data-status='pending'] { color: var(--low); }
+  .status[data-status='shipped'] { color: var(--link); }
+  .status[data-status='delivered'] { color: var(--ok); }
+  .status[data-status='cancelled'] { color: var(--out); }
+
+  table { border-width: 1px 0 0; }
+  tfoot th, tfoot td { background: none; border-bottom: 0; border-top: 1px solid var(--steel-deep); }
+  tfoot th { text-align: right; font-size: inherit; color: inherit; }
+  tbody tr:last-child td { border-bottom: 0; }
+
+  @media (max-width: 640px) {
+    th, td { padding: 0.55rem 0.5rem; }
+    th:first-child, td:first-child { padding-left: 0.9rem; }
+    th:last-child, td:last-child { padding-right: 0.9rem; }
+  }
+</style>

@@ -1,0 +1,96 @@
+---
+// The first version of the plan, kept at /wip/old. The current page is ../Todo.astro.
+//   NN-name.md               one section each, in order; "part" in the frontmatter is the big heading above it
+//   processing.md            the phase 2 working notes
+//   ../log/YYYY-MM-DD-n-*.md    the change log, newest first
+//   relations.ts             every table in the diagram; built or not is read from db/schema.tables.sql
+import '@fontsource-variable/source-serif-4/index.css';
+import '@fontsource-variable/source-serif-4/wght-italic.css';
+import type { MarkdownInstance } from 'astro';
+import '../../styles/iosevka.css';
+import './plan.css';
+import Tables from './Tables.astro';
+import * as notes from './processing.md';
+import { areas, total, totalBuilt } from './relations';
+
+type Doc = MarkdownInstance<{ title: string; part?: string }>;
+const byName = (docs: Record<string, Doc>) => Object.entries(docs)
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([path, doc]) => ({ file: path.split('/').pop()!.replace('.md', ''), ...doc.frontmatter, Content: doc.Content }));
+
+const log = byName(import.meta.glob<Doc>('../log/*.md', { eager: true })).reverse();
+const sections = [
+  ...byName(import.meta.glob<Doc>('./[0-9]*.md', { eager: true })).map((s) => ({ ...s, id: s.file.replace(/^\d+-/, '') })),
+  { ...(notes as unknown as Doc).frontmatter, id: 'working-notes', Content: notes.Content },
+  { title: 'Change log', part: 'Background', id: 'change-log', Content: null },
+];
+const parts = [...new Set(sections.map((s) => s.part))]
+  .map((name) => ({ name, sections: sections.filter((s) => s.part === name) }));
+
+const format = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const date = (file: string) => format.format(new Date(file.slice(0, 10)));
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="description" content="The plan for Electro2077: what is built, what is next, and the database design." />
+    <title>Electro2077 old plan</title>
+  </head>
+  <body>
+    <main>
+      <h1>Electro2077, the old plan</h1>
+      <p><a href="/wip">Back to the current list</a></p>
+      <ul>
+        <li><strong>What it is:</strong> an online store for electronic components, with projects and tutorials that use them.</li>
+        <li><strong>What it's for:</strong> CSE370, Section 12. Every table we draw should end up behind a page you can open.</li>
+        <li><strong>So far:</strong> {totalBuilt} of {total} tables are built. Last updated {date(log[0].file)}.</li>
+      </ul>
+
+      <nav aria-label="Contents">
+        {parts.map((p) => (
+          <div>
+            <p><strong>{p.name}</strong></p>
+            <ul>{p.sections.map((s) => <li><a href={`#${s.id}`}>{s.title}</a></li>)}</ul>
+          </div>
+        ))}
+      </nav>
+
+      {parts.map((p) => (
+        <Fragment>
+          <h1>{p.name}</h1>
+          {p.sections.map(({ id, title, Content }) => (
+            <section aria-labelledby={id}>
+              <h2 id={id}>{title}</h2>
+              {Content && <Content />}
+              {id === 'where-it-stands' && (
+                <table>
+                  <thead><tr><th>Area</th><th>Tables built</th></tr></thead>
+                  <tbody>
+                    {areas.map((a) => <tr><td>{a.name}</td><td>{a.built} of {a.tables.length}</td></tr>)}
+                    <tr><td><strong>Total</strong></td><td><strong>{totalBuilt} of {total}</strong></td></tr>
+                  </tbody>
+                </table>
+              )}
+              {id === 'tables' && <Tables />}
+              {id === 'change-log' && log.map((entry) => (
+                <Fragment>
+                  <h3>{entry.title}</h3>
+                  <p class="date">{date(entry.file)}</p>
+                  <entry.Content />
+                </Fragment>
+              ))}
+            </section>
+          ))}
+        </Fragment>
+      ))}
+
+      <hr />
+      <p><a href="/">Open the store</a> · <a href="/code">Read the code</a></p>
+    </main>
+  </body>
+</html>

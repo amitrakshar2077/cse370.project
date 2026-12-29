@@ -2,7 +2,7 @@
 
 declare namespace App {
   interface Locals {
-    /** The user the visitor is acting as (demo cookie), or null. */
+    /** The logged-in user, or null. */
     actor: import('./lib/queries').Actor | null;
   }
 }

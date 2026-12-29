@@ -1,0 +1,110 @@
+/* The look of /wip/old only: a white page of notes, in the plain style of a chat reply: bold lead-ins, lists, small tables. */
+:root {
+  --ink: #1b2433;
+  --soft: #5a6475;
+  --blue: #1f6fb2;
+  --line: #c3cad4;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: #fff;
+  color: var(--ink);
+  font: 400 18px/1.45 'Source Serif 4 Variable', Georgia, serif;
+  overflow-wrap: break-word;
+}
+main { max-width: 788px; margin: 0 auto; padding: 72px 24px 120px; }
+
+p, ul, ol { margin: 0 0 12px; }
+strong { font-weight: 650; }
+a { color: var(--blue); text-decoration-color: rgb(31 111 178 / 0.35); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+a:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+
+h1, h2, h3 { line-height: 1.25; font-weight: 650; text-wrap: balance; scroll-margin-top: 24px; }
+h1 { margin: 0 0 16px; font-size: 28px; }
+h1 ~ h1 { margin-top: 72px; padding-top: 32px; border-top: 1px solid var(--line); }
+h2 { margin: 44px 0 10px; font-size: 21px; }
+h1 + section h2 { margin-top: 20px; }
+h3 { margin: 26px 0 8px; font-size: 18px; }
+
+ul, ol { padding-left: 1.7em; }
+li { margin-bottom: 4px; padding-left: 0.2em; }
+li > ul, li > ol { margin: 4px 0 0; }
+section > ol > li { margin-bottom: 8px; }
+li::marker { font-variant-numeric: tabular-nums; }
+
+nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 32px; margin-top: 28px; }
+nav p { margin-bottom: 4px; }
+
+code {
+  padding: 0 0.28em;
+  border-radius: 4px;
+  background: #f0f1f3;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  color: inherit;
+  font: 500 0.84em 'Iosevka Term Slab Web', Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+blockquote { margin: 20px 0; padding: 12px 18px; border: 1px solid #e3e6ea; border-radius: 6px; background: #f7f8f9; }
+blockquote > :last-child { margin-bottom: 0; }
+
+table {
+  width: 100%;
+  margin: 0 0 16px;
+  border-collapse: collapse;
+  border-block: 1px solid var(--line);
+  font-size: 0.92em;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+th, td { padding: 6px 24px 6px 0; text-align: left; vertical-align: baseline; }
+th { border-bottom: 1px solid var(--line); font-weight: 650; }
+tr + tr td { border-top: 1px solid #e6eaef; }
+th:last-child, td:last-child { padding-right: 0; }
+/* Keeps the three relationship tables lined up with each other. */
+section[aria-labelledby="relationships"] table { table-layout: fixed; }
+section[aria-labelledby="relationships"] th:first-child { width: 56%; }
+section[aria-labelledby="relationships"] th:nth-child(2) { width: 16%; }
+.tables { table-layout: fixed; }
+.tables th:first-child { width: 230px; }
+.tables th:last-child { width: 72px; }
+.tables small { color: var(--soft); font-size: 0.82em; }
+u { text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+
+.tag {
+  display: inline-block;
+  margin-left: 0.3em;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #eceff3;
+  color: #4b5566;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 19px;
+  white-space: nowrap;
+  vertical-align: 0.1em;
+}
+td .tag { margin-left: 0; }
+.tag.built { background: #e0f3e8; color: #0a6b3b; }
+.tag.partly { background: #fbf0d9; color: #80560f; }
+
+.date { margin-top: -6px; color: var(--soft); font-size: 0.9em; }
+hr { margin: 72px 0 20px; border: 0; border-top: 1px solid var(--line); }
+
+@media (max-width: 640px) {
+  body { font-size: 17px; }
+  main { padding: 36px 18px 72px; }
+  h1 { font-size: 26px; }
+  th, td { padding-right: 12px; }
+  /* Three columns don't fit a phone, so each table's columns go under its name. */
+  .tables thead { display: none; }
+  .tables tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 0; }
+  .tables tr + tr { border-top: 1px solid #e6eaef; }
+  .tables td { padding: 0; border: 0 !important; }
+  .tables td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media print { body { font-size: 11pt; } main { max-width: none; padding: 0; } tr, blockquote { break-inside: avoid; } }

@@ -8,6 +8,10 @@ interface Props {
   showCategory?: boolean;
 }
 
+// Staff-only accounts have no cart. Visitors see the button and are asked to log in.
+const actor = Astro.locals.actor;
+const canBuy = !actor || actor.is_customer;
+const here = Astro.url.pathname + Astro.url.search;
 const { parts, caption, showCategory = false } = Astro.props;
 ---
 
@@ -22,6 +26,7 @@ const { parts, caption, showCategory = false } = Astro.props;
         <th scope="col">Package</th>
         <th scope="col">Stock</th>
         <th scope="col" class="num">Price</th>
+        {canBuy && <th scope="col" class="buy"><span class="visually-hidden">Cart</span></th>}
       </tr>
     </thead>
     <tbody>
@@ -40,6 +45,18 @@ const { parts, caption, showCategory = false } = Astro.props;
             <td>{p.package ?? '—'}</td>
             <td><span class="stock" data-level={s.level}>{s.text}</span></td>
             <td class="num price">{taka(p.price)}</td>
+            {canBuy && (
+              <td class="buy">
+                {p.stock_qty > 0 && (
+                  <form method="post" action="/cart/add" class="inline-form" data-add>
+                    <input type="hidden" name="component_id" value={p.component_id} />
+                    <input type="hidden" name="next" value={here} />
+                    <button class="btn" type="submit" aria-label={`Add ${p.name} to cart`}>Add<span class="long"> to cart</span></button>
+                    <span class="note" role="status"></span>
+                  </form>
+                )}
+              </td>
+            )}
           </tr>
         );
       })}
@@ -57,4 +74,47 @@ const { parts, caption, showCategory = false } = Astro.props;
   .price { font-weight: 700; white-space: nowrap; }
   td { min-width: 6rem; }
   td:first-child { min-width: 14rem; }
+
+  /* Stays in view when a narrow screen has to scroll the table sideways. */
+  .table-wrap { position: relative; }
+  .buy { position: sticky; right: 0; min-width: 0; white-space: nowrap; text-align: right; }
+  td.buy { background: var(--face); }
+  .note { display: block; margin-top: 0.2rem; font-size: var(--fs-small); font-weight: 600; color: var(--ok); }
+  .note.bad { color: var(--out); max-width: 9rem; margin-left: auto; white-space: normal; }
+  .note:empty { display: none; }
+  @media (max-width: 640px) {
+    .long { display: none; }
+    .buy { padding-left: 0.5rem; }
+    .note.bad { max-width: 6rem; }
+  }
 </style>
+
+<script>
+  // Add without leaving the list: the row says how many are in the cart, and a part that is new to the cart raises the header count.
+  document.querySelectorAll<HTMLFormElement>('form[data-add]').forEach((form) => {
+    const button = form.querySelector('button')!;
+    const note = form.querySelector('.note')!;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (button.disabled) return;
+      const body = new URLSearchParams(new FormData(form) as unknown as Record<string, string>);
+      button.disabled = true;
+      let error = 'Could not add it. Try again.';
+      try {
+        const res = await fetch(form.action, { method: 'POST', headers: { accept: 'application/json' }, body });
+        const data = await res.json();
+        if (data.login) return location.assign(data.login);
+        if (res.ok) {
+          error = '';
+          note.textContent = `${data.inCart} in cart`;
+          const count = document.querySelector('#cart-count');
+          if (count && data.inCart === 1) count.textContent = String(Number(count.textContent) + 1);
+        } else error = data.error ?? error;
+      } catch { /* offline, or not JSON: the message above */ }
+      finally { button.disabled = false; }
+      note.classList.toggle('bad', error !== '');
+      if (error) note.textContent = error;
+      button.focus();
+    });
+  });
+</script>

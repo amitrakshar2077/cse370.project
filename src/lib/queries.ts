@@ -244,17 +244,19 @@ export const SQL_TOTALS = `SELECT
 export const totals = () =>
   query<{ parts: number; categories: number }>(SQL_TOTALS).then((r) => r[0]);
 
-/* ---------- Demo accounts ---------- */
-// There is no login yet. The site remembers which user you are acting as in a cookie
-// (see /switch-user) and reads that user's roles from the specialization tables.
+/* ---------- Accounts and sessions ---------- */
+// Roles come from the specialization tables: a CUSTOMER row, a STAFF row, or both.
+// session.ts makes the tokens and cookies; passwords arrive here already hashed.
 
 export interface Actor {
   user_id: number;
   first_name: string;
-  last_name: string;
+  last_name: string | null;
   email: string;
   is_staff: boolean;
   is_customer: boolean;
+  /** Different parts in their cart, for the header: five of one part count once. */
+  cart_count: number;
 }
 
 interface ActorRow extends Omit<Actor, 'is_staff' | 'is_customer'> {
@@ -262,10 +264,15 @@ interface ActorRow extends Omit<Actor, 'is_staff' | 'is_customer'> {
   customer_rows: number;
 }
 
-const ACTOR_SELECT = `SELECT u.user_id, u.first_name, u.last_name, u.email,
+export const SQL_ACTOR = `SELECT u.user_id, u.first_name, u.last_name, u.email,
        (SELECT COUNT(*) FROM staff s    WHERE s.user_id = u.user_id) AS staff_rows,
-       (SELECT COUNT(*) FROM customer c WHERE c.user_id = u.user_id) AS customer_rows
-FROM users u`;
+       (SELECT COUNT(*) FROM customer c WHERE c.user_id = u.user_id) AS customer_rows,
+       (SELECT COUNT(*)
+          FROM cart ca JOIN cart_item ci ON ci.cart_id = ca.cart_id
+         WHERE ca.customer_id = u.user_id) AS cart_count
+FROM user_session se
+JOIN users u ON u.user_id = se.user_id
+WHERE se.token_hash = ? AND se.expires_at > CURRENT_TIMESTAMP`;
 
 const toActor = ({ staff_rows, customer_rows, ...u }: ActorRow): Actor => ({
   ...u,
@@ -273,21 +280,58 @@ const toActor = ({ staff_rows, customer_rows, ...u }: ActorRow): Actor => ({
   is_customer: customer_rows > 0,
 });
 
-export const SQL_ACTOR = `${ACTOR_SELECT}\nWHERE u.user_id = ?`;
-export const SQL_DEMO_USERS = `${ACTOR_SELECT}\nORDER BY u.user_id`;
-
-export async function actorById(id: number) {
-  const rows = await query<ActorRow>(SQL_ACTOR, [id]);
+export async function actorBySession(tokenHash: string) {
+  const rows = await query<ActorRow>(SQL_ACTOR, [tokenHash]);
   return rows[0] ? toActor(rows[0]) : null;
 }
-export const demoUsers = () => query<ActorRow>(SQL_DEMO_USERS).then((rows) => rows.map(toActor));
+
+export const SQL_USER_BY_LOGIN = `SELECT user_id, password
+FROM users
+WHERE email = ? OR username = ?`;
+// A username never contains "@", so one text can't match two different users.
+export const userByLogin = (login: string) =>
+  query<{ user_id: number; password: string }>(SQL_USER_BY_LOGIN, [login, login]).then((r) => r[0]);
+
+export const SQL_SESSION_CLEANUP = `DELETE FROM user_session WHERE expires_at <= CURRENT_TIMESTAMP`;
+export const SQL_SESSION_DELETE = `DELETE FROM user_session WHERE token_hash = ?`;
+export const SQL_SESSION_INSERT = `INSERT INTO user_session (token_hash, user_id, expires_at)
+VALUES (?, ?, CURRENT_TIMESTAMP + INTERVAL '7' DAY)`;
+
+export function createSession(tokenHash: string, userId: number, oldTokenHash: string | null) {
+  return transaction(async (db) => {
+    await db.query(SQL_SESSION_CLEANUP);
+    if (oldTokenHash) await db.query(SQL_SESSION_DELETE, [oldTokenHash]);
+    await db.query(SQL_SESSION_INSERT, [tokenHash, userId]);
+  });
+}
+export const deleteSession = (tokenHash: string) => query(SQL_SESSION_DELETE, [tokenHash]);
+
+export const SQL_USER_INSERT = `INSERT INTO users (first_name, last_name, username, email, password)
+VALUES (?, ?, ?, ?, ?)`;
+export const SQL_CUSTOMER_INSERT = `INSERT INTO customer (user_id) VALUES (?)`;
+
+/** Adds the user and their CUSTOMER row together. Returns the new id, or which of the two unique columns is taken. */
+export async function registerCustomer(u: { first_name: string; last_name: string | null; username: string; email: string; password_hash: string }) {
+  try {
+    return await transaction(async (db) => {
+      const id = await db.insert(SQL_USER_INSERT, [u.first_name, u.last_name, u.username, u.email, u.password_hash], 'user_id');
+      await db.query(SQL_CUSTOMER_INSERT, [id]);
+      return id;
+    });
+  } catch (err) {
+    // A unique key said no (MySQL's error code, then PostgreSQL's); the message names the key.
+    const { code, message } = err as { code?: string; message: string };
+    if (code === 'ER_DUP_ENTRY' || code === '23505') return message.includes('uq_users_username') ? 'username' : 'email';
+    throw err;
+  }
+}
 
 /* ---------- Reviews ---------- */
 
 export interface Review {
   customer_id: number;
   first_name: string;
-  last_name: string;
+  last_name: string | null;
   rating: number;
   comment: string | null;
 }
@@ -330,6 +374,126 @@ export function saveReview(customerId: number, componentId: number, rating: numb
 export const deleteReview = (customerId: number, componentId: number) =>
   query(SQL_REVIEW_DELETE, [customerId, componentId]);
 
+/* ---------- Cart ---------- */
+
+export interface CartItem {
+  component_id: number;
+  name: string;
+  price: number;
+  stock_qty: number;
+  quantity: number;
+  subtotal: number;
+}
+
+export const SQL_CART_ITEMS = `SELECT co.component_id, co.name, co.price, co.stock_qty, ci.quantity,
+       ci.quantity * co.price AS subtotal
+FROM cart ca
+JOIN cart_item ci ON ci.cart_id = ca.cart_id
+JOIN component co ON co.component_id = ci.component_id
+WHERE ca.customer_id = ?
+ORDER BY co.name`;
+export const cartItems = (customerId: number) => query<CartItem>(SQL_CART_ITEMS, [customerId]);
+
+export const SQL_CART_TOTAL = `SELECT COALESCE(SUM(ci.quantity * co.price), 0) AS total
+FROM cart ca
+JOIN cart_item ci ON ci.cart_id = ca.cart_id
+JOIN component co ON co.component_id = ci.component_id
+WHERE ca.customer_id = ?`;
+export const cartTotal = (customerId: number) =>
+  query<{ total: number }>(SQL_CART_TOTAL, [customerId]).then((r) => r[0].total);
+
+// Locks the customer's row until the transaction ends, so two quick clicks run one after the other.
+export const SQL_CART_LOCK = `SELECT user_id FROM customer WHERE user_id = ? FOR UPDATE`;
+export const SQL_CART_FIND = `SELECT cart_id FROM cart WHERE customer_id = ?`;
+export const SQL_CART_INSERT = `INSERT INTO cart (customer_id) VALUES (?)`;
+export const SQL_CART_QUANTITY = `SELECT quantity FROM cart_item WHERE cart_id = ? AND component_id = ?`;
+export const SQL_CART_STOCK = `SELECT stock_qty FROM component WHERE component_id = ?`;
+export const SQL_CART_ADD = `INSERT INTO cart_item (cart_id, component_id, quantity)
+VALUES (?, ?, ?)`;
+export const SQL_CART_UPDATE = `UPDATE cart_item
+SET quantity = ?
+WHERE component_id = ? AND cart_id = (SELECT cart_id FROM cart WHERE customer_id = ?)`;
+export const SQL_CART_REMOVE = `DELETE FROM cart_item
+WHERE component_id = ? AND cart_id = (SELECT cart_id FROM cart WHERE customer_id = ?)`;
+
+/** Adds pieces of a part, on top of any already in the cart. If that is more than the stock, nothing changes. */
+export function addToCart(customerId: number, componentId: number, quantity: number) {
+  return transaction(async (db) => {
+    await db.query(SQL_CART_LOCK, [customerId]);
+    const [{ stock_qty }] = await db.query<{ stock_qty: number }>(SQL_CART_STOCK, [componentId]);
+    const [cart] = await db.query<{ cart_id: number }>(SQL_CART_FIND, [customerId]);
+    const [item] = cart ? await db.query<{ quantity: number }>(SQL_CART_QUANTITY, [cart.cart_id, componentId]) : [];
+    const inCart = item?.quantity ?? 0;
+    if (inCart + quantity > stock_qty) return { added: false, inCart, stock_qty };
+
+    if (item) {
+      await db.query(SQL_CART_UPDATE, [inCart + quantity, componentId, customerId]);
+    } else {
+      const cartId = cart?.cart_id ?? (await db.insert(SQL_CART_INSERT, [customerId], 'cart_id'));
+      await db.query(SQL_CART_ADD, [cartId, componentId, quantity]);
+    }
+    return { added: true, inCart: inCart + quantity, stock_qty };
+  });
+}
+
+/** Sets the quantity and returns null, or changes nothing and returns the stock if there isn't enough. */
+export function setCartQuantity(customerId: number, componentId: number, quantity: number) {
+  return transaction(async (db) => {
+    await db.query(SQL_CART_LOCK, [customerId]);
+    const [part] = await db.query<{ stock_qty: number }>(SQL_CART_STOCK, [componentId]);
+    if (!part || quantity > part.stock_qty) return part?.stock_qty ?? 0;
+    await db.query(SQL_CART_UPDATE, [quantity, componentId, customerId]);
+    return null;
+  });
+}
+export const removeFromCart = (customerId: number, componentId: number) =>
+  query(SQL_CART_REMOVE, [componentId, customerId]);
+
+/* ---------- Orders ---------- */
+
+export interface OrderLine {
+  order_id: number;
+  component_id: number;
+  name: string;
+  quantity: number;
+  unit_price: number;
+  subtotal: number;
+}
+
+export interface Order {
+  order_id: number;
+  order_date: string;
+  status: 'pending' | 'shipped' | 'delivered' | 'cancelled';
+  ship_to: string;
+  /** Before any voucher: nothing gives an order a voucher yet. */
+  order_total: number;
+  lines: OrderLine[];
+}
+
+export const SQL_ORDERS = `SELECT o.order_id, o.order_date, o.status, o.ship_to,
+       SUM(oi.quantity * oi.unit_price) AS order_total
+FROM orders o
+JOIN order_item oi ON oi.order_id = o.order_id
+WHERE o.customer_id = ?
+GROUP BY o.order_id, o.order_date, o.status, o.ship_to
+ORDER BY o.order_date DESC, o.order_id DESC`;
+export const SQL_ORDER_LINES = `SELECT oi.order_id, oi.component_id, co.name, oi.quantity, oi.unit_price,
+       oi.quantity * oi.unit_price AS subtotal
+FROM orders o
+JOIN order_item oi ON oi.order_id = o.order_id
+JOIN component co  ON co.component_id = oi.component_id
+WHERE o.customer_id = ?
+ORDER BY co.name`;
+
+/** A customer's orders, newest first, each with its lines. */
+export async function customerOrders(customerId: number): Promise<Order[]> {
+  const [orders, lines] = await Promise.all([
+    query<Omit<Order, 'lines'>>(SQL_ORDERS, [customerId]),
+    query<OrderLine>(SQL_ORDER_LINES, [customerId]),
+  ]);
+  return orders.map((o) => ({ ...o, lines: lines.filter((l) => l.order_id === o.order_id) }));
+}
+
 /* ---------- Staff: inventory and part editing ---------- */
 
 export interface ComponentInput {
@@ -371,7 +535,7 @@ export interface RestockRow {
   restock_date: string;
   quantity: number;
   staff_first: string;
-  staff_last: string;
+  staff_last: string | null;
 }
 
 const RESTOCK_SELECT = `SELECT rs.component_id, co.name AS component_name, rs.supplier_id, sp.name AS supplier_name,

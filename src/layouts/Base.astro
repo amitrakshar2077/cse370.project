@@ -5,11 +5,16 @@ import '../styles/global.css';
 interface Props {
   title?: string;
   description?: string;
+  /** Leave out the site header, footer and page margins: the page fills the window itself. */
+  bare?: boolean;
 }
 
-const { title, description = 'Electronic components sorted into drawers: resistors, capacitors, ICs, microcontrollers, sensors and modules.' } = Astro.props;
+const { title, description = 'Electronic components sorted into drawers: resistors, capacitors, ICs, microcontrollers, sensors and modules.', bare = false } = Astro.props;
 const q = Astro.url.searchParams.get('q') ?? '';
 const actor = Astro.locals.actor;
+// After logging in, come back to the page you were on.
+const here = Astro.url.pathname + Astro.url.search;
+const back = Astro.request.method !== 'GET' || ['/', '/login', '/register'].includes(Astro.url.pathname) ? '' : `?next=${encodeURIComponent(here)}`;
 ---
 
 <html lang="en">
@@ -23,7 +28,7 @@ const actor = Astro.locals.actor;
   </head>
   <body>
     <a class="skip" href="#content">Skip to content</a>
-    <header class="site-header">
+    {!bare && <header class="site-header">
       <div class="bar">
         <a class="wordmark" href="/">Electro2077</a>
         {actor?.is_staff && (
@@ -37,19 +42,28 @@ const actor = Astro.locals.actor;
           <input id="q" name="q" type="search" value={q} placeholder="Search parts, e.g. ESP32 or 10k" autocomplete="off" />
           <button type="submit">Search</button>
         </form>
-        <p class="who">
-          {actor
-            ? <>Acting as <strong>{actor.first_name} {actor.last_name}</strong> · <a href="/switch-user">switch</a></>
-            : <a href="/switch-user">Choose a demo account</a>}
-        </p>
+        <div class="who">
+          {actor ? (
+            <>
+              {actor.is_customer && <a href="/cart">Cart (<span id="cart-count">{actor.cart_count}</span>)</a>}
+              <a class="me" href="/account" title="Your account and orders">{[actor.first_name, actor.last_name].filter(Boolean).join(' ')}</a>
+              <form method="post" action="/logout"><button type="submit">Log out</button></form>
+            </>
+          ) : (
+            <>
+              <a href={`/login${back}`}>Log in</a>
+              <a href={`/register${back}`}>Create an account</a>
+            </>
+          )}
+        </div>
       </div>
-    </header>
-    <main id="content">
+    </header>}
+    <main id="content" class:list={{ bare }}>
       <slot />
     </main>
-    <footer class="site-footer">
-      <p>Electro2077 is a CSE370 database project.</p>
-    </footer>
+    {!bare && <footer class="site-footer">
+      <p>Electro2077 is a CSE370 database project. <a href="/wip">Progress</a> · <a href="/code">View the code</a></p>
+    </footer>}
   </body>
 </html>
 
@@ -64,6 +78,7 @@ const actor = Astro.locals.actor;
     z-index: 10;
   }
   .skip:focus { top: 0.5rem; }
+  main.bare { max-width: none; padding: 0; }
 
   .site-header {
     background: var(--ink);
@@ -92,8 +107,20 @@ const actor = Astro.locals.actor;
 
   .links { display: flex; gap: 1rem; font-weight: 650; }
   .links a, .who a { color: var(--tape); }
-  .who { font-size: var(--fs-small); width: 100%; text-align: right; max-width: none; }
-  .who strong { font-weight: 700; }
+  .who { font-size: var(--fs-small); width: 100%; display: flex; justify-content: flex-end; gap: 1rem; }
+  .who form { margin: 0; }
+  .who button {
+    font: inherit;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--tape);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+    cursor: pointer;
+  }
+  .who :focus-visible { outline-color: var(--tape); }
+  .who .me { font-weight: 700; }
 
   .search {
     margin-left: auto;

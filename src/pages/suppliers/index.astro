@@ -7,7 +7,7 @@ import {
 import { draftOf, parseBrands, text } from '../../lib/forms';
 
 const actor = Astro.locals.actor;
-if (!actor?.is_staff) return Astro.redirect(`/switch-user?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
 
 let errors: string[] = [];
 let v: Record<string, string> = {};

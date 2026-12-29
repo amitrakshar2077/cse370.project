@@ -1,0 +1,246 @@
+---
+// Read-only viewer for the project's own files: db/*.sql and src/. /code opens the MySQL schema.
+//   /code/src/lib/db.ts#L40          links straight to line 40
+//   /code/src/lib/db.ts?as=text      the plain file (?as=download saves it)
+import { Code } from 'astro:components';
+import Base from '../../layouts/Base.astro';
+import FileTree from '../../components/FileTree.astro';
+import { codeUrl, root, sourceFile } from '../../lib/source-files';
+import { sqlToHtml } from '../../lib/sql-highlight';
+import '../../styles/sql.css';
+import '../../styles/iosevka.css';
+
+const file = sourceFile(Astro.params.file || 'db/schema.tables.sql');
+if (!file) return Astro.rewrite('/404');
+
+const as = Astro.url.searchParams.get('as');
+if (as === 'text' || as === 'download') {
+  return new Response(file.text, {
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      ...(as === 'download' && { 'Content-Disposition': `attachment; filename="${file.name}"` }),
+    },
+  });
+}
+
+const folder = file.path.slice(0, -file.name.length);
+const url = codeUrl(file.path);
+const code = file.text.trimEnd();
+const ext = file.name.split('.').pop()!;
+
+// SQL uses the site's own highlighter, everything else Astro's (Shiki). Both produce
+// <span class="line" id="L1"><a data-n="1"></a>code\n</span> for each line.
+const sqlLines = ext === 'sql' && sqlToHtml(code, {
+  keyword: 'k', function: 'f', string: 's', number: 'n', comment: 'c', param: 'p', quoted: 'q',
+})
+  .split('\n') // no highlighted token crosses a line break
+  .map((html, i) => `<span class="line" id="L${i + 1}"><a href="#L${i + 1}" data-n="${i + 1}" aria-label="Line ${i + 1}" tabindex="-1"></a>${html}\n</span>`)
+  .join('');
+
+type Transformers = NonNullable<Parameters<typeof Code>[0]['transformers']>;
+const numbered: Transformers = [{
+  line(node, n) {
+    node.properties.id = `L${n}`;
+    node.children.unshift({
+      type: 'element',
+      tagName: 'a',
+      properties: { href: `#L${n}`, 'data-n': n, 'aria-label': `Line ${n}`, tabindex: -1 },
+      children: [],
+    });
+    node.children.push({ type: 'text', value: '\n' });
+  },
+  code(node) {
+    node.children = node.children.filter((child) => child.type === 'element'); // line breaks are inside the lines now
+  },
+}];
+---
+
+<Base title={`${file.path} · Code`} description="The source code and SQL files of the Electro2077 project." bare>
+  <div class="viewer" id="viewer" style={`--digits: ${String(file.lines).length}`}>
+    <header>
+      <a class="wordmark" href="/">Electro2077</a>
+      <button class="btn" type="button" id="toggle" aria-controls="files" aria-expanded="true">Files</button>
+      <h1><span class="folder">{folder}</span>{file.name}</h1>
+      <span class="count">{file.lines} {file.lines === 1 ? 'line' : 'lines'}</span>
+      <div class="tools">
+        <button class="btn main" type="button" id="copy">Copy</button>
+        <a class="btn" href={`${url}?as=download`}>Download</a>
+        <a class="btn" href={`${url}?as=text`}>Raw</a>
+      </div>
+      <p class="visually-hidden" role="status" id="copy-status"></p>
+    </header>
+
+    <nav id="files" aria-label="Project files">
+      <FileTree folder={root} current={file.path} />
+    </nav>
+
+    <div id="code">
+      {sqlLines
+        ? <pre class="sql-code" tabindex="0"><code set:html={sqlLines} /></pre>
+        : <Code class="sql-code" code={code} lang={ext as 'ts'} theme="github-dark" transformers={numbered} />}
+    </div>
+  </div>
+  <script is:inline>
+    // Before first paint: keep the file list hidden if it was hidden on the last file (wide screens).
+    try {
+      if (matchMedia('(min-width: 801px)').matches && sessionStorage.getItem('code-files') === 'closed') {
+        document.getElementById('viewer').dataset.files = 'closed';
+      }
+    } catch { /* storage blocked: show the list */ }
+  </script>
+</Base>
+
+<script>
+  const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+  const viewer = $('#viewer');
+  const files = $('#files');
+  const toggle = $('#toggle');
+  const copy = $('#copy');
+  const code = $('#code code');
+  const status = $('#copy-status');
+
+  const isOpen = () => getComputedStyle(files).display !== 'none';
+  const sync = () => toggle.setAttribute('aria-expanded', String(isOpen()));
+  // Bring the open file into view in a long tree.
+  const showCurrent = () => files.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+
+  toggle.addEventListener('click', () => {
+    viewer.dataset.files = isOpen() ? 'closed' : 'open';
+    try { sessionStorage.setItem('code-files', viewer.dataset.files); } catch { /* not remembered */ }
+    sync();
+    if (isOpen()) showCurrent();
+  });
+  addEventListener('resize', sync);
+  sync();
+  if (isOpen()) showCurrent();
+
+  copy.addEventListener('click', async () => {
+    let message = 'Copied';
+    try {
+      // Browsers only allow this on https or localhost, not on a plain http Wi-Fi address.
+      await navigator.clipboard.writeText(code.textContent ?? '');
+    } catch {
+      getSelection()?.selectAllChildren(code);
+      message = 'Press Ctrl+C';
+    }
+    copy.textContent = status.textContent = message;
+    setTimeout(() => { copy.textContent = 'Copy'; status.textContent = ''; }, 2500);
+  });
+</script>
+
+<style>
+  /* One window: a slim bar, the file tree, and the code in all the space that is left.
+     The tree and the code scroll on their own; the page itself never does. */
+  .viewer {
+    --mono: 'Iosevka Term Slab Web', ui-monospace, Consolas, monospace;
+    --code-bg: #24292e;
+    height: 100vh;
+    height: 100dvh;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / 17rem minmax(0, 1fr);
+    grid-template-areas: 'bar bar' 'files code';
+  }
+
+  header {
+    grid-area: bar;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.45rem 0.9rem;
+    background: var(--ink);
+    color: var(--face);
+  }
+  .wordmark {
+    color: var(--face);
+    text-decoration: none;
+    font-size: 1.15rem;
+    font-weight: 800;
+    font-stretch: var(--wide);
+    letter-spacing: -0.02em;
+  }
+  h1 {
+    min-width: 0;
+    font: 700 1.1rem/1.3 var(--mono);
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+  .folder, .count { color: #a9b6c2; font-weight: 400; }
+  .count { font-size: var(--fs-small); white-space: nowrap; }
+  .tools { display: flex; gap: 0.4rem; margin-left: auto; }
+  .btn {
+    padding: 0.25rem 0.75rem;
+    font-size: 0.95rem;
+    background: transparent;
+    border-color: #5b6a79;
+    color: var(--face);
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--face); }
+  .btn.main { background: var(--tape); border-color: var(--tape); color: var(--ink); }
+  .btn[aria-expanded='true'] { background: #35424f; }
+  header :focus-visible { outline-color: var(--tape); }
+
+  nav {
+    grid-area: files;
+    overflow: auto;
+    padding: 0.6rem 0.6rem 2rem;
+    background: var(--face);
+    font-family: var(--mono);
+  }
+  .viewer[data-files='closed'] { grid-template-columns: 0 minmax(0, 1fr); }
+  .viewer[data-files='closed'] nav { display: none; }
+
+  #code { grid-area: code; min-height: 0; background: var(--code-bg); }
+  #code :global(pre) {
+    height: 100%;
+    padding: 0.75rem 0 3rem;
+    overflow: auto;
+    border-radius: 0;
+    font: 400 1.0625rem/1.5 var(--mono);
+  }
+  #code :global(pre:focus-visible) { outline-offset: -3px; }
+  #code :global(code) { display: block; width: max-content; min-width: 100%; font: inherit; }
+  #code :global(.line) { display: block; padding-right: 2rem; scroll-margin-block: 5rem; }
+  /* GitHub Dark's comment grey is hard to read; use the one the SQL files have. */
+  #code :global(span[style*='#6A737D']) { color: #959da5 !important; font-style: italic; }
+
+  /* Line numbers stay put when long lines scroll sideways.
+     They are drawn by CSS, so copying the code leaves them out. */
+  #code :global(.line > a) {
+    position: sticky;
+    left: 0;
+    display: inline-block;
+    box-sizing: content-box;
+    width: calc(var(--digits) * 1ch);
+    padding: 0 1.5ch 0 2ch;
+    margin-right: 0.5ch;
+    text-align: right;
+    background: var(--code-bg);
+    color: #8b949e;
+    text-decoration: none;
+    user-select: none;
+  }
+  #code :global(.line > a::before) { content: attr(data-n); }
+  #code :global(.line > a:hover) { color: var(--tape); }
+  #code :global(.line:target), #code :global(.line:target > a) { background: #4a4526; }
+  #code :global(.line:target > a) { color: var(--tape); }
+
+  /* Phones: the bar takes two rows, and the tree covers the code only while it is open. */
+  @media (max-width: 800px) {
+    .viewer, .viewer[data-files='closed'] {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'bar' 'code';
+    }
+    header { flex-wrap: wrap; gap: 0.4rem 0.5rem; padding: 0.5rem 0.6rem; }
+    h1 { order: 1; flex: 1 1 60%; font-size: 1rem; }
+    .count { order: 2; }
+    .btn { padding: 0.35rem 0.45rem; font-size: 0.9rem; }
+    .tools { gap: 0.3rem; }
+    .wordmark { font-size: 0.95rem; }
+    .viewer nav { grid-area: code; z-index: 1; display: none; }
+    .viewer[data-files='open'] nav { display: block; }
+    #code :global(pre) { font-size: 0.95rem; }
+    #code :global(.line > a) { padding: 0 1ch; }
+  }
+</style>

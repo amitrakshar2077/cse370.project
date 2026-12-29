@@ -1,0 +1,232 @@
+---
+// The round light / dark button, copied from 331's v1/.astro/A0_ThemeSwitch.astro.
+// Dark = html.dm, kept in settings.json (todo.ts), or in localStorage "wip-dm" for visitors who can't change the list. The new theme opens as a circle from the button.
+// Under it, in light only: the papers of 340v3's ThemeSwitch (.astro.220). White (a sun in the window), OverCast (a cloud), cool grey (fog),
+// off-white (a low sun). Paper = html.overcast / .fog / .cream, none = white; kept the same way, "wip-paper". The colours are in todo.css.
+const cloud = "M160 42a86.11 86.11 0 0 0-77.57 48.88A62 62 0 1 0 72 214h88a86 86 0 0 0 0-172m0 160H72a50 50 0 0 1 0-100a51 51 0 0 1 5.91.35A85.6 85.6 0 0 0 74 128a6 6 0 0 0 12 0a74 74 0 1 1 74 74";
+const mist = "M120 206H72a6 6 0 0 1 0-12h48a6 6 0 0 1 0 12m64-12h-24a6 6 0 0 0 0 12h24a6 6 0 0 0 0-12m-24 32h-56a6 6 0 0 0 0 12h56a6 6 0 0 0 0-12m70-126a74.09 74.09 0 0 1-74 74H76a50 50 0 1 1 10.2-99A74.08 74.08 0 0 1 230 100m-12 0a62.06 62.06 0 0 0-124-3.65a6 6 0 0 1-12-.7a76 76 0 0 1 1.07-9A38 38 0 1 0 76 162h80a62.07 62.07 0 0 0 62-62";
+const horizon = "M240 154h-42.72a71 71 0 0 0 .72-10a70 70 0 0 0-140 0a71 71 0 0 0 .72 10H16a6 6 0 0 0 0 12h224a6 6 0 0 0 0-12M70 144a58 58 0 1 1 115.13 10H70.87a58.6 58.6 0 0 1-.87-10m144 56a6 6 0 0 1-6 6H48a6 6 0 0 1 0-12h160a6 6 0 0 1 6 6M74.63 42.69a6 6 0 0 1 10.74-5.37l8 16a6 6 0 0 1-10.74 5.36Zm-56 50.63a6 6 0 0 1 8.05-2.69l16 8a6 6 0 0 1-5.36 10.74l-16-8a6 6 0 0 1-2.69-8.05m192 13.36a6 6 0 0 1 2.69-8.05l16-8a6 6 0 1 1 5.36 10.74l-16 8a6 6 0 0 1-8.05-2.69m-48-53.36l8-16a6 6 0 0 1 10.74 5.37l-8 16a6 6 0 1 1-10.74-5.36Z";
+const papers = [['white', 'White paper'], ['overcast', 'OverCast'], ['fog', 'Cool grey paper'], ['cream', 'Off-white paper, easy on the eyes']];
+const sun = "M122 40V16a6 6 0 0 1 12 0v24a6 6 0 0 1-12 0m68 88a62 62 0 1 1-62-62a62.07 62.07 0 0 1 62 62m-12 0a50 50 0 1 0-50 50a50.06 50.06 0 0 0 50-50M59.76 68.24a6 6 0 1 0 8.48-8.48l-16-16a6 6 0 0 0-8.48 8.48Zm0 119.52l-16 16a6 6 0 1 0 8.48 8.48l16-16a6 6 0 1 0-8.48-8.48M192 70a6 6 0 0 0 4.24-1.76l16-16a6 6 0 0 0-8.48-8.48l-16 16A6 6 0 0 0 192 70m4.24 117.76a6 6 0 0 0-8.48 8.48l16 16a6 6 0 0 0 8.48-8.48ZM46 128a6 6 0 0 0-6-6H16a6 6 0 0 0 0 12h24a6 6 0 0 0 6-6m82 82a6 6 0 0 0-6 6v24a6 6 0 0 0 12 0v-24a6 6 0 0 0-6-6m112-88h-24a6 6 0 0 0 0 12h24a6 6 0 0 0 0-12";
+const moon = "M232.13 143.64a6 6 0 0 0-6-1.49a90.07 90.07 0 0 1-112.27-112.3a6 6 0 0 0-7.49-7.48a102.88 102.88 0 0 0-51.89 36.31a102 102 0 0 0 142.84 142.84a102.88 102.88 0 0 0 36.31-51.89a6 6 0 0 0-1.5-5.99m-42 48.29a90 90 0 0 1-126-126a90.9 90.9 0 0 1 35.52-28.27a102.06 102.06 0 0 0 118.69 118.69a90.9 90.9 0 0 1-28.24 35.58Z";
+// Phosphor light: cursor-click (stands for "click" in the slide-out label)
+const clickIc = "M90,24V16a6,6,0,0,1,12,0v8a6,6,0,0,1-12,0ZM16,102h8a6,6,0,0,0,0-12H16a6,6,0,0,0,0,12ZM125.32,37.37a6,6,0,0,0,8.05-2.69l8-16a6,6,0,0,0-10.74-5.37l-8,16A6,6,0,0,0,125.32,37.37Zm-96,85.26-16,8a6,6,0,0,0,5.36,10.74l16-8a6,6,0,1,0-5.36-10.74ZM217.9,185.41a14,14,0,0,1,0,19.8L205.21,217.9a14,14,0,0,1-19.8,0L134.1,166.59a2,2,0,0,0-3.21.54l-17.75,46.24a2.44,2.44,0,0,0-.1.24A13.85,13.85,0,0,1,100.26,222c-.23,0-.45,0-.68,0A13.85,13.85,0,0,1,87,212.38L34.7,52.3A14,14,0,0,1,52.3,34.7L212.38,87A14,14,0,0,1,213.61,113l-.24.09-46.25,17.76a2,2,0,0,0-.53,3.21Zm-8.49,8.49L158.1,142.59h0a14,14,0,0,1,4.32-22.74l.24-.1L208.91,102a2,2,0,0,0-.26-3.61L48.58,46.11a2.33,2.33,0,0,0-.65-.11,2,2,0,0,0-1.82,2.58L98.38,208.65a1.84,1.84,0,0,0,1.77,1.35,1.81,1.81,0,0,0,1.84-1.09l17.76-46.25.1-.24a14,14,0,0,1,22.74-4.32l51.31,51.31a2,2,0,0,0,2.83,0l12.68-12.68A2,2,0,0,0,209.41,193.9Z";
+---
+<div class="x-modes">
+  <div class="x-tip">
+    <button id="x-theme" class="x-mode x-theme" type="button" role="switch" aria-checked="false" aria-label="Dark theme">
+      <span class="x-stars" aria-hidden="true"></span>
+      <span class="x-wheel" aria-hidden="true">
+        <svg class="x-sun" viewBox="0 0 256 256"><path d={sun} /></svg>
+        <svg class="x-cloud" viewBox="0 0 256 256"><path d={cloud} /></svg>
+        <svg class="x-fog" viewBox="0 0 256 256"><path d={mist} /></svg>
+        <svg class="x-horizon" viewBox="0 0 256 256"><path d={horizon} /></svg>
+        <svg class="x-moon" viewBox="0 0 256 256"><path d={moon} /></svg>
+      </span>
+    </button>
+    <span class="x-say" aria-hidden="true">
+      <span class="x-if-light">Light theme</span><span class="x-if-dark">Dark theme</span>
+      <small class="x-if-light"><svg class="x-click" viewBox="0 0 256 256"><path d={clickIc} /></svg> for dark</small><small class="x-if-dark"><svg class="x-click" viewBox="0 0 256 256"><path d={clickIc} /></svg> for light</small>
+    </span>
+  </div>
+  <div class="x-papers" role="group" aria-label="Paper">
+    {papers.map(([id, name]) => <button class="x-paper" type="button" data-paper={id} aria-pressed="false" aria-label={name} title={name}></button>)}
+  </div>
+</div>
+
+<script is:inline>
+  (() => {
+    const root = document.documentElement;
+    const theme = document.getElementById("x-theme");
+    const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+    const put = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+    let dark = root.classList.contains("dm"); // set by the server, or by the script in the head
+    const papers = [...document.querySelectorAll(".x-paper")];
+    const own = papers.find((p) => root.classList.contains(p.dataset.paper));
+    let paper = own?.dataset.paper || (window.wipOwn && get("wip-paper")) || root.dataset.paper;
+    const tell = (name, value) => document.dispatchEvent(new CustomEvent("wip:set", { detail: [name, value] })); // edit.ts saves it
+    let half = 0, turns = 0;
+    const show = () => {
+      if (dark !== (half % 2 === 1)) half++;
+      root.classList.toggle("dm", dark);
+      papers.forEach((p) => {
+        const id = p.dataset.paper;
+        root.classList.toggle(id, !dark && id === paper);
+        p.setAttribute("aria-pressed", String(id === paper));
+      });
+      theme.style.setProperty("--turn", `${half * 180}deg`);
+      theme.setAttribute("aria-checked", String(dark));
+    };
+    show();
+    const spread = (b0) => {
+      if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return show();
+      const b = b0.getBoundingClientRect();
+      const x = b.left + b.width / 2, y = b.top + b.height / 2;
+      const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+      const turn = ++turns;
+      const vt = document.startViewTransition(() => { root.classList.add("is-switching"); show(); });
+      vt.finished.finally(() => setTimeout(() => turn === turns && root.classList.remove("is-switching"), 300));
+      vt.ready.then(() => root.animate(
+        { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+        { duration: 800, easing: "cubic-bezier(.65, 0, .2, 1)", fill: "both", pseudoElement: "::view-transition-new(root)" },
+      )).catch(() => {});
+    };
+    theme.addEventListener("click", () => { dark = !dark; put("wip-dm", dark ? "1" : "0"); tell("dark", dark ? "1" : "0"); spread(theme); });
+    papers.forEach((p) => p.addEventListener("click", () => {
+      if (p.dataset.paper === paper) return;
+      paper = p.dataset.paper;
+      put("wip-paper", paper);
+      tell("paper", paper);
+      spread(p);
+    }));
+  })();
+</script>
+
+<style is:global>
+  .x-modes {
+    --m-bg: #fff;
+    --m-line: #CFD8E8;
+    --m-hover: #2A4D8F;
+    --m-tint: #E3EAF6;
+    --m-sun: #D9961F;
+    --m-moon: #6bb6ff;
+    --m-ink: #5A6475;
+    --m-text: #1B2433;
+    flex: none;
+    align-self: center;
+    z-index: 1000;
+  }
+  html:is(.overcast, .fog, .cream) .x-modes {
+    --m-bg: var(--figure);
+    --m-line: var(--box);
+    --m-hover: var(--blue);
+    --m-tint: var(--ticked);
+    --m-ink: var(--soft);
+    --m-text: var(--ink);
+  }
+  html.dm .x-modes {
+    --m-bg: #262628;
+    --m-line: #3e3e41;
+    --m-hover: #6bb6ff;
+    --m-tint: #152f4a;
+    --m-ink: #a8a6a1;
+    --m-text: #f0f0f0;
+  }
+  /* Wide window: beside the list, staying put while it scrolls. Narrower: at the end of the title row. */
+  @media (min-width: 1060px) { .x-modes { position: fixed; top: 46px; left: calc(50% + 456px); } }
+  @media print { .x-modes { display: none; } }
+  @media (hover: none) { .x-say { display: none; } }
+
+  html:not(.dm) .x-if-dark, html.dm .x-if-light { display: none; }
+  .x-mode {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--m-line);
+    border-radius: 50%;
+    background: var(--m-bg);
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: border-color .25s, box-shadow .25s;
+  }
+  .x-mode:hover { border-color: var(--m-hover); box-shadow: 0 0 0 4px var(--m-tint); }
+  .x-mode:focus-visible { outline: 2px solid var(--m-hover); outline-offset: 3px; }
+
+  .x-wheel {
+    position: absolute;
+    inset: 0;
+    transform: rotate(var(--turn, 0deg));
+    transform-origin: 50% calc(50% + 32px);
+    transition: transform .9s cubic-bezier(.65, 0, .2, 1);
+  }
+  .x-theme:hover .x-wheel { transform: rotate(calc(var(--turn, 0deg) + 9deg)); }
+  .x-wheel svg {
+    position: absolute;
+    top: calc(50% - 11px);
+    left: calc(50% - 11px);
+    width: 22px;
+    height: 22px;
+  }
+  .x-sun, .x-horizon { fill: var(--m-sun); }
+  .x-cloud, .x-fog { fill: var(--m-ink); }
+  /* one of the four, by paper */
+  .x-wheel :is(.x-sun, .x-cloud, .x-fog, .x-horizon) { transition: opacity .4s, transform .6s cubic-bezier(.3, 1.4, .5, 1); }
+  html:not(.overcast) .x-cloud, html:not(.fog) .x-fog, html:not(.cream) .x-horizon, html:is(.overcast, .fog, .cream) .x-sun { opacity: 0; transform: scale(.4); }
+
+  /* the papers: one dot each, the one in use ringed */
+  .x-papers { display: flex; flex-direction: column; align-items: center; margin-top: 10px; }
+  html.dm .x-papers { visibility: hidden; }
+  .x-paper { display: grid; place-items: center; width: 28px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+  .x-paper::before {
+    content: "";
+    width: 12px;
+    height: 12px;
+    border: 1px solid var(--box);
+    border-radius: 50%;
+    background: #fff;
+    outline: 1.5px solid transparent;
+    outline-offset: 2px;
+    transition: transform .25s cubic-bezier(.3, 1.6, .5, 1), outline-color .2s;
+  }
+  /* deeper than the papers themselves, or they look alike this small */
+  .x-paper[data-paper="overcast"]::before { background: #b9bcc1; }
+  .x-paper[data-paper="fog"]::before { background: #a3b8d1; }
+  .x-paper[data-paper="cream"]::before { background: #f3dfae; }
+  .x-paper:hover::before { transform: scale(1.2); }
+  .x-paper[aria-pressed="true"]::before { outline-color: var(--soft); }
+  /* narrow: a row under the button, on the first group's line */
+  @media (max-width: 1059.98px) { .x-modes { position: relative; } .x-papers { position: absolute; top: 100%; right: 0; flex-direction: row; margin-top: 6px; } }
+  .x-wheel .x-moon { top: calc(50% + 64px - 11px); transform: rotate(180deg); fill: var(--m-moon); }
+  .x-stars {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 73% 27%, var(--m-moon) 0 1px, transparent 1.6px),
+      radial-gradient(circle at 81% 50%, var(--m-moon) 0 .7px, transparent 1.3px),
+      radial-gradient(circle at 25% 76%, var(--m-moon) 0 .7px, transparent 1.3px);
+    opacity: 0;
+    transition: opacity .4s;
+  }
+  html.dm .x-stars { opacity: 1; transition-delay: .45s; }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  ::view-transition-new(x-theme) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-old(x-theme) { display: none; }
+  .x-theme { view-transition-name: x-theme; }
+  :root.is-switching :not(.x-theme, .x-theme *),
+  :root.is-switching ::before,
+  :root.is-switching ::after { transition: none !important; }
+
+  .x-tip { position: relative; }
+  .x-tip[hidden] { display: none; }
+  .x-say {
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 12px);
+    z-index: 20;
+    pointer-events: none;
+    padding: 5px 12px 6px;
+    border: 1px solid var(--m-line);
+    border-radius: 8px;
+    background: var(--m-bg);
+    box-shadow: 0 4px 14px rgb(27 36 51 / .12);
+    font: 500 15px/1.25 "Source Serif 4 Variable", serif;
+    white-space: nowrap;
+    color: var(--m-text, var(--m-ink));
+    opacity: 0;
+    transform: translate(6px, -50%);
+    transition: opacity .18s, transform .18s;
+  }
+  .x-mode:is(:hover, :focus-visible) + .x-say { opacity: 1; transform: translate(0, -50%); }
+  .x-say small { display: block; font-size: 12.5px; font-weight: 400; color: var(--m-ink); }
+  /* Phosphor cursor-click in place of the word "click" */
+  .x-say .x-click { width: 14px; height: 14px; margin-right: 1px; vertical-align: -3px; fill: currentColor; color: var(--m-hover, currentColor); }
+  @media (prefers-reduced-motion: reduce) { .x-say { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .x-mode, .x-wheel, .x-wheel svg, .x-stars, .x-paper::before { transition: none !important; } }
+</style>

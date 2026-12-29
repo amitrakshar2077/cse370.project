@@ -71,6 +71,12 @@ export function stock(qty: number): { level: StockLevel; text: string } {
   return { level: 'ok', text: `${qty.toLocaleString('en-IN')} in stock` };
 }
 
+/** Why a part couldn't go into the cart. */
+export function cartRefusal({ stock_qty, inCart }: { stock_qty: number; inCart: number }) {
+  if (stock_qty <= 0) return 'This part is out of stock.';
+  return `Only ${stock_qty} in stock${inCart > 0 ? `, and ${inCart} already in your cart` : ''}.`;
+}
+
 export function date(s: string) {
   return new Date(s.replace(' ', 'T')).toLocaleDateString('en-GB', {
     day: 'numeric',

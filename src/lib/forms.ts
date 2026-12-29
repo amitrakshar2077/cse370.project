@@ -23,6 +23,44 @@ export function draftOf(f: FormData): Record<string, string> {
   return out;
 }
 
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+const USERNAME = /^[a-z0-9][a-z0-9._]{2,29}$/;
+
+export interface Registration {
+  first_name: string;
+  last_name: string | null;
+  username: string;
+  email: string;
+  password: string;
+}
+
+export function parseRegistration(f: FormData): { value?: Registration; errors: string[] } {
+  const errors: string[] = [];
+
+  const first_name = text(f, 'first_name');
+  const last_name = optional(f, 'last_name');
+  if (!first_name) errors.push('Fill in your first name.');
+  if (first_name.length > 50 || (last_name ?? '').length > 50) errors.push('Names can have up to 50 characters.');
+
+  // No "@", so a username can never look like somebody's email.
+  const username = text(f, 'username').toLowerCase();
+  if (!USERNAME.test(username)) errors.push('The username must have 3 to 30 letters, digits, dots or underscores, starting with a letter or digit.');
+
+  // Lowercase, so Rey@x.com and rey@x.com are one account on both databases.
+  const email = text(f, 'email').toLowerCase();
+  if (email.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push('Enter a valid email address, up to 100 characters.');
+
+  // Taken exactly as typed: spaces count, and nothing is cut off.
+  const password = String(f.get('password') ?? '');
+  // The dev mode override on /register lifts the minimum. It only weakens the account being made, and gives no role.
+  const min = f.get('override') === 'on' ? 1 : PASSWORD_MIN;
+  if (password.length < min || password.length > PASSWORD_MAX) errors.push(`The password must have ${min} to ${PASSWORD_MAX} characters.`);
+  else if (password !== String(f.get('password_again') ?? '')) errors.push('The two passwords are different.');
+
+  return errors.length > 0 ? { errors } : { value: { first_name, last_name, username, email, password }, errors };
+}
+
 /** "a, b ,A" -> ['a', 'b'] (trimmed, no empties, no repeats ignoring case). */
 export function parseBrands(raw: string): string[] {
   const seen = new Set<string>();
