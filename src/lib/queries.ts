@@ -2,7 +2,8 @@
 // so the SQL can be read next to the result it produced.
 // The statements run unchanged on MariaDB/MySQL and on PostgreSQL (see db.ts), so they
 // avoid dialect-only syntax such as <=>, GROUP_CONCAT and backtick-quoted names.
-import { query } from './db';
+import { query, transaction } from './db';
+import { SUBTYPES } from './subtypes';
 
 export type Kind = 'Resistor' | 'Capacitor' | 'IC' | 'Microcontroller' | 'Sensor' | 'Module';
 
@@ -242,3 +243,269 @@ export const SQL_TOTALS = `SELECT
   (SELECT COUNT(*) FROM category)  AS categories`;
 export const totals = () =>
   query<{ parts: number; categories: number }>(SQL_TOTALS).then((r) => r[0]);
+
+/* ---------- Demo accounts ---------- */
+// There is no login yet. The site remembers which user you are acting as in a cookie
+// (see /switch-user) and reads that user's roles from the specialization tables.
+
+export interface Actor {
+  user_id: number;
+  first_name: string;
+  last_name: string;
+  email: string;
+  is_staff: boolean;
+  is_customer: boolean;
+}
+
+interface ActorRow extends Omit<Actor, 'is_staff' | 'is_customer'> {
+  staff_rows: number;
+  customer_rows: number;
+}
+
+const ACTOR_SELECT = `SELECT u.user_id, u.first_name, u.last_name, u.email,
+       (SELECT COUNT(*) FROM staff s    WHERE s.user_id = u.user_id) AS staff_rows,
+       (SELECT COUNT(*) FROM customer c WHERE c.user_id = u.user_id) AS customer_rows
+FROM users u`;
+
+const toActor = ({ staff_rows, customer_rows, ...u }: ActorRow): Actor => ({
+  ...u,
+  is_staff: staff_rows > 0,
+  is_customer: customer_rows > 0,
+});
+
+export const SQL_ACTOR = `${ACTOR_SELECT}\nWHERE u.user_id = ?`;
+export const SQL_DEMO_USERS = `${ACTOR_SELECT}\nORDER BY u.user_id`;
+
+export async function actorById(id: number) {
+  const rows = await query<ActorRow>(SQL_ACTOR, [id]);
+  return rows[0] ? toActor(rows[0]) : null;
+}
+export const demoUsers = () => query<ActorRow>(SQL_DEMO_USERS).then((rows) => rows.map(toActor));
+
+/* ---------- Reviews ---------- */
+
+export interface Review {
+  customer_id: number;
+  first_name: string;
+  last_name: string;
+  rating: number;
+  comment: string | null;
+}
+
+export const SQL_REVIEWS = `SELECT r.customer_id, u.first_name, u.last_name, r.rating, r.comment
+FROM review r
+JOIN users u ON u.user_id = r.customer_id
+WHERE r.component_id = ?
+ORDER BY r.rating DESC, u.first_name`;
+export const partReviews = (id: number) => query<Review>(SQL_REVIEWS, [id]);
+
+export const SQL_RATING = `SELECT COUNT(*) AS review_count, AVG(rating) AS avg_rating
+FROM review
+WHERE component_id = ?`;
+export const ratingSummary = (id: number) =>
+  query<{ review_count: number; avg_rating: number | null }>(SQL_RATING, [id]).then((r) => r[0]);
+
+export const SQL_MY_REVIEW = `SELECT customer_id, rating, comment
+FROM review
+WHERE customer_id = ? AND component_id = ?`;
+export const myReview = (customerId: number, componentId: number) =>
+  query<{ rating: number; comment: string | null }>(SQL_MY_REVIEW, [customerId, componentId]).then((r) => r[0]);
+
+export const SQL_REVIEW_INSERT = `INSERT INTO review (customer_id, component_id, rating, comment)
+VALUES (?, ?, ?, ?)`;
+export const SQL_REVIEW_UPDATE = `UPDATE review
+SET rating = ?, comment = ?
+WHERE customer_id = ? AND component_id = ?`;
+export const SQL_REVIEW_DELETE = `DELETE FROM review WHERE customer_id = ? AND component_id = ?`;
+
+// One review per customer per part: update the existing row, otherwise insert.
+// (Two statements instead of MySQL's ON DUPLICATE KEY, so it also runs on PostgreSQL.)
+export function saveReview(customerId: number, componentId: number, rating: number, comment: string | null) {
+  return transaction(async (db) => {
+    const existing = await db.query(SQL_MY_REVIEW, [customerId, componentId]);
+    if (existing.length > 0) await db.query(SQL_REVIEW_UPDATE, [rating, comment, customerId, componentId]);
+    else await db.query(SQL_REVIEW_INSERT, [customerId, componentId, rating, comment]);
+  });
+}
+export const deleteReview = (customerId: number, componentId: number) =>
+  query(SQL_REVIEW_DELETE, [customerId, componentId]);
+
+/* ---------- Staff: inventory and part editing ---------- */
+
+export interface ComponentInput {
+  name: string;
+  price: number;
+  description: string | null;
+  package: string | null;
+  datasheet: string | null;
+  category_id: number;
+  alternative_of: number | null;
+}
+
+export interface CategoryOption {
+  category_id: number;
+  name: string;
+  parent_name: string | null;
+}
+
+export const SQL_CATEGORY_OPTIONS = `SELECT c.category_id, c.name, p.name AS parent_name
+FROM category c
+LEFT JOIN category p ON p.category_id = c.parent_id
+ORDER BY c.category_id`;
+export const categoryOptions = () => query<CategoryOption>(SQL_CATEGORY_OPTIONS);
+
+export const SQL_COMPONENT_OPTIONS = `SELECT component_id, name FROM component ORDER BY name`;
+export const componentOptions = () => query<{ component_id: number; name: string }>(SQL_COMPONENT_OPTIONS);
+
+// Every part, emptiest shelf first. lowOnly keeps the ones under 10.
+export function sqlInventory(lowOnly: boolean) {
+  return `${PART_SELECT}${lowOnly ? '\nWHERE co.stock_qty < 10' : ''}\nORDER BY co.stock_qty, co.name`;
+}
+export const inventory = (lowOnly: boolean) => query<PartRow>(sqlInventory(lowOnly));
+
+export interface RestockRow {
+  component_id: number;
+  component_name: string;
+  supplier_id: number;
+  supplier_name: string;
+  restock_date: string;
+  quantity: number;
+  staff_first: string;
+  staff_last: string;
+}
+
+const RESTOCK_SELECT = `SELECT rs.component_id, co.name AS component_name, rs.supplier_id, sp.name AS supplier_name,
+       rs.restock_date, rs.quantity, u.first_name AS staff_first, u.last_name AS staff_last
+FROM restock rs
+JOIN component co ON co.component_id = rs.component_id
+JOIN supplier sp  ON sp.supplier_id  = rs.supplier_id
+JOIN users u      ON u.user_id       = rs.staff_id`;
+
+export const SQL_RECENT_RESTOCKS = `${RESTOCK_SELECT}\nORDER BY rs.restock_date DESC\nLIMIT 10`;
+export const SQL_PART_RESTOCKS = `${RESTOCK_SELECT}\nWHERE rs.component_id = ?\nORDER BY rs.restock_date DESC`;
+export const SQL_SUPPLIER_RESTOCKS = `${RESTOCK_SELECT}\nWHERE rs.supplier_id = ?\nORDER BY rs.restock_date DESC`;
+export const recentRestocks = () => query<RestockRow>(SQL_RECENT_RESTOCKS);
+export const partRestocks = (id: number) => query<RestockRow>(SQL_PART_RESTOCKS, [id]);
+export const supplierRestocks = (id: number) => query<RestockRow>(SQL_SUPPLIER_RESTOCKS, [id]);
+
+// Only suppliers that can supply the part are offered when logging a restock.
+export const SQL_SUPPLIERS_OF_PART = `SELECT sp.supplier_id, sp.name
+FROM supplier_component sc
+JOIN supplier sp ON sp.supplier_id = sc.supplier_id
+WHERE sc.available_component = ?
+ORDER BY sp.name`;
+export const suppliersOfPart = (id: number) =>
+  query<{ supplier_id: number; name: string }>(SQL_SUPPLIERS_OF_PART, [id]);
+
+export const SQL_COMPONENT_UPDATE = `UPDATE component
+SET name = ?, price = ?, description = ?, package = ?, datasheet = ?, category_id = ?, alternative_of = ?
+WHERE component_id = ?`;
+// A changed price is logged by trigger trg_component_price_log; nothing extra to do here.
+export const updateComponent = (id: number, c: ComponentInput) =>
+  query(SQL_COMPONENT_UPDATE, [c.name, c.price, c.description, c.package, c.datasheet, c.category_id, c.alternative_of, id]);
+
+export const SQL_COMPONENT_INSERT = `INSERT INTO component (name, price, stock_qty, description, package, datasheet, category_id, alternative_of)
+VALUES (?, ?, 0, ?, ?, ?, ?, ?)`;
+export const sqlSubtypeInsert = (kind: Kind) => {
+  const { table, fields } = SUBTYPES[kind];
+  return `INSERT INTO ${table} (component_id, ${fields.map((f) => f.name).join(', ')})\nVALUES (?${', ?'.repeat(fields.length)})`;
+};
+
+// A new part and its one subtype row go in together (disjoint, total specialization).
+export function createComponent(c: ComponentInput, kind: Kind, sub: Record<string, string | number>) {
+  return transaction(async (db) => {
+    const id = await db.insert(
+      SQL_COMPONENT_INSERT,
+      [c.name, c.price, c.description, c.package, c.datasheet, c.category_id, c.alternative_of],
+      'component_id',
+    );
+    await db.query(sqlSubtypeInsert(kind), [id, ...SUBTYPES[kind].fields.map((f) => sub[f.name])]);
+    return id;
+  });
+}
+
+export const SQL_RESTOCK_INSERT = `INSERT INTO restock (component_id, supplier_id, restock_date, staff_id, quantity)
+VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?)`;
+export const SQL_STOCK_ADD = `UPDATE component
+SET stock_qty = stock_qty + ?
+WHERE component_id = ?`;
+
+// The delivery is logged and the shelf count goes up together, or neither happens.
+export function recordRestock(componentId: number, supplierId: number, staffId: number, quantity: number) {
+  return transaction(async (db) => {
+    await db.query(SQL_RESTOCK_INSERT, [componentId, supplierId, staffId, quantity]);
+    await db.query(SQL_STOCK_ADD, [quantity, componentId]);
+  });
+}
+
+/* ---------- Staff: suppliers ---------- */
+
+export interface Supplier {
+  supplier_id: number;
+  name: string;
+  phone: string;
+  component_count: number;
+}
+
+export const SQL_SUPPLIERS = `SELECT sp.supplier_id, sp.name, sp.phone,
+       (SELECT COUNT(*) FROM supplier_component sc WHERE sc.supplier_id = sp.supplier_id) AS component_count
+FROM supplier sp
+ORDER BY sp.name`;
+export const suppliers = () => query<Supplier>(SQL_SUPPLIERS);
+
+export const SQL_ALL_BRANDS = `SELECT supplier_id, brand FROM supplier_brand ORDER BY brand`;
+export const allBrands = () => query<{ supplier_id: number; brand: string }>(SQL_ALL_BRANDS);
+
+export const SQL_SUPPLIER = `SELECT sp.supplier_id, sp.name, sp.phone,
+       (SELECT COUNT(*) FROM supplier_component sc WHERE sc.supplier_id = sp.supplier_id) AS component_count
+FROM supplier sp
+WHERE sp.supplier_id = ?`;
+export const supplier = (id: number) => query<Supplier>(SQL_SUPPLIER, [id]).then((r) => r[0]);
+
+export const SQL_SUPPLIER_BRANDS = `SELECT brand FROM supplier_brand WHERE supplier_id = ? ORDER BY brand`;
+export const supplierBrands = (id: number) =>
+  query<{ brand: string }>(SQL_SUPPLIER_BRANDS, [id]).then((rows) => rows.map((r) => r.brand));
+
+export const SQL_SUPPLIED_PARTS = `${PART_SELECT}
+JOIN supplier_component sc ON sc.available_component = co.component_id
+WHERE sc.supplier_id = ?
+ORDER BY co.name`;
+export const suppliedParts = (id: number) => query<PartRow>(SQL_SUPPLIED_PARTS, [id]);
+
+export const SQL_UNSUPPLIED_PARTS = `SELECT co.component_id, co.name
+FROM component co
+WHERE co.component_id NOT IN (
+  SELECT available_component FROM supplier_component WHERE supplier_id = ?
+)
+ORDER BY co.name`;
+export const unsuppliedParts = (id: number) =>
+  query<{ component_id: number; name: string }>(SQL_UNSUPPLIED_PARTS, [id]);
+
+export const SQL_SUPPLIER_INSERT = `INSERT INTO supplier (name, phone) VALUES (?, ?)`;
+export const SQL_SUPPLIER_UPDATE = `UPDATE supplier SET name = ?, phone = ? WHERE supplier_id = ?`;
+export const SQL_BRAND_INSERT = `INSERT INTO supplier_brand (supplier_id, brand) VALUES (?, ?)`;
+export const SQL_BRANDS_CLEAR = `DELETE FROM supplier_brand WHERE supplier_id = ?`;
+export const SQL_SUPPLIES_INSERT = `INSERT INTO supplier_component (supplier_id, available_component) VALUES (?, ?)`;
+export const SQL_SUPPLIES_DELETE = `DELETE FROM supplier_component WHERE supplier_id = ? AND available_component = ?`;
+
+export function createSupplier(name: string, phone: string, brands: string[]) {
+  return transaction(async (db) => {
+    const id = await db.insert(SQL_SUPPLIER_INSERT, [name, phone], 'supplier_id');
+    for (const b of brands) await db.query(SQL_BRAND_INSERT, [id, b]);
+    return id;
+  });
+}
+
+// The brand list is replaced as a whole: clear it, then insert the new one.
+export function updateSupplier(id: number, name: string, phone: string, brands: string[]) {
+  return transaction(async (db) => {
+    await db.query(SQL_SUPPLIER_UPDATE, [name, phone, id]);
+    await db.query(SQL_BRANDS_CLEAR, [id]);
+    for (const b of brands) await db.query(SQL_BRAND_INSERT, [id, b]);
+  });
+}
+
+export const supplyPart = (supplierId: number, componentId: number) =>
+  query(SQL_SUPPLIES_INSERT, [supplierId, componentId]);
+export const stopSupplyingPart = (supplierId: number, componentId: number) =>
+  query(SQL_SUPPLIES_DELETE, [supplierId, componentId]);

@@ -5,7 +5,8 @@
 //   DB_CLIENT=postgres  db/schema.tables.postgres.sql  (drops and recreates the tables)
 //   both                db/components.sql              COMPONENT rows
 //                       db/data.sql                    categories, subtypes, pins, price history
-// The two data files are shared by both databases.
+//                       db/shop.sql                    users, suppliers, restocks, reviews
+// The three data files are shared by both databases.
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
@@ -60,8 +61,9 @@ if (client === 'mysql') {
   await conn.query('SET FOREIGN_KEY_CHECKS = 0');
   await conn.query(await read('db/components.sql'));
   await conn.query(await read('db/data.sql'));
+  await conn.query(await read('db/shop.sql'));
   await conn.query('SET FOREIGN_KEY_CHECKS = 1');
-  console.log('ran db/components.sql, db/data.sql');
+  console.log('ran db/components.sql, db/data.sql, db/shop.sql');
 
   [[result]] = await conn.query(CHECK('electro2077.'));
   await conn.end();
@@ -82,16 +84,19 @@ if (client === 'mysql') {
     await conn.query('SET CONSTRAINTS ALL DEFERRED');
     await conn.query(forPostgres(await read('db/components.sql')));
     await conn.query(forPostgres(await read('db/data.sql')));
+    await conn.query(forPostgres(await read('db/shop.sql')));
     await conn.query('COMMIT');
   } catch (err) {
     await conn.query('ROLLBACK');
     throw err;
   }
-  console.log('ran db/components.sql, db/data.sql');
+  console.log('ran db/components.sql, db/data.sql, db/shop.sql');
 
   // Rows were inserted with explicit ids; move the id counters past them.
   await conn.query(`SELECT setval(pg_get_serial_sequence('category', 'category_id'), (SELECT MAX(category_id) FROM category));
-                    SELECT setval(pg_get_serial_sequence('component', 'component_id'), (SELECT MAX(component_id) FROM component));`);
+                    SELECT setval(pg_get_serial_sequence('component', 'component_id'), (SELECT MAX(component_id) FROM component));
+                    SELECT setval(pg_get_serial_sequence('users', 'user_id'), (SELECT MAX(user_id) FROM users));
+                    SELECT setval(pg_get_serial_sequence('supplier', 'supplier_id'), (SELECT MAX(supplier_id) FROM supplier));`);
 
   result = (await conn.query(CHECK(''))).rows[0];
   await conn.end();

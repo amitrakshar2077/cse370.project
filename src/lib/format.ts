@@ -78,3 +78,9 @@ export function date(s: string) {
     year: 'numeric',
   });
 }
+
+/** 4 -> "★★★★☆" */
+export function stars(n: number) {
+  const whole = Math.max(0, Math.min(5, Math.round(n)));
+  return '★'.repeat(whole) + '☆'.repeat(5 - whole);
+}

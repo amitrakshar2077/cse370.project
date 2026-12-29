@@ -147,6 +147,67 @@ tbody tr:last-child td { border-bottom: 0; }
   white-space: nowrap;
 }
 
+/* Page title on label tape (staff and supplier pages) */
+.tape.page-title { font-size: var(--fs-h1); padding: 0.2em 0.5em 0.24em; }
+
+/* Forms and buttons */
+.form { display: grid; gap: 0.9rem; max-width: 38rem; }
+.form label { display: grid; gap: 0.25rem; font-weight: 600; }
+.form .hint { font-weight: 400; color: var(--ink-soft); font-size: var(--fs-small); }
+.form input, .form select, .form textarea {
+  font: inherit;
+  font-weight: 400;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--steel-deep);
+  border-radius: var(--radius-small);
+  background: var(--face);
+  color: var(--ink);
+}
+.form textarea { min-height: 5rem; resize: vertical; }
+.form fieldset {
+  margin: 0;
+  display: grid;
+  gap: 0.9rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--steel-deep);
+  border-radius: var(--radius-drawer);
+}
+.form legend { font-weight: 700; font-stretch: var(--narrow); padding: 0 0.4rem; }
+.form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.9rem; }
+
+.btn {
+  display: inline-block;
+  font: inherit;
+  font-weight: 700;
+  font-stretch: var(--narrow);
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-small);
+  background: var(--ink);
+  color: var(--face);
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn.plain { background: var(--face); color: var(--ink); }
+.btn.danger { background: var(--face); color: var(--out); border-color: var(--out); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+
+.flash {
+  max-width: 44rem;
+  margin: 1rem 0;
+  padding: 0.7rem 1rem;
+  background: var(--face);
+  border: 1px solid var(--steel-deep);
+  border-left: 5px solid var(--ok);
+  border-radius: var(--radius-small);
+  font-weight: 600;
+}
+.flash.error { border-left-color: var(--out); }
+.flash ul { margin: 0.3rem 0 0; padding-left: 1.2rem; font-weight: 400; }
+.inline-form { display: inline; margin: 0; }
+.inline-form .btn { padding: 0.25rem 0.7rem; }
+
 @media (max-width: 640px) {
   :root { --fs-h1: 2rem; --fs-h2: 1.4rem; --fs-price: 1.75rem; }
   main { padding-top: 1.25rem; }

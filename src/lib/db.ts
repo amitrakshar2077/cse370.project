@@ -13,10 +13,20 @@ const env = (key: string, fallback = '') => process.env[key] || fallback;
 
 export const dbClient: 'mysql' | 'postgres' = env('DB_CLIENT', 'mysql') === 'postgres' ? 'postgres' : 'mysql';
 
-type Runner = (sql: string, params: unknown[]) => Promise<unknown[]>;
+/** Something that runs SQL: the pool itself, or one connection inside a transaction. */
+export interface Conn {
+  query<T = unknown>(sql: string, params?: unknown[]): Promise<T[]>;
+  /** Runs an INSERT and returns the new row's generated id (the column named idColumn). */
+  insert(sql: string, params: unknown[], idColumn: string): Promise<number>;
+}
+
+interface Engine extends Conn {
+  /** Runs work on one connection: COMMIT if it finishes, ROLLBACK if it throws. */
+  transaction<T>(work: (conn: Conn) => Promise<T>): Promise<T>;
+}
 
 // One pool per server process; Vite's hot reload would otherwise open a new pool on each edit.
-const cache = globalThis as unknown as { __electroRunner?: Runner };
+const cache = globalThis as unknown as { __electroEngine?: Engine };
 
 function tls() {
   // Encrypted by default for PostgreSQL (Supabase); for MySQL only when DB_SSL=true.
@@ -31,7 +41,7 @@ function tls() {
   return { rejectUnauthorized: false };
 }
 
-function mysqlRunner(): Runner {
+function mysqlEngine(): Engine {
   const pool = mysql.createPool({
     host: env('DB_HOST', '127.0.0.1'),
     port: Number(env('DB_PORT', '3306')),
@@ -43,10 +53,34 @@ function mysqlRunner(): Runner {
     dateStrings: true,
     ssl: tls(),
   });
-  return async (sql, params) => (await pool.query(sql, params))[0] as unknown[];
+
+  // The pool and a single connection both answer query(sql, params) with [result, fields].
+  type Runner = { query(sql: string, params: unknown[]): Promise<[unknown, unknown]> };
+  const wrap = (r: Runner): Conn => ({
+    query: async <T,>(sql: string, params: unknown[] = []) => (await r.query(sql, params))[0] as T[],
+    insert: async (sql, params) => ((await r.query(sql, params))[0] as { insertId: number }).insertId,
+  });
+
+  return {
+    ...wrap(pool as unknown as Runner),
+    async transaction(work) {
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const result = await work(wrap(conn as unknown as Runner));
+        await conn.commit();
+        return result;
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
+    },
+  };
 }
 
-function postgresRunner(): Runner {
+function postgresEngine(): Engine {
   // Match the mysql2 settings: NUMERIC and COUNT(*) (bigint) as numbers, timestamps as text.
   pg.types.setTypeParser(pg.types.builtins.NUMERIC, parseFloat);
   pg.types.setTypeParser(pg.types.builtins.INT8, (v) => parseInt(v, 10));
@@ -64,17 +98,40 @@ function postgresRunner(): Runner {
     ssl: tls(),
   });
 
-  return async (sql, params) => {
-    // ? placeholders become $1, $2, ... (none of our SQL has a ? inside a string)
+  // ? placeholders become $1, $2, ... (none of our SQL has a ? inside a string)
+  const numbered = (sql: string) => {
     let n = 0;
-    const text = sql.replace(/\?/g, () => `$${++n}`);
-    return (await pool.query(text, params)).rows;
+    return sql.replace(/\?/g, () => `$${++n}`);
+  };
+
+  type Runner = { query(text: string, params: unknown[]): Promise<{ rows: any[] }> };
+  const wrap = (r: Runner): Conn => ({
+    query: async <T,>(sql: string, params: unknown[] = []) => (await r.query(numbered(sql), params)).rows as T[],
+    insert: async (sql, params, idColumn) =>
+      (await r.query(`${numbered(sql)} RETURNING ${idColumn}`, params)).rows[0][idColumn] as number,
+  });
+
+  return {
+    ...wrap(pool as unknown as Runner),
+    async transaction(work) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await work(wrap(client as unknown as Runner));
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
   };
 }
 
-const run: Runner = cache.__electroRunner ?? (dbClient === 'postgres' ? postgresRunner() : mysqlRunner());
-cache.__electroRunner = run;
+const engine: Engine = cache.__electroEngine ?? (dbClient === 'postgres' ? postgresEngine() : mysqlEngine());
+cache.__electroEngine = engine;
 
-export async function query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
-  return (await run(sql, params)) as T[];
-}
+export const query = <T>(sql: string, params: unknown[] = []): Promise<T[]> => engine.query<T>(sql, params);
+export const transaction = engine.transaction.bind(engine) as Engine['transaction'];

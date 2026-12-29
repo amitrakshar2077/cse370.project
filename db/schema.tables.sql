@@ -132,3 +132,101 @@ FOR EACH ROW
   SELECT NEW.component_id, NOW(), OLD.price, NEW.price
   FROM DUAL
   WHERE OLD.price <> NEW.price;
+
+
+-- ---------------------------------------------------------------------------
+-- Phase 2: people, suppliers, restocks, reviews
+-- ---------------------------------------------------------------------------
+
+-- USER (renamed users: USER is a reserved word)
+CREATE TABLE users (
+  user_id    INT           NOT NULL AUTO_INCREMENT,
+  first_name VARCHAR(50)   NOT NULL,
+  last_name  VARCHAR(50)   NOT NULL,
+  email      VARCHAR(100)  NOT NULL,
+  password   VARCHAR(255)  NOT NULL,   -- 255 so a password_hash / bcrypt hash fits
+  joined_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  UNIQUE KEY uq_users_email (email)
+);
+
+-- Specialization of USER (overlapping: one user can be a customer and staff).
+-- EDUCATOR comes with the tutorials phase.
+CREATE TABLE customer (
+  user_id       INT           NOT NULL,
+  reward_points INT           NOT NULL DEFAULT 0,
+  street        VARCHAR(100)  NULL,
+  area          VARCHAR(60)   NULL,
+  district      VARCHAR(60)   NULL,
+  PRIMARY KEY (user_id),
+  CONSTRAINT chk_customer_points CHECK (reward_points >= 0),
+  CONSTRAINT fk_customer_user FOREIGN KEY (user_id)
+    REFERENCES users (user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE staff (
+  user_id INT          NOT NULL,
+  role    VARCHAR(40)  NOT NULL,
+  PRIMARY KEY (user_id),
+  CONSTRAINT fk_staff_user FOREIGN KEY (user_id)
+    REFERENCES users (user_id) ON DELETE CASCADE
+);
+
+-- SUPPLIER and its multivalued attribute BRAND
+CREATE TABLE supplier (
+  supplier_id INT           NOT NULL AUTO_INCREMENT,
+  name        VARCHAR(100)  NOT NULL,
+  phone       VARCHAR(25)   NOT NULL,
+  PRIMARY KEY (supplier_id)
+);
+
+CREATE TABLE supplier_brand (
+  supplier_id INT          NOT NULL,
+  brand       VARCHAR(60)  NOT NULL,
+  PRIMARY KEY (supplier_id, brand),
+  CONSTRAINT fk_brand_supplier FOREIGN KEY (supplier_id)
+    REFERENCES supplier (supplier_id) ON DELETE CASCADE
+);
+
+-- SUPPLIER can supply COMPONENT (m:n)
+CREATE TABLE supplier_component (
+  supplier_id         INT  NOT NULL,
+  available_component INT  NOT NULL,
+  PRIMARY KEY (supplier_id, available_component),
+  CONSTRAINT fk_sc_supplier FOREIGN KEY (supplier_id)
+    REFERENCES supplier (supplier_id) ON DELETE CASCADE,
+  CONSTRAINT fk_sc_component FOREIGN KEY (available_component)
+    REFERENCES component (component_id) ON DELETE CASCADE
+);
+
+-- RESTOCK: STAFF logs that a SUPPLIER delivered a COMPONENT.
+-- The site adds quantity to component.stock_qty in the same transaction.
+CREATE TABLE restock (
+  component_id INT       NOT NULL,
+  supplier_id  INT       NOT NULL,
+  restock_date DATETIME  NOT NULL,
+  staff_id     INT       NOT NULL,
+  quantity     INT       NOT NULL,
+  PRIMARY KEY (component_id, supplier_id, restock_date),
+  CONSTRAINT chk_restock_quantity CHECK (quantity > 0),
+  CONSTRAINT fk_restock_component FOREIGN KEY (component_id)
+    REFERENCES component (component_id) ON DELETE CASCADE,
+  CONSTRAINT fk_restock_supplier FOREIGN KEY (supplier_id)
+    REFERENCES supplier (supplier_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_restock_staff FOREIGN KEY (staff_id)
+    REFERENCES staff (user_id) ON DELETE RESTRICT
+);
+
+-- REVIEW: a CUSTOMER rates and comments on a COMPONENT, once per pair
+CREATE TABLE review (
+  customer_id  INT           NOT NULL,
+  component_id INT           NOT NULL,
+  rating       TINYINT       NOT NULL,
+  comment      VARCHAR(500)  NULL,
+  PRIMARY KEY (customer_id, component_id),
+  CONSTRAINT chk_review_rating CHECK (rating BETWEEN 1 AND 5),
+  CONSTRAINT fk_review_customer FOREIGN KEY (customer_id)
+    REFERENCES customer (user_id) ON DELETE CASCADE,
+  CONSTRAINT fk_review_component FOREIGN KEY (component_id)
+    REFERENCES component (component_id) ON DELETE CASCADE
+);
