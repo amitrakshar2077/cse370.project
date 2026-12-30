@@ -1,6 +1,6 @@
 // Changing the list on the page. Each change is posted in the background, then the list is fetched again and swapped in
 // only if something moved or changed: the page itself never reloads. Loaded on this computer only (see canEdit in todo.ts).
-import { showCompact } from './done';
+import { glide, showCompact } from './done';
 const root = document.documentElement;
 const list = () => document.getElementById('list')!;
 const toast = document.getElementById('toast')!;
@@ -76,7 +76,15 @@ async function load() {
     const same = [...document.querySelectorAll<HTMLElement>(`.item[data-item="${row}"] [name="${name}"]`)];
     (same.find((x) => name === 'due' || x.getAttribute('value') === value) ?? same[0])?.focus({ preventScroll: true });
   };
-  if (!moved || !document.startViewTransition || calm.matches) return swap();
+  if (!moved) {
+    const tags = () => [...list().querySelectorAll<HTMLElement>('.tag:not(.blank)[value]')];
+    const key = (tag: Element) => `${itemOf(tag)} ${tag.getAttribute('value')}`;
+    const old = new Set(tags().map(key));
+    glide(swap);
+    if (!calm.matches) for (const tag of tags()) if (!old.has(key(tag))) tag.animate({ opacity: [0, 1], scale: ['.5', '1'] }, { duration: 300, easing: 'cubic-bezier(.3, 1.8, .5, 1)' });
+    return;
+  }
+  if (!document.startViewTransition || calm.matches) return swap();
   // The items slide to their new places. They only have names meanwhile, or the light / dark switch would lift them out of its circle.
   root.classList.add('moving');
   document.startViewTransition(swap).finished.finally(() => root.classList.remove('moving'));
@@ -102,6 +110,7 @@ if (import.meta.hot) import.meta.hot.on('wip:list', () => refresh(100));
 
 // ---- Ticks and the other buttons
 const itemOf = (el: Element) => el.closest<HTMLElement>('.item')!.dataset.item!;
+const plain = (text: string) => text.replace(/ *\[EER\]$/i, ''); // [EER] shows as a mark, not as words
 const isDone = (step: Element) => step.getAttribute('aria-checked') === 'true';
 
 // The line under a title and its "3 of 9" move at once, not only when the fresh list is in.
@@ -179,7 +188,7 @@ function edit(step: HTMLButtonElement) {
   input.className = 'rename';
   input.value = old;
   input.maxLength = 80;
-  input.setAttribute('aria-label', `New words for ${old}. Empty deletes it.`);
+  input.setAttribute('aria-label', `New words for ${plain(old)}. Empty deletes it.`);
   step.hidden = true;
   step.after(input);
   input.select();
@@ -197,12 +206,12 @@ function edit(step: HTMLButtonElement) {
     if (!words) {
       if (!enter) return; // leaving an empty field changes nothing, only Enter deletes
       post({ item, remove: old }).then((ok) => {
-        if (ok) say(`Deleted “${old}”`, () => post({ item, add: old, at: String(index), done }).then(() => refresh()));
+        if (ok) say(`Deleted “${plain(old)}”`, () => post({ item, add: old, at: String(index), done }).then(() => refresh()));
         refresh();
       });
       return;
     }
-    const show = (text: string) => { step.value = text; step.querySelector('.words')!.textContent = text; };
+    const show = (text: string) => { step.value = text; step.querySelector('.words')!.textContent = plain(text); };
     show(words);
     post({ item, rename: old, text: words }).then((ok) => { if (!ok) show(old); refresh(); });
   };
@@ -242,22 +251,35 @@ function say(text: string, undo?: () => void) {
 }
 
 // ---- Tag mode: every item gets a blank tag to write a name on, and a click takes a tag off
-function turn(on: boolean) {
-  root.classList.toggle('tagging', on);
+let tagging = root.classList.contains('tagging');
+const blanks = () => [...document.querySelectorAll<HTMLElement>('.blank')];
+async function turn(on: boolean) {
+  tagging = on;
   try { if (on) sessionStorage.setItem('wip-tagging', '1'); else sessionStorage.removeItem('wip-tagging'); } catch {}
-  prepare(list());
+  document.getElementById('tagging')?.setAttribute('aria-pressed', String(on));
+  const off = { opacity: 0, transform: 'scale(.5) rotate(-14deg)' };
+  if (!on && !calm.matches) {
+    const leaving = blanks().map((tag) => tag.animate(off, { duration: 150, easing: 'ease-in', fill: 'forwards' }));
+    await Promise.allSettled(leaving.map((a) => a.finished));
+    leaving.forEach((a) => a.cancel());
+    if (tagging) return; // pressed again meanwhile
+  }
+  const was = root.classList.contains('tagging');
+  glide(() => { root.classList.toggle('tagging', on); prepare(list()); });
+  // The blank tags come swinging in from their holes, one after the other.
+  if (on && !was && !calm.matches) blanks().forEach((tag, i) => tag.animate([off, { opacity: 1, transform: 'scale(1) rotate(4deg)', offset: .7 }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 60 + i * 16, easing: 'ease-out', fill: 'backwards' }));
 }
-turn(root.classList.contains('tagging'));
+prepare(list());
 document.addEventListener('click', (event) => {
   if (!(event.target as Element).closest('#tagging')) return;
-  turn(!root.classList.contains('tagging'));
-  if (root.classList.contains('tagging')) document.querySelector<HTMLInputElement>('.done .blank input')?.focus({ preventScroll: true });
+  turn(!tagging);
+  if (tagging) document.querySelector<HTMLInputElement>('.done .blank input')?.focus({ preventScroll: true });
 });
 document.addEventListener('keydown', (event) => {
   const at = event.target as HTMLElement;
   if (event.key === 'Escape') {
     if (at.matches('.add input')) (at as HTMLInputElement).value = '';
-    if (root.classList.contains('tagging')) turn(false);
+    if (tagging) turn(false);
   }
   // By itself Enter would press the form's first button, which takes a tag off.
   if (event.key === 'Enter' && at.matches('.blank input')) { event.preventDefault(); (at as HTMLInputElement).form?.requestSubmit(); }

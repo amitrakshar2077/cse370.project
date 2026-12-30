@@ -3,8 +3,10 @@
 // on the desk beside the sheet. The name slides out when you point at a card. A phone has no pointer, so it shows a row of names.
 // The button under it changes to the other look, a circuit trace with the names always there: each section is a pad on the trace,
 // and the trace fills with its colour as far as you have read. The browser remembers the look; it needs 1100px.
+// Under that, the light / dark button of /wip; its colours are in styles/paper.css.
 // The sheet keeps its width and glides aside, so that the two stay centred together (styles/paper.css).
 import '@fontsource/instrument-serif/400-italic.css'; // the names; the letters are upright, as on the headings
+import ThemeSwitch from '../wip/ThemeSwitch.astro';
 
 interface Props { items: { id: string; letter: string; label: string; note?: string }[] }
 const { items } = Astro.props;
@@ -28,6 +30,7 @@ const pen = (letter: string) => PENS[(letter.charCodeAt(0) - 65) % PENS.length];
   <button type="button" aria-pressed="false" aria-label="Always show the section names" title="Show the names">
     <svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true"><path d="M141.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L124.69,128,50.34,53.66A8,8,0,0,1,61.66,42.34l80,80A8,8,0,0,1,141.66,133.66Zm80-11.32-80-80a8,8,0,0,0-11.32,11.32L204.69,128l-74.35,74.34a8,8,0,0,0,11.32,11.32l80-80A8,8,0,0,0,221.66,122.34Z" /></svg>
   </button>
+  <ThemeSwitch docked />
 </nav>
 <script is:inline>
   // Right after the contents, so the page never shows the other look first.
@@ -41,7 +44,7 @@ const pen = (letter: string) => PENS[(letter.charCodeAt(0) - 65) % PENS.length];
     try { if (localStorage.getItem('toc-look') === 'names') show('names'); } catch { /* storage is off */ }
     button.addEventListener('click', () => {
       const names = toc.dataset.toc !== 'names';
-      const movers = [...toc.querySelectorAll('.key'), button];
+      const movers = [...toc.querySelectorAll('.key'), button, toc.querySelector('.x-modes')];
       const page = toc.parentElement.querySelectorAll('.sheet, .back');
       const stood = [...page].map((p) => p.getBoundingClientRect().left);
       const was = movers.map((m) => m.getBoundingClientRect());
@@ -73,7 +76,7 @@ const pen = (letter: string) => PENS[(letter.charCodeAt(0) - 65) % PENS.length];
 
 <style>
   ul { display: flex; margin: 0; padding: 0; list-style: none; }
-  a { position: relative; display: flex; align-items: center; background: #c6cfd7; color: #3d4856; text-decoration: none; transition: background-color .16s, border-radius .16s; }
+  a { position: relative; display: flex; align-items: center; background: var(--key); color: var(--on-key); text-decoration: none; transition: background-color .16s, border-radius .16s; }
   a:is(:hover, :focus-visible, [aria-current]) { background: var(--pen); color: #131313; }
   a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .key { font: 400 1.1875rem/1 var(--title); }
@@ -85,44 +88,50 @@ const pen = (letter: string) => PENS[(letter.charCodeAt(0) - 65) % PENS.length];
     a { justify-content: center; width: 46px; height: 46px; border-radius: 8px; box-shadow: 0 1px 2px rgba(30, 38, 51, .1); }
     a:is(:hover, :focus-visible) { border-radius: 8px 0 0 0; }
     .key { font-size: 1.75rem; }
-    .name { position: absolute; inset: 0 auto 0 100%; display: flex; align-items: center; gap: 14px; padding: 0 18px 0 14px; border-bottom: 2px solid var(--pen); border-radius: 0 8px 0 0; background: var(--face); box-shadow: 6px 5px 15px -3px rgba(30, 38, 51, .2); color: var(--ink); font: italic 400 1.625rem/1 var(--title); white-space: nowrap; pointer-events: none; opacity: 0; clip-path: inset(-14px 100% -20px 0); transition: clip-path .28s cubic-bezier(.22, 1, .36, 1), opacity .12s; }
+    .name { position: absolute; inset: 0 auto 0 100%; display: flex; align-items: center; gap: 14px; padding: 0 18px 0 14px; border-bottom: 2px solid var(--pen); border-radius: 0 8px 0 0; background: var(--face); box-shadow: var(--pop); color: var(--ink); font: italic 400 1.625rem/1 var(--title); white-space: nowrap; pointer-events: none; opacity: 0; clip-path: inset(-14px 100% -20px 0); transition: clip-path .28s cubic-bezier(.22, 1, .36, 1), opacity .12s; }
     a:is(:hover, :focus-visible) .name { opacity: 1; clip-path: inset(-14px -24px -20px 0); }
+    .toc :global(.x-modes) { width: 40px; margin: 10px 3px 0; }
     small { padding-top: 4px; color: var(--ink-soft); font: 400 .9375rem/1.2 'Source Serif 4 Variable', Georgia, serif; }
   }
   button { display: none; }
   @media (min-width: 1100px) {
-    button { display: grid; place-items: center; width: 46px; height: 28px; margin-top: 6px; border: 0; border-radius: 8px; background: none; color: #586272; cursor: pointer; transition: background-color .16s, color .16s, scale .1s; }
+    button { display: grid; place-items: center; width: 46px; height: 28px; margin-top: 6px; border: 0; border-radius: 8px; background: none; color: var(--ink-soft); cursor: pointer; transition: background-color .16s, color .16s, scale .1s; }
     button:active { scale: .9; }
-    button:hover { background: rgba(255, 255, 255, .7); color: var(--ink); }
+    button:hover { background: color-mix(in srgb, var(--raised) 70%, transparent); color: var(--ink); }
     svg { rotate: 180deg; fill: currentColor; transition: rotate .4s cubic-bezier(.3, 1.4, .4, 1); }
 
     /* The trace */
     [data-toc='names'] {
       padding-top: 26px;
       width: 210px;
-      svg { rotate: 0deg; }
-      button { margin-left: auto; }
+      > button svg { rotate: 0deg; }
+      display: grid; grid-template-columns: 1fr auto; align-items: center; row-gap: 14px;
+      ul { grid-column: 1 / -1; }
+      > button { grid-area: 2 / 2; margin: 0; }
+      :global(.x-modes) { grid-area: 2 / 1; margin: 0 0 0 -2px; }
       ul { gap: 0; }
       li { position: relative; height: 62px; }
       li:last-child { height: 44px; }
       /* From pad to pad: bare board, then copper in the colour of the section */
-      li:not(:last-child)::before, li:not(:last-child)::after { content: ''; position: absolute; top: 34px; left: 15px; width: 6px; height: 30px; background: #c0cad3; }
+      li:not(:last-child)::before, li:not(:last-child)::after { content: ''; position: absolute; top: 34px; left: 15px; width: 6px; height: 30px; background: var(--trace); }
       li:not(:last-child)::after { background: var(--pen); transform: scaleY(var(--read, 0)); transform-origin: top; }
       a, a:is(:hover, :focus-visible) { width: auto; height: 36px; justify-content: flex-start; gap: 11px; border: 0; border-radius: 18px; background: none; box-shadow: none; color: var(--ink); transition: none; }
-      .key { position: relative; z-index: 1; display: grid; place-items: center; flex: none; box-sizing: border-box; width: 36px; height: 36px; border: 6px solid #c0cad3; border-radius: 50%; background: var(--face); font: 400 1.25rem/1 var(--title); transition: border-color .25s, background-color .25s, scale .25s; }
+      .key { position: relative; z-index: 1; display: grid; place-items: center; flex: none; box-sizing: border-box; width: 36px; height: 36px; border: 6px solid var(--trace); border-radius: 50%; background: var(--face); font: 400 1.25rem/1 var(--title); transition: border-color .25s, background-color .25s, scale .25s; }
       a:is(.read, :hover, [aria-current]) .key { border-color: var(--pen); }
-      a[aria-current] .key { background: var(--pen); scale: 1.12; }
-      .name { position: static; display: block; height: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 1; clip-path: none; white-space: normal; pointer-events: auto; font: italic 400 1.4375rem/1 var(--title); }
+      a[aria-current] .key { background: var(--pen); color: #131313; scale: 1.12; }
+      .name { position: static; display: block; height: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 1; clip-path: none; white-space: normal; pointer-events: auto; font: italic 400 1.3125rem/1.05 var(--title); }
       .name > span { display: block; width: fit-content; padding: 0 5px 1px; margin-left: -5px; background: linear-gradient(var(--pen), var(--pen)) no-repeat 0 100% / 0 2px; transition: background-size .3s cubic-bezier(.22, 1, .36, 1); }
       a:is(:hover, [aria-current]) .name > span { background-size: 100% 2px; }
-      small { display: block; padding: 0; font: 400 .8125rem/1.3 'Source Serif 4 Variable', Georgia, serif; }
+      .name small { display: block; padding: 0; font: 400 .8125rem/1.3 'Source Serif 4 Variable', Georgia, serif; }
     }
   }
   @media (max-width: 700px) {
-    .toc { margin-bottom: 14px; }
+    .toc { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .toc :global(.x-modes) { align-self: flex-start; margin-top: -2px; }
     ul { flex-wrap: wrap; gap: 6px; }
     a { gap: 7px; min-height: 36px; padding: 0 11px; border-radius: 8px; font-size: .9375rem; }
     .name { color: var(--ink); font: italic 400 1.1875rem/1.1 var(--title); }
+    a:is(:hover, :focus-visible, [aria-current]) .name { color: #131313; }
     small { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { a, .key, .name, .name > span, svg { transition: none !important; } }

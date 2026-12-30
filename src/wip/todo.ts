@@ -4,6 +4,7 @@
 //   Waits for: 1, 4               optional: items that have to be finished first
 //   Who: Rey, Nadia               optional: the tags of who worked on it
 //   - [ ] Vouchers                a step; [x] means done
+//   - [ ] Manufacturers [EER]     a step that needs something the EER and the Schema don't have yet. Take [EER] off once it is drawn
 //   Team: Rey, Nadia              under the page's title: everyone tagged so far. The place in it decides the colour of a tag
 //   Now: 4                        under the page's title: the item picked to work on. Without it, the first one that can start
 // Where an item shows on the page (now, waiting, done...) follows from its ticks.
@@ -20,6 +21,7 @@ const TEAM = /^Team: ?(.*)$/i;
 const DUE = /^Due: ?(\d{4}-\d\d-\d\d)$/i;
 const NOW = /^Now: ?(\d+)$/i;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const UNDRAWN = / *\[EER\]$/i;
 const names = (text = '') => text.split(',').map((n) => n.trim()).filter(Boolean);
 
 // The dev server reads the file itself, so a change shows at once. A deployed site only has the copy from its build.
@@ -31,7 +33,8 @@ export interface Item {
   needs: number[];
   who: string[];
   due?: string;
-  steps: { text: string; done: boolean }[];
+  /** `text` is the step as it is in the file, `words` the same without [EER]. */
+  steps: { text: string; words: string; undrawn: boolean; done: boolean }[];
 }
 
 export async function groups() {
@@ -50,7 +53,10 @@ export async function groups() {
     if (TEAM.test(line)) team = names(line.match(TEAM)![1]);
     if (item) items.push(at = { no: Number(item[1]), title: item[2].trim(), needs: [], who: [], steps: [] });
     else if (line.startsWith('## ')) at = undefined;
-    else if (step) at?.steps.push({ text: step[2].trim(), done: step[1] !== ' ' });
+    else if (step) {
+      const text = step[2].trim();
+      at?.steps.push({ text, words: text.replace(UNDRAWN, ''), undrawn: UNDRAWN.test(text), done: step[1] !== ' ' });
+    }
     else if (needs) at?.needs.push(...needs[1].split(',').map(Number));
     else if (due && at) at.due = due[1];
     else if (who && at) at.who = names(who[1]);

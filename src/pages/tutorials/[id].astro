@@ -145,6 +145,8 @@ const contents = (sections as string[]).map((s) => ({ id: s, letter: letter(s), 
 ---
 
 <Base title={t.title}>
+  {/* Before the first paint: dark, if the button (Toc.astro) was left on it. */}
+  <script is:inline slot="head">try { if (localStorage.getItem('tutorials-dm') === '1') document.documentElement.classList.add('dm'); } catch {}</script>
   <div class="paper with-toc">
   <a class="back" href="/tutorials">← Tutorials</a>
   <Toc items={contents} />
@@ -344,7 +346,7 @@ const contents = (sections as string[]).map((s) => ({ id: s, letter: letter(s), 
 
 <style>
   .back { display: inline-block; margin-bottom: 14px; }
-  iframe { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; margin-bottom: 0.9rem; border: 0; border-radius: 8px; background: var(--ink); }
+  iframe { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; margin-bottom: 0.9rem; border: 0; border-radius: 8px; background: #131313; }
   h3 { margin: 2rem 0 0.75rem; }
   .needed { list-style: none; margin: 0 0 1.25rem; padding: 0; display: grid; gap: 0.5rem; }
   .needed li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.9rem; max-width: 38rem; }

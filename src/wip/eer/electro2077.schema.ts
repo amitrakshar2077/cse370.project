@@ -1,4 +1,4 @@
-// The relational schema of Electro2077, from page 2 of "370 - 26fa - Section12 - EER + Schema.pdf" and in its order.
+// The relational schema of Electro2077, from page 2 of "370 - 26fa - S12 G12 - EER + Schema.pdf" and in its order.
 // To add a table or a column, write it here; everything moves to make room. How it works is in schema.ts.
 import { fk, key, schema } from './schema';
 

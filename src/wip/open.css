@@ -67,7 +67,11 @@
 /* Without a date, "+ due date" takes the place of the count while you point at the item. */
 .open:not(.now) .due.none { position: absolute; top: 5px; right: 0; z-index: 1; }
 @media (hover: hover) { .open:not(.now) .item:is(:hover, :focus-within):has(.due.none input) .count { opacity: 0; } }
-.count { transition: opacity .15s; }
+.count { transition: opacity .2s; }
+/* While tagging, the counts make room for the tags beside the titles. */
+.tagging .open:not(.now) .count { opacity: 0; }
+.tagging .open:not(.now) .due.none { visibility: hidden; }
+.tagging .open:not(.now) h3 { padding-right: 0; }
 /* Nobody tagged: the empty holder must not take a line of its own. */
 html:not(.tagging) .tags:not(:has(.tag:not(.blank))) { display: none; }
 .after { margin: -2px 0 4px; color: var(--soft); font-size: 14px; }
@@ -87,6 +91,15 @@ button.step[aria-checked='true']:is(:hover, :focus-visible)::before { border-col
 .now .step { --y: 5px; padding: 1px 0 1px 27px; line-height: 26px; }
 .now .step::before, .now .step::after { width: 18px; height: 18px; }
 .open .add input { padding-left: 1px; }
+
+/* A step that needs something the EER and the Schema don't have yet ([EER] in todo.md): a dashed oval, still to be drawn. */
+.undrawn { --c: #8a3fa0; display: inline-block; margin-left: 2px; padding: 1px 7px 0; border: 1px dashed currentColor; border-radius: 50px; background: color-mix(in srgb, var(--c) 8%, transparent); color: var(--c); font: italic 400 12.5px/15px 'Source Serif 4 Variable', Georgia, serif; white-space: nowrap; vertical-align: 1px; transition: background-color .2s, opacity .25s; }
+.dm .undrawn { --c: #dba9ea; }
+.step:hover .undrawn { background: color-mix(in srgb, var(--c) 20%, transparent); }
+.step:is([aria-checked='true'], [data-done='true']) .undrawn { opacity: .55; }
+.sum { display: none; margin-left: 5px; vertical-align: 4px; }
+.slim .can .sum { display: inline-block; }
+.tagging .can .sum { position: absolute; opacity: 0; pointer-events: none; } /* fades where it stands, and the name tags take its place */
 
 /* Compact (html.slim): the titles with their lines and counts. */
 .slim .can .items { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 32px; columns: auto; }

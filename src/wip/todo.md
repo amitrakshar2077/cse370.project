@@ -1,5 +1,5 @@
 # Still to build
-Now: 1
+Now: 9
 
 ## 1. Users and roles
 - [x] Users
@@ -92,13 +92,16 @@ Waits for: 8
 - [ ] Filter by specs
 - [ ] Search tutorials & projects
 - [ ] Best sellers
+- [ ] Sort by most used in projects
+- [ ] Lowest price ever
+- [ ] Manufacturers of parts [EER]
 - [ ] Reviews only after buying
 - [ ] Write new tutorials
 - [ ] Order emails
 - [ ] Printable invoice
 - [ ] Order again
 - [ ] Wish list
-- [ ] “Tell me when it’s back in stock”
+- [ ] “Tell me when it’s back in stock” [EER]
 
 ## 12. Staff tools
 - [ ] Upload part photos
@@ -123,10 +126,12 @@ Waits for: 8
 - [ ] Delete a project
 - [ ] Filter projects by difficulty
 - [ ] Projects you can build now
+- [ ] Project descriptions [EER]
 
 ## 14. EER and data
 - [ ] Photos of the parts
 - [ ] Circuit diagrams
+- [ ] Schematics of parts [EER]
 - [ ] Missing datasheets
 - [ ] Missing pins
 - [ ] Draw our extra tables in the EER
@@ -141,3 +146,11 @@ Waits for: 8
 - [ ] Procedure: place an order
 - [ ] Rule: one type per part
 - [ ] Indexes for search & price
+
+## 16. Other shops
+- [ ] Shops, local & online [EER]
+- [ ] Price, stock & link [EER]
+- [ ] Price & stock history [EER]
+- [ ] Report dead/new links [EER]
+- [ ] Cheapest shop for a part
+- [ ] Cheapest shop for a whole project

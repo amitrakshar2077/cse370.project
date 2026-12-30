@@ -78,7 +78,7 @@ const pieces = groups.flatMap((g, n) => g.items.map((x, i) => {
 <style>
   /* Phosphor: check-bold */
   .cost { --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M232.49 80.49l-128 128a12 12 0 0 1-17 0l-56-56a12 12 0 1 1 17-17L96 183 215.51 63.51a12 12 0 0 1 17 17Z' stroke='%23000' stroke-width='10'/%3E%3C/svg%3E");
-    --pale: color-mix(in srgb, var(--pen) 26%, var(--face)); --other: #e4e9ee; }
+    --pale: color-mix(in srgb, var(--pen) 26%, var(--face)); }
   p { max-width: none; }
   .sum { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 30px; }
   .all { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; color: var(--ink-soft); font-size: 1.1875rem; }
@@ -87,7 +87,7 @@ const pieces = groups.flatMap((g, n) => g.items.map((x, i) => {
   .split span { white-space: nowrap; }
   .split b { color: var(--ink); font-weight: 650; }
   .key { display: inline-block; width: 13px; height: 13px; margin-right: 8px; border-radius: 3px; background: var(--pen); vertical-align: -1px; }
-  .key.other { background: #c3ccd5; }
+  .key.other { background: var(--other-line); }
 
   /* No gaps and no smallest width: they would make the pieces wrong. The white lines between them lie inside the pieces. */
   .track { position: relative; margin-top: 12px; }
@@ -131,9 +131,9 @@ const pieces = groups.flatMap((g, n) => g.items.map((x, i) => {
   .share { flex: none; color: var(--ink-soft); font-size: .9375rem; font-variant-numeric: tabular-nums; }
   .price { flex: none; min-width: 4.2rem; text-align: right; font-variant-numeric: tabular-nums; transition: color .25s; }
   /* The line under a row is its share of the full price */
-  .line { display: block; height: 4px; border-radius: 2px; background: #edf0f3; }
+  .line { display: block; height: 4px; border-radius: 2px; background: var(--rail); }
   .line i { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--pen) 45%, var(--face)); transition: background-color .4s; print-color-adjust: exact; }
-  .other .line i { background: #b9c3cd; }
+  .other .line i { background: var(--other-line); }
   li:has(:checked) .line i { background: var(--pen); }
 
   /* The tick boxes of /wip, in the colour of the section */

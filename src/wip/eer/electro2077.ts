@@ -1,4 +1,4 @@
-// The EER diagram of Electro2077, from "370 - 26fa - Section12 - EER + Schema.pdf" and laid out like it.
+// The EER diagram of Electro2077, from "370 - 26fa - S12 G12 - EER + Schema.pdf" and laid out like it.
 // To add something: give it a name and a place (x to the right, y down). How it works is in eer.ts.
 import { composite, derived, eer, key, multi, partial } from './eer';
 

@@ -14,11 +14,16 @@
 .compact:hover { color: var(--ink); }
 
 /* Tag mode: a paper tag on the strip, with a ring in its hole. It hangs from the hole and swings when you point at it. */
-#tagging { --hole: 13px; margin: 0 6px 0 auto; padding: 0 14px 0 27px; border: 0; border-radius: 0 5px 5px 0; background: radial-gradient(circle at var(--hole) 50%, transparent 2.8px, var(--on-kraft) 3.3px 4.6px, transparent 5.1px), radial-gradient(circle at var(--hole) 50%, transparent 2.8px, var(--kraft) 3.3px); clip-path: polygon(9px 0, 100% 0, 100% 100%, 9px 100%, 0 70%, 0 30%); color: var(--on-kraft); font: 400 19px/28px 'Instrument Serif', Georgia, serif; white-space: nowrap; transform-origin: var(--hole) 50%; transition: transform .45s cubic-bezier(.3, 2.2, .5, 1); cursor: pointer; }
+@property --kraft { syntax: '<color>'; inherits: true; initial-value: #e2c9a0; } /* known as colours, they can fade */
+@property --on-kraft { syntax: '<color>'; inherits: true; initial-value: #4a3413; }
+#tagging { --hole: 13px; display: grid; margin: 0 6px 0 auto; padding: 0 14px 0 27px; border: 0; border-radius: 0 5px 5px 0; background: radial-gradient(circle at var(--hole) 50%, transparent 2.8px, var(--on-kraft) 3.3px 4.6px, transparent 5.1px), radial-gradient(circle at var(--hole) 50%, transparent 2.8px, var(--kraft) 3.3px); clip-path: polygon(9px 0, 100% 0, 100% 100%, 9px 100%, 0 70%, 0 30%); color: var(--on-kraft); font: 400 19px/28px 'Instrument Serif', Georgia, serif; white-space: nowrap; transform-origin: var(--hole) 50%; transition: transform .45s cubic-bezier(.3, 2.2, .5, 1), --kraft .3s, --on-kraft .3s; cursor: pointer; }
 #tagging:hover { transform: rotate(-3deg); }
 #tagging[aria-pressed='true'] { --kraft: var(--tick); --on-kraft: var(--on-tick); }
 #tagging:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 3px; } /* the cut shape would clip an outline */
-#tagging[aria-pressed='false'] .when-on, #tagging[aria-pressed='true'] .when-off { display: none; }
+/* Both words lie on each other, so the tag keeps its size. */
+#tagging span { grid-area: 1 / 1; text-align: center; transition: opacity .25s, translate .3s cubic-bezier(.3, 0, .1, 1), visibility .25s; }
+#tagging[aria-pressed='false'] .when-on { opacity: 0; translate: 0 9px; visibility: hidden; }
+#tagging[aria-pressed='true'] .when-off { opacity: 0; translate: 0 -9px; visibility: hidden; }
 #tagging + .compact { margin-left: 0; }
 
 /* An item: its number hangs in the margin, so the titles and the steps share one edge. */
@@ -35,7 +40,7 @@
 .done .step::before, .done .step::after { left: -1px; width: 16px; height: 16px; }
 
 /* Compact */
-html:not(.full) .done .items { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 5px 24px; columns: auto; padding-top: 14px; }
+html:not(.full) .done .items { display: grid; grid-template-columns: 1.35fr 1.1fr .95fr .9fr; gap: 5px 24px; columns: auto; padding-top: 14px; }
 html:not(.full) .done .item { margin: 0; padding-left: 22px; }
 html:not(.full) .done .item h3 { font-size: 21px; }
 html:not(.full) .done .no { right: calc(100% + 8px); }
@@ -48,6 +53,6 @@ html:not(.full) .done ul { display: none; }
   .done .items { columns: 1; }
   .done .item { padding-left: 28px; }
   .done .step { --y: 7px; padding-block: 4px; }
-  html:not(.full) .done .items { grid-template-columns: repeat(2, auto); justify-content: start; gap: 8px 26px; }
+  html:not(.full) .done .items { grid-template-columns: 1.2fr 1fr; gap: 8px 20px; }
 }
-@media (prefers-reduced-motion: reduce) { .compact, .compact::after, #tagging { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .compact, .compact::after, #tagging, #tagging span { transition: none; } }

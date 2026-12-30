@@ -1,5 +1,5 @@
 -- Electro2077 · phase 1 schema: categories and components
--- Source: "Relational Schema (8A)" page of 370 - 26fa - Section12 - EER + Schema.drawio
+-- Source: "Relational Schema (8A)" page of 370 - 26fa - S12 G12 - EER + Schema.drawio
 -- Runs on MySQL 8+ and MariaDB 10.5+.
 
 DROP DATABASE IF EXISTS electro2077;

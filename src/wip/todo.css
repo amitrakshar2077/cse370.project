@@ -103,7 +103,6 @@ html:not(.tagging) .blank { display: none; }
 .tag.blank:focus-within input::placeholder { color: var(--on-mark); }
 
 .tags button:focus-visible { outline: none; text-decoration: underline; }
-#tagging[aria-pressed='false'] .when-on, #tagging[aria-pressed='true'] .when-off { display: none; }
 
 /* A step: an empty box, or a green one with a tick that is drawn from left to right while a thin line crosses the words. */
 .step { --y: 4px; position: relative; display: block; margin: 0; padding: 1px 0 1px 24px; border: 0; background: none; color: inherit; font: inherit; line-height: 24px; text-align: left; overflow-wrap: anywhere; transition: color .25s; }

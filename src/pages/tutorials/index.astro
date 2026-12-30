@@ -39,6 +39,8 @@ const and = new Intl.ListFormat('en-GB');
 ---
 
 <Base title="Tutorials" description="Small electronics projects, step by step, with the parts they need.">
+  {/* Before the first paint: dark, if the button (Toc.astro) was left on it. */}
+  <script is:inline slot="head">try { if (localStorage.getItem('tutorials-dm') === '1') document.documentElement.classList.add('dm'); } catch {}</script>
   <div class="paper with-toc">
     <Toc items={groups} />
     <div class="sheet">

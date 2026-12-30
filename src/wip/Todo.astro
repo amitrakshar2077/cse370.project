@@ -24,6 +24,7 @@ const look = await settings();
 const isOpen = (title: string) => editable && !look.closed.includes(title);
 const full = !editable || !look.compact;
 const slim = !editable || (look.slim ?? true);
+const undrawn = 'Not in the EER or the Schema yet';
 const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
 ---
 
@@ -94,6 +95,8 @@ const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
                     {editable && g.name === 'Can start too'
                       ? <button class="title" name="now" value="1" title="Work on this now">{item.title}</button>
                       : <span class="title">{item.title}</span>}
+                    {/* Compact hides the steps, so there the title says how many of them are marked. */}
+                    {g.name !== 'Done' && item.steps.some((s) => s.undrawn && !s.done) && <em class="undrawn sum" title={`${undrawn}: this many steps`}>+{item.steps.filter((s) => s.undrawn && !s.done).length} EER</em>}
                     <span class="tags">
                       {item.who.map((name) => (editable
                         ? <button class="tag" name="untag" value={name} form={`who-${item.no}`} style={color(name)} disabled aria-label={`Take ${name}'s tag off ${item.title}`}>{name}</button>
@@ -124,8 +127,8 @@ const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
                   {item.steps.map((s) => (
                     <li>
                       {editable
-                        ? <button class="step" role="checkbox" aria-checked={String(s.done)} name="toggle" value={s.text} title="Right-click to edit"><span class="words">{s.text}</span></button>
-                        : <span class="step" data-done={String(s.done)}><span class="words">{s.text}</span>{s.done && <span class="sr"> (done)</span>}</span>}
+                        ? <button class="step" role="checkbox" aria-checked={String(s.done)} name="toggle" value={s.text} title="Right-click to edit"><span class="words">{s.words}</span>{s.undrawn && ' '}{s.undrawn && <em class="undrawn" title={`${undrawn}. Drawn? Right-click and take [EER] off`}>not in EER</em>}</button>
+                        : <span class="step" data-done={String(s.done)}><span class="words">{s.words}</span>{s.undrawn && ' '}{s.undrawn && <em class="undrawn" title={undrawn}>not in EER</em>}{s.done && <span class="sr"> (done)</span>}</span>}
                     </li>
                   ))}
                   {editable && g.name !== 'Done' && (

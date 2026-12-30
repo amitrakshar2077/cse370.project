@@ -1,4 +1,9 @@
 ---
+interface Props {
+  /** The tutorials (components/Toc.astro): only the round button, placed by the page around it, and remembered on its own. */
+  docked?: boolean;
+}
+const { docked = false } = Astro.props;
 // The round light / dark button, copied from 331's v1/.astro/A0_ThemeSwitch.astro.
 // Dark = html.dm, kept in settings.json (todo.ts), or in localStorage "wip-dm" for visitors who can't change the list. The new theme opens as a circle from the button.
 // Under it, in light only: the papers of 340v3's ThemeSwitch (.astro.220). White (a sun in the window), OverCast (a cloud), cool grey (fog),
@@ -12,7 +17,7 @@ const moon = "M232.13 143.64a6 6 0 0 0-6-1.49a90.07 90.07 0 0 1-112.27-112.3a6 6
 // Phosphor light: cursor-click (stands for "click" in the slide-out label)
 const clickIc = "M90,24V16a6,6,0,0,1,12,0v8a6,6,0,0,1-12,0ZM16,102h8a6,6,0,0,0,0-12H16a6,6,0,0,0,0,12ZM125.32,37.37a6,6,0,0,0,8.05-2.69l8-16a6,6,0,0,0-10.74-5.37l-8,16A6,6,0,0,0,125.32,37.37Zm-96,85.26-16,8a6,6,0,0,0,5.36,10.74l16-8a6,6,0,1,0-5.36-10.74ZM217.9,185.41a14,14,0,0,1,0,19.8L205.21,217.9a14,14,0,0,1-19.8,0L134.1,166.59a2,2,0,0,0-3.21.54l-17.75,46.24a2.44,2.44,0,0,0-.1.24A13.85,13.85,0,0,1,100.26,222c-.23,0-.45,0-.68,0A13.85,13.85,0,0,1,87,212.38L34.7,52.3A14,14,0,0,1,52.3,34.7L212.38,87A14,14,0,0,1,213.61,113l-.24.09-46.25,17.76a2,2,0,0,0-.53,3.21Zm-8.49,8.49L158.1,142.59h0a14,14,0,0,1,4.32-22.74l.24-.1L208.91,102a2,2,0,0,0-.26-3.61L48.58,46.11a2.33,2.33,0,0,0-.65-.11,2,2,0,0,0-1.82,2.58L98.38,208.65a1.84,1.84,0,0,0,1.77,1.35,1.81,1.81,0,0,0,1.84-1.09l17.76-46.25.1-.24a14,14,0,0,1,22.74-4.32l51.31,51.31a2,2,0,0,0,2.83,0l12.68-12.68A2,2,0,0,0,209.41,193.9Z";
 ---
-<div class="x-modes">
+<div class:list={['x-modes', { docked }]} data-keep={docked ? 'tutorials-dm' : 'wip-dm'}>
   <div class="x-tip">
     <button id="x-theme" class="x-mode x-theme" type="button" role="switch" aria-checked="false" aria-label="Dark theme">
       <span class="x-stars" aria-hidden="true"></span>
@@ -29,9 +34,9 @@ const clickIc = "M90,24V16a6,6,0,0,1,12,0v8a6,6,0,0,1-12,0ZM16,102h8a6,6,0,0,0,0
       <small class="x-if-light"><svg class="x-click" viewBox="0 0 256 256"><path d={clickIc} /></svg> for dark</small><small class="x-if-dark"><svg class="x-click" viewBox="0 0 256 256"><path d={clickIc} /></svg> for light</small>
     </span>
   </div>
-  <div class="x-papers" role="group" aria-label="Paper">
+  {!docked && <div class="x-papers" role="group" aria-label="Paper">
     {papers.map(([id, name]) => <button class="x-paper" type="button" data-paper={id} aria-pressed="false" aria-label={name} title={name}></button>)}
-  </div>
+  </div>}
 </div>
 
 <script is:inline>
@@ -71,7 +76,7 @@ const clickIc = "M90,24V16a6,6,0,0,1,12,0v8a6,6,0,0,1-12,0ZM16,102h8a6,6,0,0,0,0
         { duration: 800, easing: "cubic-bezier(.65, 0, .2, 1)", fill: "both", pseudoElement: "::view-transition-new(root)" },
       )).catch(() => {});
     };
-    theme.addEventListener("click", () => { dark = !dark; put("wip-dm", dark ? "1" : "0"); tell("dark", dark ? "1" : "0"); spread(theme); });
+    theme.addEventListener("click", () => { dark = !dark; put(theme.closest("[data-keep]").dataset.keep, dark ? "1" : "0"); tell("dark", dark ? "1" : "0"); spread(theme); });
     papers.forEach((p) => p.addEventListener("click", () => {
       if (p.dataset.paper === paper) return;
       paper = p.dataset.paper;
@@ -113,7 +118,7 @@ const clickIc = "M90,24V16a6,6,0,0,1,12,0v8a6,6,0,0,1-12,0ZM16,102h8a6,6,0,0,0,0
     --m-text: #f0f0f0;
   }
   /* Wide window: on the desk beside the sheets, staying put while they scroll. Narrower: above them. */
-  @media (min-width: 1220px) { .x-modes { position: fixed; top: 32px; left: calc(50% + 504px + 24px); } }
+  @media (min-width: 1220px) { .x-modes:not(.docked) { position: fixed; top: 32px; left: calc(50% + 504px + 24px); } }
   @media print { .x-modes { display: none; } }
   @media (hover: none) { .x-say { display: none; } }
 
@@ -180,7 +185,7 @@ const clickIc = "M90,24V16a6,6,0,0,1,12,0v8a6,6,0,0,1-12,0ZM16,102h8a6,6,0,0,0,0
   .x-paper:hover::before { transform: scale(1.2); }
   .x-paper[aria-pressed="true"]::before { outline-color: var(--soft); }
   /* narrow: a row beside the button */
-  @media (max-width: 1219.98px) { .x-modes { display: flex; flex-direction: row-reverse; align-items: center; gap: 8px; position: relative; margin-bottom: 12px; } .x-papers { flex-direction: row; margin-top: 0; } .x-say { right: auto; left: auto; display: none; } }
+  @media (max-width: 1219.98px) { .x-modes:not(.docked) { display: flex; flex-direction: row-reverse; align-items: center; gap: 8px; position: relative; margin-bottom: 12px; } .x-papers { flex-direction: row; margin-top: 0; } .x-say { right: auto; left: auto; display: none; } }
   .x-wheel .x-moon { top: calc(50% + 64px - 11px); transform: rotate(180deg); fill: var(--m-moon); }
   .x-stars {
     position: absolute;
@@ -227,6 +232,9 @@ const clickIc = "M90,24V16a6,6,0,0,1,12,0v8a6,6,0,0,1-12,0ZM16,102h8a6,6,0,0,0,0
   .x-say small { display: block; font-size: 12.5px; font-weight: 400; color: var(--m-ink); }
   /* Phosphor cursor-click in place of the word "click" */
   .x-say .x-click { width: 14px; height: 14px; margin-right: 1px; vertical-align: -3px; fill: currentColor; color: var(--m-hover, currentColor); }
+  /* Docked at the left edge of the window: the label comes out on the right. */
+  .docked .x-say { right: auto; left: calc(100% + 12px); transform: translate(-6px, -50%); }
+  @media (hover: hover) and (min-width: 701px) { .docked .x-say { display: block; } }
   @media (prefers-reduced-motion: reduce) { .x-say { transition: none; } }
   @media (prefers-reduced-motion: reduce) { .x-mode, .x-wheel, .x-wheel svg, .x-stars, .x-paper::before { transition: none !important; } }
 </style>

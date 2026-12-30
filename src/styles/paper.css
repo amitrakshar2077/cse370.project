@@ -1,7 +1,7 @@
 /* The paper look of the tutorials, after /wip: a white sheet on a dotted desk, serif type, lettered headings in pen colours.
    Everything sits under .paper, so the other store pages keep their own look. */
 :root:has(.paper) {
-  background: var(--steel) radial-gradient(circle, #a9b4bf 0 .8px, transparent 1.35px) calc(50% + 16px) 0 / 32px 32px;
+  background: var(--desk, var(--steel)) radial-gradient(circle, var(--desk-dot, #a9b4bf) 0 .8px, transparent 1.35px) calc(50% + 16px) 0 / 32px 32px;
 }
 .paper {
   --face: #fff;
@@ -12,6 +12,17 @@
   --link: #1f64a4;
   --mark: #ffe58a;
   --wash: #f1f4f7;
+  --on-pale: #131313;   /* on a light tint of a pen colour */
+  --mark-edge: #f7d469;
+  --well: #e9edf2;      /* what a switch lies in, and its raised half */
+  --raised: #fff;
+  --rail: #edf0f3;      /* cost: the empty line, pieces from other shops, their lines and key */
+  --other: #e4e9ee;
+  --other-line: #b9c3cd;
+  --key: #c6cfd7;       /* contents: a letter at rest, the bare trace */
+  --on-key: #3d4856;
+  --trace: #c0cad3;
+  --pop: 6px 5px 15px -3px rgba(30, 38, 51, .2);
   --narrow: 100%;
   --fs-small: .875rem;
   --title: 'Instrument Serif', Georgia, serif;
@@ -20,6 +31,22 @@
   margin: 0 auto;
   color: var(--ink);
   font-family: 'Source Serif 4 Variable', Georgia, serif;
+}
+/* Dark: the palette of /wip (html.dm in wip/todo.css), for everything but the header, which has its own few lines. Never on paper. */
+@media screen {
+  :root.dm:has(.paper) { --desk: #131313; --desk-dot: #58595b; color-scheme: dark; }
+  .dm :is(main, .paper, .site-footer) {
+    --face: #1c1c1d; --ink: #f0f0f0; --ink-soft: #b1afaa; --steel: #3e3e41; --steel-deep: #4c4c50; --link: #6bb6ff;
+    --mark: #43396b; --mark-edge: #51457f; --wash: #272729; --on-pale: #f0f0f0; --well: #2a2a2d; --raised: #46464b;
+    --rail: #2f2f32; --other: #37373b; --other-line: #75757c; --key: #333337; --on-key: #b9b7b2; --trace: #434348; --pop: 0 0 0 1px #4c4c50, 6px 8px 18px rgba(0, 0, 0, .6);
+    --ok: #6fbf97; --low: #e3b15f; --out: #ff9a8f;
+    color: var(--ink);
+  }
+  .dm .site-footer { color: var(--ink-soft); }
+  .dm .sheet { box-shadow: 0 0 0 1px rgba(255, 255, 255, .09); }
+  .dm .sheet mark { color: #d2c6f7; }
+  html.dm .site-header { border-color: #3e3e41; background: #1c1c1d; color: #f0f0f0; }
+  html.dm .site-header .search input { border-color: #3e3e41; background: #2c2c2f; color: #f0f0f0; }
 }
 /* The contents (Toc.astro) stand on the desk, left of the sheet; the two use the whole width of the page, and the header grows with them. */
 :root:has(.with-toc) { --page: 92rem; }
@@ -73,7 +100,7 @@
   inset: 1px -8px 0 -7px;
   z-index: -1;
   border-radius: 4px 11px 5px 9px / 12px 5px 14px 6px;
-  background: linear-gradient(100deg, #f7d469 0, var(--mark) 9px calc(100% - 13px), #f7d469 100%);
+  background: linear-gradient(100deg, var(--mark-edge) 0, var(--mark) 9px calc(100% - 13px), var(--mark-edge) 100%);
   transform: rotate(-.9deg) skewX(-7deg);
   print-color-adjust: exact;
 }

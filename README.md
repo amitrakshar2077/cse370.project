@@ -1,7 +1,7 @@
 # Electro2077
 
 An electronics component store for the CSE370 lab project, built from
-`370 - 26fa - Section12 - EER + Schema.drawio`.
+`370 - 26fa - S12 G12 - EER + Schema.drawio`.
 Phase 1 covers categories and components. Phase 2 adds staff inventory, suppliers and reviews.
 Visitors can register, log in and log out. Customers have a cart and an order history, and can check out. Tutorials show a video and the parts they need. Projects have steps, tools, parts and a cost.
 
