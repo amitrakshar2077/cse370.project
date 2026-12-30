@@ -1,0 +1,226 @@
+---
+// What a tutorial costs. The bar is the full price, 0 to 100%: each item takes exactly cost ÷ full price of it, and so does the line under its row.
+// Ticking what you already have fills its piece with the section's colour and slides it to the left, so the colour grows from 0% to 100% and the rest is left to pay.
+// Things from other shops are estimates (~).
+import type { CostRow, ExtraRow } from '../lib/queries';
+import { taka } from '../lib/format';
+
+interface Props {
+  parts: CostRow[];
+  extras: ExtraRow[];
+  total: number;
+  extraTotal: number;
+}
+const { parts, extras, total, extraTotal } = Astro.props;
+const all = total + extraTotal;
+const share = (cost: number) => (all > 0 ? (cost / all) * 100 : 0);
+const percent = (cost: number) => {
+  const p = share(cost);
+  return p === 0 ? '0%' : p < 0.1 ? '<0.1%' : `${p < 9.95 ? Number(p.toFixed(1)) : Math.round(p)}%`;
+};
+const groups = [
+  { name: 'From this shop', about: '', sum: total, items: parts.map((p) => ({ name: p.name, quantity: p.quantity, each: p.price, cost: p.cost })) },
+  { name: 'From other shops', about: '~', sum: extraTotal, items: extras.map((x) => ({ name: x.item, quantity: x.quantity, each: x.est_price!, cost: x.est_cost! })) },
+].filter((g) => g.items.length > 0);
+for (const g of groups) g.items.sort((a, b) => b.cost - a.cost);
+const about = extras.length > 0 ? '~' : '';
+let from = 0; // where the next piece starts, in the same percentages
+const pieces = groups.flatMap((g, n) => g.items.map((x, i) => {
+  const piece = { ...x, id: `${n}-${i}`, other: g.about, left: share(from), width: share(x.cost) };
+  from += x.cost;
+  return piece;
+}));
+---
+
+<div class="cost" data-cost data-full={all}>
+  <div class="sum">
+    <p class="all"><output data-left>{about}{taka(all)}</output> <span data-says>for everything</span></p>
+    <p class="split">
+      {groups.map((g) => <span><i class:list={['key', { other: g.about }]} aria-hidden="true"></i><b>{percent(g.sum)}</b> {g.name.toLowerCase()}</span>)}
+    </p>
+  </div>
+
+  <div class="track" aria-hidden="true">
+    <span class="mark" data-mark hidden></span>
+    <div class="bar" data-bar>
+      {pieces.map((x) => (
+        <span class:list={['piece', { other: x.other }]} data-piece={x.id} style={`left:${x.left}%;width:${x.width}%`} title={`${x.name}: ${percent(x.cost)}`}>
+          <span class="tag"><span>{x.name}</span><b>{percent(x.cost)}</b></span>
+        </span>
+      ))}
+    </div>
+  </div>
+  <div class="scale" aria-hidden="true">{[0, 25, 50, 75, 100].map((p) => <span>{p}%</span>)}</div>
+
+  <div class="lists">
+    {groups.map((g, n) => (
+      <div data-group data-about={g.about} class:list={{ other: g.about }}>
+        <h3>{g.name} <span class="part-sum" data-sum>{g.about}{taka(g.sum)}</span></h3>
+        <ul role="list">
+          {g.items.map((x, i) => (
+            <li data-row={`${n}-${i}`}>
+              <label>
+                <input type="checkbox" data-price={x.cost} autocomplete="off" />
+                <span class="name"><span class="word">{x.name}</span>{x.quantity > 1 && <small>{x.quantity} × {g.about}{taka(x.each)}</small>}</span>
+                <span class="share">{percent(x.cost)}</span>
+                <span class="price">{g.about}{taka(x.cost)}</span>
+              </label>
+              <i class="line" aria-hidden="true"><i style={`width:${share(x.cost)}%`}></i></i>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))}
+  </div>
+  <p class="foot">Tick what you already have. Percentages are of the full {about}{taka(all)}. Our parts are at today’s prices, without delivery.{about && ' Prices with ~ are rough estimates of what other shops in Bangladesh ask.'}</p>
+</div>
+
+<style>
+  /* Phosphor: check-bold */
+  .cost { --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M232.49 80.49l-128 128a12 12 0 0 1-17 0l-56-56a12 12 0 1 1 17-17L96 183 215.51 63.51a12 12 0 0 1 17 17Z' stroke='%23000' stroke-width='10'/%3E%3C/svg%3E");
+    --pale: color-mix(in srgb, var(--pen) 26%, var(--face)); --other: #e4e9ee; }
+  p { max-width: none; }
+  .sum { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 30px; }
+  .all { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; color: var(--ink-soft); font-size: 1.1875rem; }
+  output { color: var(--ink); font: 400 4rem/1 var(--title); letter-spacing: -.01em; font-variant-numeric: lining-nums; }
+  .split { display: flex; flex-wrap: wrap; gap: 4px 22px; padding-bottom: 7px; color: var(--ink-soft); }
+  .split span { white-space: nowrap; }
+  .split b { color: var(--ink); font-weight: 650; }
+  .key { display: inline-block; width: 13px; height: 13px; margin-right: 8px; border-radius: 3px; background: var(--pen); vertical-align: -1px; }
+  .key.other { background: #c3ccd5; }
+
+  /* No gaps and no smallest width: they would make the pieces wrong. The white lines between them lie inside the pieces. */
+  .track { position: relative; margin-top: 12px; }
+  .bar { position: relative; height: 56px; overflow: hidden; border-radius: 8px; background: var(--other); }
+  .piece { position: absolute; top: 0; bottom: 0; overflow: hidden; container-type: inline-size; background: var(--pale); transition: left .6s cubic-bezier(.5, 0, .1, 1), opacity .2s; print-color-adjust: exact; }
+  .piece.other { background: var(--other); }
+  /* The colour floods in from the left */
+  .piece::before { content: ''; position: absolute; inset: 0; background: var(--pen); clip-path: inset(0 100% 0 0); transition: clip-path .55s cubic-bezier(.3, 0, .1, 1); print-color-adjust: exact; }
+  .piece.have { z-index: 1; }
+  .piece.have::before { clip-path: inset(0); }
+  .piece::after { content: ''; position: absolute; inset: 0 auto 0 0; width: min(2px, 25%); background: var(--face); transition: opacity .4s; }
+  .piece.have::after { opacity: .38; }
+  .piece[style^='left:0%']::after, .piece[style^='left: 0%']::after { opacity: 0; }
+  .tag { position: absolute; inset: 0 10px 0 14px; display: none; flex-direction: column; justify-content: center; color: var(--ink-soft); line-height: 1.15; white-space: nowrap; transition: color .35s; }
+  .tag span { display: none; overflow: hidden; color: var(--ink); font: 400 1.25rem/1.15 var(--title); text-overflow: ellipsis; }
+  .tag b { font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .have .tag, .have .tag span { color: #131313; }
+  .tag b::before { content: ''; display: inline-block; width: 0; height: 12px; background: currentColor; vertical-align: -1px; scale: 0; -webkit-mask: var(--check) left center / 12px no-repeat; mask: var(--check) left center / 12px no-repeat; transition: width .3s, scale .45s cubic-bezier(.3, 1.9, .5, 1) .15s; }
+  .have .tag b::before { width: 16px; scale: 1; }
+  @container (min-width: 62px) { .tag { display: flex; } }
+  @container (min-width: 104px) { .tag span { display: block; } }
+  .cost:has(li:hover) .piece:not(.lit) { opacity: .5; }
+  /* The needle on the edge of the colour, its words over the scale. Its words move left by the same percentage as it moves right, so they stay inside the page. */
+  .mark { --at: 0%; position: absolute; z-index: 3; top: calc(100% + 5px); left: var(--at); translate: calc(-1 * var(--at)); padding: 0 9px 2px; background: var(--face); color: var(--ink); font: italic 400 1.5rem/1.1 var(--title); white-space: nowrap; transition: left .6s cubic-bezier(.5, 0, .1, 1), translate .6s cubic-bezier(.5, 0, .1, 1), opacity .3s; }
+  .mark[hidden] { display: block; opacity: 0; }
+  .mark::after { content: ''; position: absolute; bottom: calc(100% - 1px); left: clamp(1px, var(--at), 100% - 1px); width: 2px; height: 66px; border-radius: 1px; background: var(--ink); translate: -50%; transition: left .6s cubic-bezier(.5, 0, .1, 1), opacity .3s; }
+  .track:has(.full) .mark { padding-right: 0; }
+  .track:has(.full) .mark::after { opacity: 0; }
+  .scale { display: flex; justify-content: space-between; margin-top: 5px; color: var(--ink-soft); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+  .scale span { position: relative; width: 0; white-space: nowrap; display: flex; justify-content: center; }
+  .scale span:first-child { justify-content: flex-start; }
+  .scale span:last-child { justify-content: flex-end; }
+
+  .lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 30px 52px; margin-top: 24px; }
+  h3 { display: flex; align-items: baseline; margin-bottom: 4px; font-size: 1.125rem; }
+  .part-sum { margin-left: auto; font-variant-numeric: tabular-nums; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  label { display: flex; align-items: baseline; gap: 10px; padding: 9px 0 8px; cursor: pointer; }
+  .name { flex: 1; min-width: 0; line-height: 1.35; text-wrap: pretty; }
+  .name small { margin-left: 9px; color: var(--ink-soft); font-size: .9375rem; white-space: nowrap; }
+  .share { flex: none; color: var(--ink-soft); font-size: .9375rem; font-variant-numeric: tabular-nums; }
+  .price { flex: none; min-width: 4.2rem; text-align: right; font-variant-numeric: tabular-nums; transition: color .25s; }
+  /* The line under a row is its share of the full price */
+  .line { display: block; height: 4px; border-radius: 2px; background: #edf0f3; }
+  .line i { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--pen) 45%, var(--face)); transition: background-color .4s; print-color-adjust: exact; }
+  .other .line i { background: #b9c3cd; }
+  li:has(:checked) .line i { background: var(--pen); }
+
+  /* The tick boxes of /wip, in the colour of the section */
+  input { appearance: none; flex: none; align-self: flex-start; display: grid; place-items: center; width: 18px; height: 18px; margin: 3px 0 0; border: 1.5px solid #7d8896; border-radius: 6px !important; background: var(--face); cursor: pointer; transition: background-color .15s, border-color .15s, box-shadow .15s; }
+  label:hover input { border-color: var(--ink); box-shadow: 0 0 0 3px var(--pale); }
+  input:checked { border-color: color-mix(in srgb, var(--pen) 80%, #131313); background: var(--pen); }
+  input::before { content: ''; width: 14px; height: 14px; background: #131313; clip-path: inset(0 100% 0 0); -webkit-mask: var(--check) center / 14px no-repeat; mask: var(--check) center / 14px no-repeat; }
+  input:checked::before { clip-path: inset(0); transition: clip-path .25s ease-out; }
+  .word { background: linear-gradient(#8d97a4, #8d97a4) no-repeat 0 56% / 0 1px; transition: background-size .3s ease-out; }
+  input:checked ~ .name .word { background-size: 100% 1px; }
+  input:checked ~ :is(.name, .price) { color: var(--ink-soft); }
+  input:checked ~ .price { text-decoration: line-through; }
+
+  .foot { margin-top: 22px; color: var(--ink-soft); font-size: .9375rem; line-height: 1.45; }
+  @media (max-width: 700px) {
+    output { font-size: 3.25rem; }
+    .bar { height: 52px; }
+    .mark::after { height: 62px; }
+    label { padding-block: 11px 10px; }
+  }
+  @media (forced-colors: active) { input { appearance: auto; } input::before { content: none; } }
+</style>
+
+<script>
+  import { taka } from '../lib/format';
+
+  for (const sheet of document.querySelectorAll<HTMLElement>('[data-cost]')) {
+    const left = sheet.querySelector('[data-left]')!;
+    const says = sheet.querySelector('[data-says]')!;
+    const groups = [...sheet.querySelectorAll<HTMLElement>('[data-group]')];
+    const mark = sheet.querySelector<HTMLElement>('[data-mark]')!;
+    const bar = sheet.querySelector<HTMLElement>('[data-bar]')!;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    // In paisa, whole numbers: adding prices with a decimal point drifts.
+    const paisa = (n: string | undefined) => Math.round(Number(n) * 100);
+    const full = paisa(sheet.dataset.full);
+    const share = (cost: number) => (full > 0 ? (cost / full) * 100 : 0);
+    const round = (p: number) => (p > 0 && p < 0.1 ? '<0.1' : p < 9.95 ? Number(p.toFixed(1)) : p < 100 ? Math.min(99, Math.round(p)) : 100);
+    const items = [...sheet.querySelectorAll<HTMLElement>('[data-row]')].map((row) => {
+      const box = row.querySelector('input')!;
+      return { row, box, cost: paisa(box.dataset.price), piece: sheet.querySelector<HTMLElement>(`[data-piece="${row.dataset.row}"]`)! };
+    });
+    const pieceOf = (row: HTMLElement) => items.find((x) => x.row === row)!.piece;
+    let had: typeof items = []; // what is ticked, in the order of ticking: so a new piece joins at the end of the green
+
+    // The big number runs to its new value.
+    let shown = full, frame = 0;
+    function run(to: number, about: string) {
+      cancelAnimationFrame(frame);
+      const start = performance.now(), was = shown;
+      const step = (now: number) => {
+        const t = calm.matches ? 1 : Math.min(1, Math.max(0, (now - start) / 550));
+        shown = t === 1 ? to : Math.round((was + (to - was) * (1 - (1 - t) ** 3)) / 100) * 100;
+        left.textContent = about + taka(shown / 100);
+        if (t < 1) frame = requestAnimationFrame(step);
+      };
+      step(start);
+    }
+
+    sheet.addEventListener('change', () => {
+      had = [...had.filter((x) => x.box.checked), ...items.filter((x) => x.box.checked && !had.includes(x))];
+      let at = 0;
+      for (const x of [...had, ...items.filter((x) => !x.box.checked)]) {
+        x.piece.style.left = `${share(at)}%`;
+        x.piece.classList.toggle('have', x.box.checked);
+        at += x.cost;
+      }
+      let sum = 0, rough = false;
+      for (const group of groups) {
+        const own = items.reduce((n, x) => n + (group.contains(x.row) && !x.box.checked ? x.cost : 0), 0);
+        const about = own > 0 ? group.dataset.about! : '';
+        group.querySelector('[data-sum]')!.textContent = about + taka(own / 100);
+        sum += own;
+        rough ||= about !== '';
+      }
+      const done = share(full - sum);
+      mark.hidden = had.length === 0;
+      mark.style.setProperty('--at', `${done}%`);
+      mark.textContent = had.length === items.length ? 'You have it all' : `${round(done)}% covered`;
+      bar.classList.toggle('full', had.length === items.length);
+      says.textContent = had.length === 0 ? 'for everything' : 'left to pay';
+      run(sum, rough ? '~' : '');
+    });
+    // Pointing at a row picks its piece out of the bar.
+    for (const row of sheet.querySelectorAll<HTMLElement>('[data-row]')) {
+      row.addEventListener('pointerenter', () => pieceOf(row).classList.add('lit'));
+      row.addEventListener('pointerleave', () => pieceOf(row).classList.remove('lit'));
+    }
+  }
+</script>

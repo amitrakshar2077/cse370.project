@@ -1,23 +1,16 @@
-// One query() for two databases:
-//   DB_CLIENT=mysql     MariaDB/MySQL (the lab setup; local default)
-//   DB_CLIENT=postgres  PostgreSQL (Supabase, for the Vercel deployment)
-// The SQL in queries.ts is written once, in syntax both accept, with ? placeholders.
+// The site's connection to MariaDB/MySQL. The SQL itself is in queries.ts.
 import { readFileSync } from 'node:fs';
 import mysql from 'mysql2/promise';
-import pg from 'pg';
 
-// Settings come from real environment variables (as on Vercel).
-// Locally, .env fills in anything not already set; a missing .env is fine.
+// Settings come from environment variables. .env fills in anything not already set; a missing .env is fine.
 try { process.loadEnvFile('.env'); } catch { /* no .env file */ }
 const env = (key: string, fallback = '') => process.env[key] || fallback;
-
-export const dbClient: 'mysql' | 'postgres' = env('DB_CLIENT', 'mysql') === 'postgres' ? 'postgres' : 'mysql';
 
 /** Something that runs SQL: the pool itself, or one connection inside a transaction. */
 export interface Conn {
   query<T = unknown>(sql: string, params?: unknown[]): Promise<T[]>;
-  /** Runs an INSERT and returns the new row's generated id (the column named idColumn). */
-  insert(sql: string, params: unknown[], idColumn: string): Promise<number>;
+  /** Runs an INSERT and returns the new row's generated id. */
+  insert(sql: string, params: unknown[]): Promise<number>;
 }
 
 interface Engine extends Conn {
@@ -29,10 +22,9 @@ interface Engine extends Conn {
 const cache = globalThis as unknown as { __electroEngine?: Engine };
 
 function tls() {
-  // Encrypted by default for PostgreSQL (Supabase); for MySQL only when DB_SSL=true.
-  const on = env('DB_SSL', dbClient === 'postgres' ? 'true' : 'false') === 'true';
-  if (!on) return undefined;
-  // The CA certificate as text (DB_CA, used on Vercel) or as a file path (DB_CA_FILE, easier locally).
+  // Only for a database on another computer; off unless DB_SSL=true.
+  if (env('DB_SSL') !== 'true') return undefined;
+  // The CA certificate as text (DB_CA) or as a file path (DB_CA_FILE).
   // A certificate pasted as one line with literal \n sequences is turned back into lines.
   const ca = (env('DB_CA') || (env('DB_CA_FILE') ? readFileSync(env('DB_CA_FILE'), 'utf8') : '')).replace(/\\n/g, '\n');
   if (ca) return { ca, rejectUnauthorized: true };
@@ -80,58 +72,21 @@ function mysqlEngine(): Engine {
   };
 }
 
-function postgresEngine(): Engine {
-  // Match the mysql2 settings: NUMERIC and COUNT(*) (bigint) as numbers, timestamps as text.
-  pg.types.setTypeParser(pg.types.builtins.NUMERIC, parseFloat);
-  pg.types.setTypeParser(pg.types.builtins.INT8, (v) => parseInt(v, 10));
-  pg.types.setTypeParser(pg.types.builtins.TIMESTAMP, (v) => v);
-
-  // Supabase gives one connection string; the Vercel integration names it POSTGRES_URL.
-  // Any ?sslmode=... in it is dropped so the tls() setting below is the one that applies.
-  const url = new URL(env('DATABASE_URL') || env('POSTGRES_URL') || 'postgres://localhost/electro2077');
-  url.searchParams.delete('sslmode');
-
-  const pool = new pg.Pool({
-    connectionString: url.toString(),
-    // Serverless functions each hold their own pool, so keep it small.
-    max: 2,
-    ssl: tls(),
-  });
-
-  // ? placeholders become $1, $2, ... (none of our SQL has a ? inside a string)
-  const numbered = (sql: string) => {
-    let n = 0;
-    return sql.replace(/\?/g, () => `$${++n}`);
-  };
-
-  type Runner = { query(text: string, params: unknown[]): Promise<{ rows: any[] }> };
-  const wrap = (r: Runner): Conn => ({
-    query: async <T,>(sql: string, params: unknown[] = []) => (await r.query(numbered(sql), params)).rows as T[],
-    insert: async (sql, params, idColumn) =>
-      (await r.query(`${numbered(sql)} RETURNING ${idColumn}`, params)).rows[0][idColumn] as number,
-  });
-
-  return {
-    ...wrap(pool as unknown as Runner),
-    async transaction(work) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        const result = await work(wrap(client as unknown as Runner));
-        await client.query('COMMIT');
-        return result;
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-      } finally {
-        client.release();
-      }
-    },
-  };
-}
-
-const engine: Engine = cache.__electroEngine ?? (dbClient === 'postgres' ? postgresEngine() : mysqlEngine());
+const engine: Engine = cache.__electroEngine ?? mysqlEngine();
 cache.__electroEngine = engine;
 
 export const query = <T>(sql: string, params: unknown[] = []): Promise<T[]> => engine.query<T>(sql, params);
-export const transaction = engine.transaction.bind(engine) as Engine['transaction'];
+
+// When two customers' changes meet, the database can stop one of them and ask to run it again:
+// 1020 "Record has changed since last read", 1213 "Deadlock found". Nothing was saved, so running it again is safe
+// as long as the work only touches the database.
+const RUN_AGAIN = [1020, 1213];
+export async function transaction<T>(work: (conn: Conn) => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await engine.transaction(work);
+    } catch (err) {
+      if (tries === 5 || !RUN_AGAIN.includes((err as { errno?: number }).errno ?? 0)) throw err;
+    }
+  }
+}

@@ -1,8 +1,8 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 
+import mdx from '@astrojs/mdx';
 import node from '@astrojs/node';
-import vercel from '@astrojs/vercel';
 
 // /wip saves its list in src/wip/todo.md and its look in src/wip/settings.json. The dev server would reload every open page for that,
 // so it only tells them that the list changed, and /wip fetches it again by itself.
@@ -19,11 +19,10 @@ const wipList = {
 
 // https://astro.build/config
 // Every page reads the database at request time, so the site renders on the server.
-// Vercel sets VERCEL=1 while it builds: there the Vercel adapter is used; everywhere else
-// (npm run dev, npm run build on this PC) the site stays a plain Node server.
 export default defineConfig({
   output: 'server',
-  adapter: process.env.VERCEL ? vercel() : node({ mode: 'standalone' }),
+  integrations: [mdx()],
+  adapter: node({ mode: 'standalone' }),
 
   server: {
     // 4321 is taken by the .astro.220 preview, so this project lives on 4322 (dev and preview)

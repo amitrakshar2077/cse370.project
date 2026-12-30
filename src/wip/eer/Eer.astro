@@ -1,0 +1,34 @@
+---
+// Draws a diagram made with eer() from eer.ts. Put it in a Viewport.astro to move and zoom it.
+// Pointing at an entity or a relationship dims all that has nothing to do with it; pointing at an attribute lights it up and says what kind it is.
+import './eer.css';
+import Entity from './Entity.astro';
+import Legend from './Legend.astro';
+import Relationship from './Relationship.astro';
+import Specialisation from './Specialisation.astro';
+import type { Eer } from './eer';
+interface Props {
+  of: Eer;
+  /** For screen readers. */
+  label: string;
+}
+const { of: { size, groups, entities, relationships, specialisations, legend }, label } = Astro.props;
+---
+
+  <svg class="eer" viewBox={`0 0 ${size.join(' ')}`} role="img" aria-label={label}>
+    {groups.map(({ name, pen, box: [x, y, w, h], label: side }) => (
+      <g style={`--pen: var(--pen-${pen})`}>
+        <rect x={x} y={y} width={w} height={h} rx="26" class="e-area" />
+        <text class="e-group" x={side === 'right' ? x + w - 26 : x + 26} y={y + 46} text-anchor={side === 'right' ? 'end' : 'start'}>{name}</text>
+      </g>
+    ))}
+    {specialisations.map((s) => <Specialisation {...s} />)}
+    {relationships.map((r) => <Relationship {...r} />)}
+    {entities.map((e) => <Entity {...e} />)}
+    {legend && <Legend at={legend} />}
+    <g class="e-tip"><rect height="30" rx="8" /><text x="12" y="20.5"></text></g>
+  </svg>
+
+<script>
+  import './hover';
+</script>

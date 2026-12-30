@@ -1,0 +1,29 @@
+---
+// A list item for what somebody is before they become the next item, which should be a <Subclasses />:
+// the same label, still hollow, and a dashed line down to the filled one.
+import Colors from '../.colors.astro';
+
+interface Props {
+  name: string;
+  about: string;
+  /** What turns this into the next item, and what turns it back. */
+  forth: string;
+  back: string;
+}
+const { name, about, forth, back } = Astro.props;
+---
+
+<Colors />
+<page class="before">
+  <strong>{name}</strong> {about}
+  <small><span><b>↓</b> {forth}</span> <span><b>↑</b> {back}</span></small>
+</page>
+
+<style>
+  .before { display: block; break-after: avoid; }
+  strong { padding: 0 6px 1px; border-radius: 4px; outline: 1.5px dashed var(--violet); outline-offset: -1.5px; color: var(--violet-text); font-weight: 650; }
+  /* The line runs on through the gap between the two items; its left edge is where the branches of Subclasses start. */
+  small { display: flex; flex-wrap: wrap; gap: 0 14px; position: relative; min-height: 0; margin-left: 14px; padding: 5px 0 4px 24px; color: var(--soft); font-size: 14.5px; line-height: 20px; }
+  small::before { content: ''; position: absolute; top: 0; bottom: -5px; left: 0; border-left: 2px dashed var(--violet); }
+  b { color: var(--violet); font-weight: 600; }
+</style>

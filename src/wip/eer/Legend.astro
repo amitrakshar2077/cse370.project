@@ -1,0 +1,42 @@
+---
+// What the signs mean.
+import Mark from './Mark.astro';
+import { dashes, SAYS, type Kind, type Point } from './eer';
+interface Props { at: Point }
+const { at } = Astro.props;
+const marks = Object.entries(SAYS) as [Kind, [string, string]][];
+---
+
+<g class="e-legend" transform={`translate(${at[0]} ${at[1]})`}>
+  <text class="e-group" y="26">Legend</text>
+  <path d="M0 46H900" class="e-rule" />
+
+  <g transform="translate(0 72)">
+    <rect width="104" height="40" rx="8" class="e-swatch" /><text class="e-say" x="124" y="26">entity</text>
+    <g transform="translate(0 62)"><rect width="104" height="40" rx="8" class="e-swatch" /><rect x="6" y="6" width="92" height="28" rx="4" class="e-swatch" /><text class="e-say" x="124" y="26">weak entity</text></g>
+    <g transform="translate(0 124)"><path d="M0 22L52 0L104 22L52 44Z" class="e-diamond" /><text class="e-say" x="124" y="28">relationship</text></g>
+    <g transform="translate(0 188)"><path d="M0 22L52 0L104 22L52 44Z" class="e-diamond" /><path d="M11 22L52 4.8L93 22L52 39.2Z" class="e-inner" /><text class="e-say" x="124" y="28">identifying</text></g>
+  </g>
+
+  <g transform="translate(290 72)">
+    {marks.map(([kind, [name, say]], i) => (
+      <g transform={`translate(0 ${20 + i * 46})`}>
+        <Mark kind={kind} x={8} y={0} />
+        <text class:list={['e-attribute', `e-is-${kind}`]} x="28" y="6">{name}</text>
+        {kind === 'partial' && <path d={dashes(name, 28, 6)} class="e-dashes" />}
+        <text class="e-soft" x="150" y="6">{say}</text>
+      </g>
+    ))}
+  </g>
+
+  <g transform="translate(650 72)">
+    <path d="M0 20H64" class="e-line e-total" /><path d="M0 20H64" class="e-gap" />
+    <text class="e-say" x="82" y="26">all take part</text>
+    <path d="M0 66H64" class="e-line" /><text class="e-say" x="82" y="72">taking part is optional</text>
+    {['1', 'n', 'm'].map((n, i) => <g transform={`translate(${14 + i * 32} 112)`}><circle r="14" class="e-badge" /><text class="e-number" y="6.5">{n}</text></g>)}
+    <text class="e-say" x="110" y="118">one or many</text>
+    {[['d', 'only one of them'], ['o', 'can be several at once']].map(([letter, say], i) => (
+      <g transform={`translate(32 ${162 + i * 50})`}><circle r="20" class="e-circle" /><text class="e-letter" y="9" style="font-size: 27px">{letter}</text><text class="e-say" x="50" y="6">{say}</text></g>
+    ))}
+  </g>
+</g>

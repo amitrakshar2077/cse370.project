@@ -1,0 +1,46 @@
+---
+// Draws a relational schema made with schema() from schema.ts. Put it in a Viewport.astro to move and zoom it.
+// Pointing at a table dims all that isn't linked to it; pointing at a key or a foreign key lights up its line and the other end.
+import './eer.css';
+import './schema.css';
+import Table from './Table.astro';
+import Wire from './Wire.astro';
+import type { Schema } from './schema';
+interface Props {
+  of: Schema;
+  /** For screen readers. */
+  label: string;
+}
+const { of: { size, groups, tables, wires, single }, label } = Astro.props;
+// The legend stands in the free space on the right of the first group.
+const [x, y] = [size[0] - 300, groups[0].box[1] + 26];
+---
+
+<svg class="eer schema" viewBox={`0 0 ${size.join(' ')}`} role="img" aria-label={label}>
+  {groups.map(({ name, pen, box: [x, y, w, h] }) => (
+    <g style={`--pen: var(--pen-${pen})`}>
+      <rect x={x} y={y} width={w} height={h} rx="26" class="e-area" />
+      <text class="e-group" x={x + w - 26} y={y + 46} text-anchor="end">{name}</text>
+    </g>
+  ))}
+  {wires.map((w) => <Wire {...w} />)}
+  {single.map((w) => <Wire {...w} single />)}
+  {tables.map((t) => <Table {...t} />)}
+  <g class="e-legend" transform={`translate(${x} ${y})`}>
+    <text class="e-group" y="20">Legend</text>
+    <path d="M0 40H260" class="e-rule" />
+    <text class="s-column s-key" x="42" y="80">key</text><text class="e-say" x="100" y="80">primary key</text>
+    <g style="--pen: var(--pen-orchid)">
+      <rect y="102" width="84" height="34" rx="6" class="s-cell s-tied" /><text class="e-say" x="100" y="125">linked column</text>
+      <path d="M4 162H70" class="e-line" /><circle cx="4" cy="162" r="4.5" class="s-dot" /><path d="M84 162l-14 -7q4 7 0 14Z" class="s-tip" />
+    </g>
+    <text class="e-say" x="100" y="168">foreign key to key</text>
+    <text class="e-soft" y="206">A line has the colour of the</text>
+    <text class="e-soft" y="230">table it goes to.</text>
+  </g>
+  <g class="e-tip"><rect height="30" rx="8" /><text x="12" y="20.5"></text></g>
+</svg>
+
+<script>
+  import './hover';
+</script>

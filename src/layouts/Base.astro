@@ -31,12 +31,18 @@ const back = Astro.request.method !== 'GET' || ['/', '/login', '/register'].incl
     {!bare && <header class="site-header">
       <div class="bar">
         <a class="wordmark" href="/">Electro2077</a>
-        {actor?.is_staff && (
-          <nav class="links" aria-label="Staff">
-            <a href="/staff">Inventory</a>
-            <a href="/suppliers">Suppliers</a>
-          </nav>
-        )}
+        <nav class="links" aria-label="Main">
+          <a href="/projects">Projects</a>
+          <a href="/tutorials">Tutorials</a>
+          {actor?.is_staff && (
+            <>
+              <a href="/staff">Inventory</a>
+              <a href="/staff/orders">Orders</a>
+              <a href="/staff/requests">Requests</a>
+              <a href="/suppliers">Suppliers</a>
+            </>
+          )}
+        </nav>
         <form class="search" action="/search" method="get" role="search">
           <label class="visually-hidden" for="q">Search parts</label>
           <input id="q" name="q" type="search" value={q} placeholder="Search parts, e.g. ESP32 or 10k" autocomplete="off" />
@@ -62,7 +68,7 @@ const back = Astro.request.method !== 'GET' || ['/', '/login', '/register'].incl
       <slot />
     </main>
     {!bare && <footer class="site-footer">
-      <p>Electro2077 is a CSE370 database project. <a href="/wip">Progress</a> · <a href="/code">View the code</a></p>
+      <p>Electro2077 is a CSE370 database project. <a href="/support">Support</a> · <a href="/track">Track an order</a> · <a href="/wip">Progress</a> · <a href="/code">View the code</a></p>
     </footer>}
   </body>
 </html>
@@ -105,7 +111,7 @@ const back = Astro.request.method !== 'GET' || ['/', '/login', '/register'].incl
   }
   .wordmark:focus-visible { outline-color: var(--tape); }
 
-  .links { display: flex; gap: 1rem; font-weight: 650; }
+  .links { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-weight: 650; }
   .links a, .who a { color: var(--tape); }
   .who { font-size: var(--fs-small); width: 100%; display: flex; justify-content: flex-end; gap: 1rem; }
   .who form { margin: 0; }
@@ -158,6 +164,7 @@ const back = Astro.request.method !== 'GET' || ['/', '/login', '/register'].incl
     outline-offset: 2px;
   }
 
+  .site-footer p { max-width: none; }
   .site-footer {
     border-top: 1px solid var(--steel-deep);
     padding: 1.5rem 1.25rem 2rem;

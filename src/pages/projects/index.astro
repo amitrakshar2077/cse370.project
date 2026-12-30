@@ -1,0 +1,31 @@
+---
+import Base from '../../layouts/Base.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import { projects, SQL_PROJECTS } from '../../lib/queries';
+import { taka } from '../../lib/format';
+
+const list = await projects();
+---
+
+<Base title="Projects" description="Electronics projects to build, with the parts, tools, steps and cost.">
+  <h1 class="tape page-title">Projects</h1>
+  {list.length === 0 ? (
+    <p class="section">No projects yet.</p>
+  ) : (
+    <ul class="list">
+      {list.map((p) => (
+        <li class="panel">
+          <h2><a href={`/projects/${p.project_id}`}>{p.title}</a></h2>
+          <p class="muted">{p.difficulty} · {p.part_count} {p.part_count === 1 ? 'part' : 'different parts'} · {taka(p.total_cost)}</p>
+        </li>
+      ))}
+    </ul>
+  )}
+
+  <SqlNote statements={[{ label: 'Every project, with its cost at today’s prices', sql: SQL_PROJECTS }]} />
+</Base>
+
+<style>
+  .list { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; gap: 1rem; }
+  h2 { font-size: var(--fs-h3); margin-bottom: 0.3rem; }
+</style>

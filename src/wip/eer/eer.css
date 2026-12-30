@@ -1,0 +1,75 @@
+/* The look of Eer.astro and Schema.astro. */
+@import '@fontsource/instrument-serif/400.css';
+@import '@fontsource/instrument-serif/400-italic.css';
+
+/* The pens of .astro.220's 340v3. */
+.eer { --pen-orchid: #e291fe; --pen-orange: #f6852b; --pen-blue: #53aaff; --pen-lime: #90d300; --pen-pink: #ed6aaf; --pen-teal: #46b9d3; --pen-gold: #ffc83d; --pen-gray: #8c8c8c;
+  --wire: color-mix(in srgb, var(--ink) 62%, var(--paper)); --card: color-mix(in srgb, var(--paper) 70%, var(--lit));
+  font-family: 'Source Serif 4 Variable', Georgia, serif; }
+/* geometricPrecision: otherwise Chrome lays out every text again at each step of a zoom. */
+.eer text { fill: var(--ink); text-rendering: geometricPrecision; }
+.e-area { fill: color-mix(in srgb, var(--pen) 9%, var(--paper)); }
+.eer .e-group { fill: color-mix(in srgb, var(--pen, var(--ink)) 50%, var(--ink)); font: italic 38px 'Instrument Serif', Georgia, serif; }
+
+.e-card { fill: var(--card); }
+.e-head { fill: var(--pen); }
+.e-edge, .e-outer { fill: none; stroke: color-mix(in srgb, var(--pen) 78%, var(--ink)); stroke-width: 2; }
+.e-outer { fill: var(--paper); }
+.eer .e-name { fill: #131313; font: 37px 'Instrument Serif', Georgia, serif; text-anchor: middle; }
+.e-attribute { font-size: 19px; }
+.e-attribute.e-is-key { font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
+.e-attribute.e-is-partial { font-weight: 650; }
+.e-dashes { fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-dasharray: 6 3.6; }
+.e-attribute.e-is-derived { font-style: italic; }
+.e-middle { text-anchor: middle; }
+.e-mark { fill: none; stroke: var(--wire); stroke-width: 1.6; }
+.e-mark.e-is-key { fill: var(--ink); stroke: none; }
+.e-mark.e-is-partial { stroke: var(--ink); }
+.e-half { fill: var(--ink); stroke: none; }
+.e-mark.e-is-derived { stroke-dasharray: 2.6 2.4; }
+.e-branch { fill: none; stroke: color-mix(in srgb, var(--ink) 38%, var(--paper)); stroke-width: 1.6; }
+
+.e-line { fill: none; stroke: var(--wire); stroke-width: 2.2; }
+.e-total { stroke-width: 7.4; }
+.e-gap { fill: none; stroke: var(--paper); stroke-width: 3.2; }
+.e-badge { fill: var(--ink); }
+.eer .e-number { fill: var(--paper); font-size: 19px; font-weight: 650; text-anchor: middle; }
+.e-diamond { fill: var(--card); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.e-inner { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
+.e-verb { font-size: 19px; font-style: italic; text-anchor: middle; }
+.e-slip { fill: var(--card); stroke: color-mix(in srgb, var(--ink) 38%, var(--paper)); stroke-width: 1.6; }
+.e-circle { fill: var(--card); stroke: var(--ink); stroke-width: 2; }
+.eer .e-letter { font: italic 34px 'Instrument Serif', Georgia, serif; text-anchor: middle; }
+
+.e-legend { --pen: var(--ink); }
+.e-rule { stroke: var(--line); stroke-width: 2; }
+.e-swatch { fill: none; stroke: var(--ink); stroke-width: 2; }
+.e-say { font-size: 19px; }
+.eer .e-soft { fill: var(--soft); font-size: 18px; }
+
+/* Pointed at. */
+.e-glow { fill: var(--pen); opacity: 0; transition: opacity .14s; }
+.e-row :is(.e-attribute, .e-dashes) { transition: transform .18s cubic-bezier(.2, .8, .3, 1); }
+.e-row circle { transition: r .18s; }
+.e-on .e-glow { opacity: .24; }
+.e-on :is(.e-attribute, .e-dashes) { transform: translateX(5px); }
+.e-on .e-mark { stroke: color-mix(in srgb, var(--pen) 78%, var(--ink)); stroke-width: 2.4; }
+.e-on .e-is-simple circle { fill: var(--pen); }
+.e-on .e-mark.e-is-key { fill: color-mix(in srgb, var(--pen) 78%, var(--ink)); }
+.e-on .e-is-key circle { r: 7.5px; }
+.e-on .e-half { fill: color-mix(in srgb, var(--pen) 78%, var(--ink)); }
+.e-on .e-branch { stroke: color-mix(in srgb, var(--pen) 78%, var(--ink)); stroke-width: 2.4; }
+.e-edge, .e-diamond { transition: stroke-width .25s; }
+.e-here .e-edge { stroke-width: 4; }
+.e-here .e-diamond { stroke-width: 3.4; }
+.e-tip { opacity: 0; pointer-events: none; transition: opacity .14s; }
+.e-tip.e-shown { opacity: 1; }
+.e-tip rect { fill: var(--pen, var(--ink)); }
+.eer .e-tip text { fill: #131313; font-size: 18px; }
+@media (prefers-reduced-motion: reduce) { .e-glow, .e-tip, .e-edge, .e-diamond, .e-row circle, .e-row :is(.e-attribute, .e-dashes) { transition: none; } }
+
+/* What has nothing to do with it fades back softly, and returns a little slower. */
+.eer [data-node] { transition: opacity .6s cubic-bezier(.4, 0, .2, 1); }
+.eer.e-tracing [data-node] { transition-duration: .45s; }
+.eer.e-tracing [data-node]:not(.e-lit) { opacity: .2; }
+@media (prefers-reduced-motion: reduce) { .eer [data-node], .eer.e-tracing [data-node] { transition: none; } }

@@ -77,6 +77,9 @@ export function cartRefusal({ stock_qty, inCart }: { stock_qty: number; inCart: 
   return `Only ${stock_qty} in stock${inCart > 0 ? `, and ${inCart} already in your cart` : ''}.`;
 }
 
+/** "+8801712345678" -> "+880 1712-345678". Other numbers stay as they are. */
+export const phoneText = (phone: string) => phone.replace(/^\+880(1\d{3})(\d{6})$/, '+880 $1-$2');
+
 export function date(s: string) {
   return new Date(s.replace(' ', 'T')).toLocaleDateString('en-GB', {
     day: 'numeric',

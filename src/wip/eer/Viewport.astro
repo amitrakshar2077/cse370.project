@@ -1,0 +1,343 @@
+---
+// A window onto a big drawing, or a few to switch between: move it, zoom, and open it in full screen. The drawings are the <svg> and <img> in its slot; an SVG stays sharp.
+// Like in Blender: the wheel zooms, the middle button drags, the left one doesn't. On the sheet one finger still scrolls the page; in full screen it drags.
+interface Drawing {
+  name: string;
+  /** Its size, in its own units. */
+  width: number;
+  height: number;
+  /** The point in the middle of the window at first, when the drawing is as wide as the window. */
+  middle: [number, number];
+}
+interface Props {
+  /** In the order of the slot. */
+  drawings: Drawing[];
+  /** What it shows, for screen readers. */
+  label: string;
+  /** The name of the one to show first. */
+  showing?: string;
+  /** What the choice between them is saved as in settings.json. */
+  setting?: 'drawing' | 'schema';
+}
+const { drawings, label, showing = drawings[0].name, setting = 'drawing' } = Astro.props;
+const first = Math.max(0, drawings.findIndex((d) => d.name === showing));
+// Phosphor light: minus, plus, frame-corners, corners-out, corners-in
+const minus = 'M222,128a6,6,0,0,1-6,6H40a6,6,0,0,1,0-12H216A6,6,0,0,1,222,128Z';
+const plus = 'M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z';
+const frame = 'M198,80v32a6,6,0,0,1-12,0V86H160a6,6,0,0,1,0-12h32A6,6,0,0,1,198,80ZM96,170H70V144a6,6,0,0,0-12,0v32a6,6,0,0,0,6,6H96a6,6,0,0,0,0-12ZM230,56V200a14,14,0,0,1-14,14H40a14,14,0,0,1-14-14V56A14,14,0,0,1,40,42H216A14,14,0,0,1,230,56Zm-12,0a2,2,0,0,0-2-2H40a2,2,0,0,0-2,2V200a2,2,0,0,0,2,2H216a2,2,0,0,0,2-2Z';
+const out = 'M214,48V88a6,6,0,0,1-12,0V54H168a6,6,0,0,1,0-12h40A6,6,0,0,1,214,48ZM88,202H54V168a6,6,0,0,0-12,0v40a6,6,0,0,0,6,6H88a6,6,0,0,0,0-12Zm120-40a6,6,0,0,0-6,6v34H168a6,6,0,0,0,0,12h40a6,6,0,0,0,6-6V168A6,6,0,0,0,208,162ZM88,42H48a6,6,0,0,0-6,6V88a6,6,0,0,0,12,0V54H88a6,6,0,0,0,0-12Z';
+const back = 'M154,96V48a6,6,0,0,1,12,0V90h42a6,6,0,0,1,0,12H160A6,6,0,0,1,154,96ZM96,154H48a6,6,0,0,0,0,12H90v42a6,6,0,0,0,12,0V160A6,6,0,0,0,96,154Zm112,0H160a6,6,0,0,0-6,6v48a6,6,0,0,0,12,0V166h42a6,6,0,0,0,0-12ZM96,42a6,6,0,0,0-6,6V90H48a6,6,0,0,0,0,12H96a6,6,0,0,0,6-6V48A6,6,0,0,0,96,42Z';
+---
+
+<figure class="diagram" data-diagram={JSON.stringify(drawings)} data-first={first} data-setting={setting}>
+  <div class="view" tabindex="0" role="group" aria-label={`${label}. Arrow keys move it, plus and minus zoom, 0 shows all of it.`}>
+    <div class="move"><slot /></div>
+  </div>
+  {drawings.length > 1 && (
+    <div class="tools modes" role="group" aria-label="Which drawing">
+      {drawings.map((d, i) => <button type="button" class="wide" data-show={i} aria-pressed={i === first ? 'true' : 'false'}>{d.name}</button>)}
+    </div>
+  )}
+  <div class="tools">
+    <button type="button" data-do="out" title="Zoom out (scroll)" aria-label="Zoom out"><svg viewBox="0 0 256 256" aria-hidden="true"><path d={minus} /></svg></button>
+    <button type="button" data-do="in" title="Zoom in (scroll)" aria-label="Zoom in"><svg viewBox="0 0 256 256" aria-hidden="true"><path d={plus} /></svg></button>
+    <button type="button" data-do="all" title="Show all of it" aria-label="Show all of it"><svg viewBox="0 0 256 256" aria-hidden="true"><path d={frame} /></svg></button>
+    <button type="button" data-do="full" class="wide">
+      <span class="when-in"><svg viewBox="0 0 256 256" aria-hidden="true"><path d={out} /></svg>Full screen</span>
+      <span class="when-full"><svg viewBox="0 0 256 256" aria-hidden="true"><path d={back} /></svg>Close</span>
+    </button>
+  </div>
+</figure>
+
+<script>
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const MOST = 4; // screen pixels for one unit of the drawing
+
+  for (const figure of document.querySelectorAll<HTMLElement>('[data-diagram]')) {
+    const view = figure.querySelector<HTMLElement>('.view')!;
+    const move = view.querySelector<HTMLElement>('.move')!; // an <svg> that moves itself lays out all its text again
+    const elements = move.querySelectorAll<SVGSVGElement | HTMLImageElement>(':scope > svg, :scope > img');
+    // Where we look (this point of the drawing is in the middle of the window, k times its size) is kept in this browser,
+    // for each drawing on the sheet and in full screen.
+    const setting = figure.dataset.setting!;
+    const place = (name: string, full: boolean) => `wip-view-${setting}-${name}${full ? '-full' : ''}`;
+    function saved(name: string, full: boolean) {
+      try {
+        const [x, y, k] = JSON.parse(localStorage.getItem(place(name, full))!);
+        if ([x, y, k].every(Number.isFinite) && k > 0) return { x, y, k, moved: true };
+      } catch {}
+      return { x: 0, y: 0, k: 1, moved: false }; // home() says where
+    }
+    const drawings = (JSON.parse(figure.dataset.diagram!) as { name: string; width: number; height: number; middle: [number, number] }[]).map(({ name, width: W, height: H, middle }, i) => {
+      return { name, W, H, middle, views: [saved(name, false), saved(name, true)], element: elements[i], sized: 0 }; // sized: the k it is laid out at
+    });
+    let { W, H, middle, element } = drawings[0];
+    let at = drawings[0].views[0];
+    let shown = 0;
+    let gliding = 0;
+    let full = false;
+    let page = 0; // where the page was scrolled to: it gets shorter while the drawing is out of it
+    let w = 0, h = 0;
+
+    const least = () => Math.min(w / W, h / H);
+    const within = (k: number) => Math.min(MOST, Math.max(least(), k));
+    // The drawing can't leave the window; where it is smaller than the window it stays in the middle.
+    const keep = (mid: number, size: number, room: number) => (size <= room ? size / 2 : Math.min(size - room / 2, Math.max(room / 2, mid)));
+    // Moving only slides and stretches the picture the browser already has, once per frame: drawing it anew each time is what lags.
+    // When it rests (or is stretched a lot) it is laid out at its real size, so it is sharp again.
+    let frame = 0;
+    let rest = 0;
+    const whole = (px: number) => Math.round(px * devicePixelRatio) / devicePixelRatio; // between two pixels the text is soft
+    function paint() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      const drawing = drawings[shown];
+      const stretch = at.k / drawing.sized;
+      const anew = !view.classList.contains('moving') || !(stretch > 0.6 && stretch < 1.6);
+      // Told that it will move, Chrome keeps the old picture of parts that are half see-through (what is dimmed, and what lies on it), so they stay blurred.
+      move.style.willChange = anew ? 'auto' : 'transform';
+      if (anew) {
+        if (drawing.sized !== at.k) {
+          element.style.width = `${W * at.k}px`;
+          element.style.height = `${H * at.k}px`;
+          drawing.sized = at.k;
+        }
+      }
+      // The matrix is scale(at.k / sized), written so that Chrome doesn't see a scale: for one it paints every text of an <svg> again.
+      move.style.transform = `translate(${whole(w / 2 - at.x * at.k)}px, ${whole(h / 2 - at.y * at.k)}px) matrix3d(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,${drawing.sized / at.k})`;
+    }
+    let unsaved = false;
+    function save() {
+      if (!unsaved) return;
+      unsaved = false;
+      try { localStorage.setItem(place(drawings[shown].name, full), JSON.stringify([at.x, at.y, at.k])); } catch {}
+    }
+    addEventListener('pagehide', save);
+    function settle() {
+      clearTimeout(rest);
+      save();
+      view.classList.remove('moving');
+      paint();
+    }
+    function draw(moving = false) {
+      at.k = within(at.k);
+      at.x = keep(at.x, W, w / at.k);
+      at.y = keep(at.y, H, h / at.k);
+      if (!moving) return settle();
+      unsaved = true;
+      view.classList.add('moving');
+      clearTimeout(rest);
+      rest = window.setTimeout(settle, 120);
+      frame ||= requestAnimationFrame(paint);
+    }
+    // First view: as wide as the window on the sheet; in full screen all of it, or the top of one so tall that you couldn't read it.
+    function home() {
+      at = { x: middle[0], y: middle[1], k: !full ? w / W : h / H < w / W / 3 ? Math.min(1.5, w / W) : least(), moved: false };
+      drawings[shown].views[Number(full)] = at;
+      draw();
+    }
+    const look = () => { if (w && h) { if (at.moved) draw(); else home(); } };
+    function show(i: number) {
+      cancelAnimationFrame(gliding);
+      save();
+      shown = i;
+      ({ W, H, middle, element } = drawings[i]);
+      at = drawings[i].views[Number(full)];
+      drawings.forEach((d, j) => d.element.toggleAttribute('hidden', j !== i));
+      for (const b of figure.querySelectorAll<HTMLElement>('[data-show]')) b.setAttribute('aria-pressed', String(Number(b.dataset.show) === i));
+      look();
+    }
+    // Zoom so that what is at (px, py) in the window stays there.
+    function zoom(k: number, px = w / 2, py = h / 2) {
+      k = within(k);
+      at.x += (px - w / 2) * (1 / at.k - 1 / k);
+      at.y += (py - h / 2) * (1 / at.k - 1 / k);
+      at.k = k;
+      at.moved = true;
+      draw(true);
+    }
+    const stop = () => cancelAnimationFrame(gliding);
+    function glide(to: number, px?: number, py?: number) {
+      stop();
+      const from = at.k;
+      to = within(to);
+      if (calm.matches) return zoom(to, px, py);
+      const start = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, Math.max(0, now - start) / 240);
+        zoom(from * (to / from) ** (1 - (1 - t) ** 3), px, py);
+        if (t < 1) gliding = requestAnimationFrame(step);
+      };
+      gliding = requestAnimationFrame(step);
+    }
+    const spot = (event: MouseEvent) => {
+      const r = view.getBoundingClientRect();
+      return [event.clientX - r.left, event.clientY - r.top] as const;
+    };
+
+    // In a folded sheet the window has no size yet.
+    new ResizeObserver(() => {
+      if (!view.clientWidth || !view.clientHeight || (view.clientWidth === w && view.clientHeight === h)) return;
+      w = view.clientWidth;
+      h = view.clientHeight;
+      look();
+    }).observe(view);
+
+    // Visitors who can't change the page keep their own choice; else it is in settings.json.
+    let own: string | null = null;
+    try { if ((window as { wipOwn?: boolean }).wipOwn) own = localStorage.getItem(`wip-${setting}`); } catch {}
+    show(Math.max(0, own ? drawings.findIndex((d) => d.name === own) : Number(figure.dataset.first)));
+    figure.querySelector('.modes')?.addEventListener('click', (event) => {
+      const button = (event.target as Element).closest<HTMLElement>('[data-show]');
+      if (!button || Number(button.dataset.show) === shown) return;
+      show(Number(button.dataset.show));
+      try { localStorage.setItem(`wip-${setting}`, drawings[shown].name); } catch {}
+      document.dispatchEvent(new CustomEvent('wip:set', { detail: [setting, drawings[shown].name] })); // edit.ts saves it
+    });
+
+    // Drag with the middle button, like in Blender; in full screen also with one finger, and two fingers zoom.
+    const held = new Map<number, readonly [number, number]>();
+    const grip = () => {
+      const all = [...held.values()].slice(0, 2);
+      const mid = [0, 1].map((i) => all.reduce((sum, p) => sum + p[i], 0) / all.length);
+      return { mid, apart: all.length > 1 ? Math.hypot(all[0][0] - all[1][0], all[0][1] - all[1][1]) : 0 };
+    };
+    view.addEventListener('pointerdown', (event) => {
+      if (event.button !== (event.pointerType === 'mouse' ? 1 : 0) || (event.pointerType === 'touch' && !full)) return;
+      stop();
+      held.set(event.pointerId, spot(event));
+      view.setPointerCapture(event.pointerId);
+      view.classList.add('held');
+    });
+    // Else the middle button starts the browser's own scrolling.
+    view.addEventListener('mousedown', (event) => { if (event.button === 1) event.preventDefault(); });
+    view.addEventListener('pointermove', (event) => {
+      if (!held.has(event.pointerId)) return;
+      const was = grip();
+      held.set(event.pointerId, spot(event));
+      const now = grip();
+      at.x -= (now.mid[0] - was.mid[0]) / at.k;
+      at.y -= (now.mid[1] - was.mid[1]) / at.k;
+      at.moved = true;
+      if (was.apart && now.apart) zoom(at.k * (now.apart / was.apart), now.mid[0], now.mid[1]);
+      else draw(true);
+    });
+    const drop = (event: PointerEvent) => {
+      held.delete(event.pointerId);
+      if (!held.size) view.classList.remove('held');
+    };
+    view.addEventListener('pointerup', drop);
+    view.addEventListener('pointercancel', drop);
+
+    // The wheel zooms. While the page is being scrolled and the drawing slides under the pointer, the page goes on scrolling.
+    let scrolled = -Infinity;
+    document.addEventListener('wheel', (event) => {
+      if (!view.contains(event.target as Node)) scrolled = event.timeStamp;
+    }, { passive: true });
+    view.addEventListener('wheel', (event) => {
+      if (!full && !event.ctrlKey && event.timeStamp - scrolled < 250) { scrolled = event.timeStamp; return; }
+      event.preventDefault();
+      stop();
+      const px = event.deltaY * (event.deltaMode === 1 ? 33 : 1);
+      // Pinching on a touchpad comes as Ctrl + wheel in small steps.
+      zoom(at.k * Math.exp(-Math.max(-150, Math.min(150, px)) * (event.ctrlKey && Math.abs(px) < 50 ? 0.01 : 0.002)), ...spot(event));
+    }, { passive: false });
+    view.addEventListener('dblclick', (event) => glide(at.k * 2, ...spot(event)));
+
+    const ways: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    figure.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const way = ways[event.key];
+      if (way) {
+        stop();
+        at.x += (way[0] * 80) / at.k;
+        at.y += (way[1] * 80) / at.k;
+        at.moved = true;
+        draw(true);
+      } else if (event.key === '+' || event.key === '=') glide(at.k * 1.5);
+      else if (event.key === '-') glide(at.k / 1.5);
+      else if (event.key === '0') glide(least());
+      else return;
+      event.preventDefault();
+    });
+
+    // Full screen. Where the browser has none (iPhone) or refuses, the window covers the page instead.
+    function turn(on: boolean) {
+      if (on === full) return;
+      stop();
+      held.clear();
+      view.classList.remove('held');
+      save();
+      full = on;
+      figure.classList.toggle('is-full', on);
+      at = drawings[shown].views[Number(on)];
+      w = view.clientWidth;
+      h = view.clientHeight;
+      look();
+      if (!on) scrollTo({ top: page, behavior: 'instant' });
+    }
+    const cover = (on: boolean) => {
+      figure.classList.toggle('is-cover', on);
+      document.documentElement.classList.toggle('diagram-cover', on);
+      turn(on);
+    };
+    async function open() {
+      page = scrollY;
+      try { await figure.requestFullscreen(); } catch { cover(true); }
+    }
+    const close = () => { if (document.fullscreenElement === figure) document.exitFullscreen(); else cover(false); };
+    document.addEventListener('fullscreenchange', () => turn(document.fullscreenElement === figure));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && figure.classList.contains('is-cover')) cover(false);
+    });
+
+    figure.querySelector('.tools:not(.modes)')!.addEventListener('click', (event) => {
+      const what = (event.target as Element).closest<HTMLElement>('button')?.dataset.do;
+      if (what === 'in') glide(at.k * 1.5);
+      if (what === 'out') glide(at.k / 1.5);
+      if (what === 'all') glide(least());
+      if (what === 'full') { if (full) close(); else open(); }
+    });
+  }
+</script>
+
+<style>
+  .diagram { position: relative; margin: 0; background: var(--paper); }
+  .view { position: relative; aspect-ratio: 2 / 1; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; user-select: none; }
+  .view.held { cursor: grabbing; }
+  .view:focus-visible { border-radius: 8px; }
+  .move { position: absolute; top: 0; left: 0; width: max-content; transform-origin: 0 0; }
+  .move > :global(*) { display: block; max-width: none; }
+  .move > :global([hidden]) { display: none; }
+  /* The white of a picture takes the colour of the paper; in the dark it turns over, and the colours keep their hue. */
+  .move:has(> :global(img:not([hidden]))) { mix-blend-mode: multiply; }
+  .move > :global(img) { pointer-events: none; }
+  :global(html.dm) .view:has(:global(img:not([hidden]))) { filter: invert(.89) hue-rotate(180deg); border-color: #dcdcdc; }
+  :global(html.dm) .move { mix-blend-mode: normal !important; }
+
+  .tools { position: absolute; right: 12px; bottom: 12px; display: flex; overflow: hidden; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); box-shadow: 0 1px 5px rgba(0, 0, 0, .14); }
+  button { display: grid; place-items: center; min-width: 38px; height: 36px; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; cursor: pointer; transition: background-color .15s; }
+  button + button { border-left: 1px solid var(--line); }
+  button:hover { background: var(--ticked); }
+  button:focus-visible { outline-offset: -3px; border-radius: 9px; }
+  .modes { right: auto; left: 12px; }
+  .modes button { color: var(--soft); }
+  .modes [aria-pressed='true'] { background: var(--ticked); color: var(--ink); }
+  .wide { padding: 0 13px; }
+  .wide span { display: flex; align-items: center; gap: 7px; }
+  svg { width: 18px; height: 18px; fill: currentColor; }
+  .diagram:not(.is-full) .when-full, .is-full .when-in { display: none; }
+
+  .is-full .view { width: 100%; height: 100%; aspect-ratio: auto; border: 0; border-radius: 0; touch-action: none; }
+  .is-full .tools { right: 20px; bottom: 20px; }
+  .is-full .modes { right: auto; left: 20px; }
+  .is-cover { position: fixed; inset: 0; z-index: 1100; }
+  :global(html.diagram-cover) { overflow: hidden; }
+
+  @media (max-width: 700px) {
+    .tools { right: 8px; bottom: 8px; }
+    .diagram .modes { top: 8px; right: auto; bottom: auto; left: 8px; }
+    .diagram:not(.is-full) .tools button:not(.wide) { display: none; }
+  }
+  @media print { .tools { display: none; } :global(html.dm) .view:has(:global(img)) { filter: none !important; } }
+</style>

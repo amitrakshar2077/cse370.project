@@ -1,0 +1,21 @@
+/* What a schema has more than an EER diagram; the rest is in eer.css. */
+.schema { --pen-violet: #a78bff; --pen-slate: #93a9bd; --pen-clay: #ee8f74; --pen-green: #3fcf8e; --pen-red: #f2606a; --pen-olive: #c3b62f; }
+
+.s-tab { fill: var(--pen); }
+.schema .s-name { fill: #131313; font: 32px 'Instrument Serif', Georgia, serif; }
+.schema .s-note { fill: var(--soft); font-size: 17px; font-style: italic; }
+.s-cell { fill: transparent; }
+.s-tied { fill: color-mix(in srgb, var(--pen) 24%, var(--card)); }
+.s-rule { stroke: color-mix(in srgb, var(--ink) 22%, var(--paper)); stroke-width: 1.4; }
+.s-column { font-size: 19px; text-anchor: middle; }
+.s-key { font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
+
+.s-wire { --wire: color-mix(in srgb, var(--pen) 80%, var(--ink)); pointer-events: none; }
+.schema .e-line { --wire: color-mix(in srgb, var(--pen) 80%, var(--ink)); stroke-width: 2.6; transition: stroke-width .25s; }
+.s-tip, .s-dot { fill: color-mix(in srgb, var(--pen) 80%, var(--ink)); }
+.s-wire.e-on .e-line { stroke-width: 5; }
+
+/* One line out of the many that join: only seen when it is pointed at. */
+.schema .s-single[data-node]:not(.e-lit):not(.e-on) { opacity: 0; }
+.schema.e-tracing .s-wire[data-node].e-on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .schema .e-line { transition: none; } }

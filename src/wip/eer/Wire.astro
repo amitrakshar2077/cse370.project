@@ -1,0 +1,12 @@
+---
+// A line from a column to the key it points to, or all the lines to one key.
+import type { Wire } from './schema';
+interface Props extends Wire { single?: boolean }
+const { id, pen, d, tips, dots, single } = Astro.props;
+---
+
+<g class:list={['s-wire', single && 's-single']} data-node={id} style={`--pen: var(--pen-${pen})`}>
+  <path d={d} class="e-line" />
+  {tips.map((tip) => <path d={tip} class="s-tip" />)}
+  {dots.map(([x, y]) => <circle cx={x} cy={y} r="4.5" class="s-dot" />)}
+</g>

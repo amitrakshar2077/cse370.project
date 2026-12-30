@@ -1,0 +1,15 @@
+---
+// A line, double when taking part is a must, with its 1, n or m.
+import type { Line } from './eer';
+interface Props extends Line {}
+const { d, total, badge } = Astro.props;
+---
+
+<path d={d} class:list={['e-line', total && 'e-total']} />
+{total && <path d={d} class="e-gap" />}
+{badge && (
+  <g transform={`translate(${badge.x} ${badge.y})`}>
+    <circle r="14" class="e-badge" />
+    <text class="e-number" y="6.5">{badge.text}</text>
+  </g>
+)}

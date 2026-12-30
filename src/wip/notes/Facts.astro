@@ -1,0 +1,52 @@
+---
+// A short list, in the same columns as the actions: its title, then what to know, then why or what to do meanwhile.
+// The round marks: steps = numbers on a line, warn = red "!", extra = green "+".
+import Colors from '../.colors.astro';
+import Rich from './Rich.astro';
+
+interface Props {
+  title: string;
+  kind: 'steps' | 'warn' | 'extra';
+  /** Backticks make code. */
+  rows: { what: string; why?: string }[];
+}
+const { title, kind, rows } = Astro.props;
+---
+
+<Colors />
+<page class="facts">
+  <h3>{title}</h3>
+  <ul class={kind}>
+    {rows.map((r) => (
+      <li>
+        <span class="what"><Rich text={r.what} /></span>
+        {r.why && <><span class="leader"></span><span class="why"><Rich text={r.why} /></span></>}
+      </li>
+    ))}
+  </ul>
+</page>
+
+<style>
+  .facts { display: grid; grid-template-columns: 178px minmax(0, 1fr); gap: 0 24px; padding: 12px 0 11px; border-bottom: 1px solid var(--line); break-inside: avoid; }
+  .facts:first-of-type { padding-top: 0; }
+  .facts:last-of-type { border-bottom: 0; }
+  .facts h3 { margin: 0; font-size: 16px; font-weight: 650; line-height: 25px; }
+  .facts ul { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+  li { display: grid; grid-template-columns: fit-content(100%) minmax(12px, 1fr) 256px; align-items: baseline; gap: 0 10px; position: relative; margin: 0; padding-left: 33px; line-height: 25px; counter-increment: step; }
+  li + li { margin-top: 7px; }
+  li::before { content: counter(step); position: absolute; top: 2px; left: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--violet-line); color: var(--violet-text); font-size: 13px; font-weight: 650; line-height: 22px; text-align: center; font-variant-numeric: lining-nums tabular-nums; }
+  .steps li:not(:last-child)::after { content: ''; position: absolute; top: 24px; bottom: -9px; left: 10px; border-left: 2px solid var(--violet); }
+  .warn li::before { content: '!'; background: color-mix(in srgb, var(--late) 20%, var(--paper)); color: var(--late); }
+  .extra li::before { content: '+'; background: color-mix(in srgb, var(--added) 20%, var(--paper)); color: var(--added); font-size: 16px; line-height: 21px; }
+  .what { font-weight: 600; }
+  .why { color: var(--soft); font-size: 15px; }
+  .leader { border-bottom: 1.5px dotted var(--strike); }
+
+  @media (max-width: 700px) {
+    .facts { display: block; }
+    .facts h3 { margin-bottom: 6px; }
+    li { display: block; }
+    .leader { display: none; }
+    .why { display: block; line-height: 21px; }
+  }
+</style>

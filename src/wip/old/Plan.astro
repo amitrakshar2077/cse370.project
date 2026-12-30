@@ -15,7 +15,7 @@ import { areas, total, totalBuilt } from './relations';
 
 type Doc = MarkdownInstance<{ title: string; part?: string }>;
 const byName = (docs: Record<string, Doc>) => Object.entries(docs)
-  .sort(([a], [b]) => a.localeCompare(b))
+  .sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
   .map(([path, doc]) => ({ file: path.split('/').pop()!.replace('.md', ''), ...doc.frontmatter, Content: doc.Content }));
 
 const log = byName(import.meta.glob<Doc>('../log/*.md', { eager: true })).reverse();

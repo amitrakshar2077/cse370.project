@@ -1,0 +1,353 @@
+---
+import Base from '../../layouts/Base.astro';
+import '@fontsource/instrument-serif/400.css';
+import '@fontsource-variable/source-serif-4/index.css';
+import '../../styles/iosevka.css';
+import '../../styles/paper.css';
+import CostSheet from '../../components/CostSheet.astro';
+import PartTray from '../../components/PartTray.astro';
+import Prose from '../../components/Prose.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import Toc from '../../components/Toc.astro';
+import {
+  addTutorialToCart, componentOptions, featuredProjects, featureProject, neededParts, needPart, projectOptions, removeExtra, saveExtra, setNeeded, setVideo, sqlCartAddAll, sqlCartAllShort,
+  stopFeaturing, stopNeedingPart, tutorial, tutorialCost, tutorialExtras, tutorialTotal,
+  SQL_COMPONENT_OPTIONS, SQL_EXTRA_DELETE, SQL_EXTRA_SAVE, SQL_FEATURE_DELETE, SQL_FEATURE_INSERT, SQL_FEATURED_PROJECTS, SQL_NEEDED_DELETE, SQL_NEEDED_INSERT, SQL_NEEDED_PARTS, SQL_NEEDED_UPDATE, SQL_PROJECT_OPTIONS,
+  SQL_TUTORIAL, SQL_TUTORIAL_COST, SQL_TUTORIAL_EXTRAS, SQL_TUTORIAL_TOTAL, SQL_VIDEO_UPDATE,
+} from '../../lib/queries';
+import { decimal, text, whole } from '../../lib/forms';
+import { taka } from '../../lib/format';
+import { prose } from '../../lib/prose';
+import { parseVideoUrl, youtubeId } from '../../lib/video';
+
+const id = Number(Astro.params.id);
+if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
+const t = await tutorial(id);
+if (!t) return Astro.rewrite('/404');
+
+// Only the educator who wrote it can change it.
+const actor = Astro.locals.actor;
+const own = actor?.is_educator === true && actor.user_id === t.educator_id;
+const QUANTITY_MAX = 999;
+const PRICE_MAX = 100000;
+const badQuantity = `The quantity must be a whole number from 1 to ${QUANTITY_MAX}.`;
+let error = '';
+let typed = t.video_url ?? '';
+
+if (Astro.request.method === 'POST') {
+  if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(`/tutorials/${id}`)}`, 303);
+  const form = await Astro.request.formData();
+  const action = text(form, 'action', 20);
+  const done = (what: string) => Astro.redirect(`/tutorials/${id}?done=${what}#edit`, 303);
+  Astro.response.status = 400;
+  if (action === 'cart') {
+    if (actor.is_customer) {
+      const short = await addTutorialToCart(actor.user_id, id);
+      return Astro.redirect(`/tutorials/${id}?${short.length > 0 ? `short=${short.join('-')}` : 'done=cart'}#parts`, 303);
+    }
+    Astro.response.status = 403;
+    error = 'Only customer accounts have a cart.';
+  } else if (!own) {
+    Astro.response.status = 403;
+    error = 'Only the educator who wrote this tutorial can change it.';
+  } else if (action === 'video') {
+    typed = text(form, 'video_url', 2000);
+    const url = typed ? parseVideoUrl(typed) : null;
+    if (url || !typed) {
+      await setVideo(id, url);
+      return done(url ? 'video' : 'no-video');
+    }
+    error = 'Enter the video’s web address, like https://www.youtube.com/watch?v=…, up to 255 characters.';
+  } else if (action === 'need') {
+    const part = whole(form, 'component_id');
+    const quantity = whole(form, 'quantity');
+    if (quantity === null || quantity < 1 || quantity > QUANTITY_MAX) error = badQuantity;
+    else if (part !== null && (await componentOptions()).some((o) => o.component_id === part)) {
+      await needPart(id, part, quantity);
+      return done('added');
+    } else error = 'Pick a part from the list.';
+  } else if (action === 'quantity') {
+    const part = whole(form, 'component_id');
+    const quantity = whole(form, 'quantity');
+    if (part !== null && quantity !== null && quantity >= 1 && quantity <= QUANTITY_MAX) {
+      await setNeeded(id, part, quantity);
+      return done('quantity');
+    }
+    error = badQuantity;
+  } else if (action === 'unneed') {
+    const part = whole(form, 'component_id');
+    if (part !== null) await stopNeedingPart(id, part);
+    return done('removed');
+  } else if (action === 'extra') {
+    const item = text(form, 'item', 100);
+    const quantity = whole(form, 'quantity');
+    const price = decimal(form, 'est_price');
+    if (!item) error = 'Write what it is.';
+    else if (quantity === null || quantity < 1 || quantity > QUANTITY_MAX) error = badQuantity;
+    else if (price === null || price < 0.01 || price > PRICE_MAX) error = `The estimated price must be a number from 0.01 to ${PRICE_MAX}.`;
+    else {
+      await saveExtra(id, item, quantity, price);
+      return done('extra');
+    }
+  } else if (action === 'unextra') {
+    await removeExtra(id, text(form, 'item', 100));
+    return done('no-extra');
+  } else if (action === 'feature') {
+    const project = whole(form, 'project_id');
+    if (project !== null && (await projectOptions()).some((p) => p.project_id === project)) {
+      await featureProject(id, project);
+      return done('featured');
+    }
+    error = 'Pick a project from the list.';
+  } else if (action === 'unfeature') {
+    const project = whole(form, 'project_id');
+    if (project !== null) await stopFeaturing(id, project);
+    return done('unfeatured');
+  }
+}
+
+const [parts, costs, extras, { total, extra_total }, featured, options, allProjects] = await Promise.all([
+  neededParts(id), tutorialCost(id), tutorialExtras(id), tutorialTotal(id), featuredProjects(id), own ? componentOptions() : [], own ? projectOptions() : [],
+]);
+const quantities = new Map(costs.map((c) => [c.component_id, c.quantity]));
+// The parts and cost tables go inside the text, after its first paragraph.
+const [intro, ...rest] = t.content.trim().split(/\r?\n[ \t]*\r?\n/);
+const blocks = rest.length > 0 ? prose(rest.join('\n\n')) : [];
+const stepCount = blocks.reduce((n, b) => n + (b.type === 'steps' ? b.items.length : 0), 0);
+// "Add all to cart" sends back the parts it had to leave out.
+const canBuy = !actor || actor.is_customer;
+const shortIds = (Astro.url.searchParams.get('short') ?? '').split('-').map(Number);
+const short = actor?.is_customer ? parts.filter((p) => shortIds.includes(p.component_id)) : [];
+const allAdded = actor?.is_customer && Astro.url.searchParams.get('done') === 'cart';
+const open = options.filter((o) => !parts.some((p) => p.component_id === o.component_id));
+const openProjects = allProjects.filter((o) => !featured.some((p) => p.project_id === o.project_id));
+const youtube = t.video_url && youtubeId(t.video_url);
+const flash = own && {
+  video: 'The video link is saved.', 'no-video': 'The video link is removed.',
+  added: 'The part is added.', removed: 'The part is removed.', quantity: 'The quantity is saved.',
+  extra: 'It is saved.', 'no-extra': 'It is removed.',
+  featured: 'The project is added.', unfeatured: 'The project is removed.',
+}[Astro.url.searchParams.get('done') ?? ''];
+// The headings are lettered in order, leaving out the sections this tutorial does not have.
+const sections = ['parts', costs.length + extras.length > 0 && 'cost', t.video_url && 'video', blocks.length > 0 && 'steps', featured.length > 0 && 'projects', own && 'edit'].filter(Boolean);
+const letter = (section: string) => String.fromCharCode(65 + sections.indexOf(section));
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+const all = `${extra_total > 0 ? '~' : ''}${taka(total + extra_total)} in all`;
+const CONTENTS: Record<string, [label: string, note: string]> = {
+  parts: ['Components needed', count(parts.length, 'part')],
+  cost: ['Cost calculation', all],
+  video: ['Video', youtube ? 'Plays here' : 'A link'],
+  steps: [stepCount > 0 ? 'Steps' : 'How it works', stepCount > 0 ? count(stepCount, 'step') : ''],
+  projects: ['Featured in projects', count(featured.length, 'project')],
+  edit: ['Edit your tutorial', 'Only you see this'],
+};
+const contents = (sections as string[]).map((s) => ({ id: s, letter: letter(s), label: CONTENTS[s][0], note: CONTENTS[s][1] }));
+---
+
+<Base title={t.title}>
+  <div class="paper with-toc">
+  <a class="back" href="/tutorials">← Tutorials</a>
+  <Toc items={contents} />
+  <article class="sheet">
+  <h1>{t.title}</h1>
+  <div class="by">
+    <p>By {[t.first_name, t.last_name].filter(Boolean).join(' ')} · {t.expertise}</p>
+    <p class="facts">
+      {parts.length > 0 && <span>{count(parts.length, 'part')}</span>}
+      {costs.length + extras.length > 0 && <span>{all}</span>}
+      {stepCount > 0 && <span>{count(stepCount, 'step')}</span>}
+    </p>
+  </div>
+  {error && !own && <p class="flash error" role="alert">{error}</p>}
+
+  <p class="lead">{intro}</p>
+
+  <section class="section" aria-labelledby="parts">
+    <h2 id="parts"><span class="tab" aria-hidden="true">{letter('parts')}</span>Components needed</h2>
+    {parts.length === 0
+      ? <p class="muted">No parts listed.</p>
+      : <PartTray parts={parts} quantities={quantities} action={`/tutorials/${id}#parts`} />}
+    {allAdded && <p class="flash" role="status">All the parts are in <a href="/cart">your cart</a>.</p>}
+    {short.length > 0 && (
+      <p class="flash error" role="alert">
+        Not enough in stock: {short.map((p) => p.name).join(', ')}. {short.length < parts.length
+          ? <>The other parts are in <a href="/cart">your cart</a>.</>
+          : 'Nothing was added.'}
+      </p>
+    )}
+  </section>
+
+  {costs.length + extras.length > 0 && (
+    <section class="section" aria-labelledby="cost">
+      <h2 id="cost"><span class="tab" aria-hidden="true">{letter('cost')}</span>Cost calculation</h2>
+      <CostSheet parts={costs} extras={extras} total={total} extraTotal={extra_total} />
+    </section>
+  )}
+
+  {t.video_url && (
+    <section class="section" aria-labelledby="video">
+      <h2 id="video"><span class="tab" aria-hidden="true">{letter('video')}</span>Video</h2>
+      {youtube && (
+        <iframe
+          src={`https://www.youtube-nocookie.com/embed/${youtube}`}
+          title={`Video: ${t.title}`}
+          loading="lazy"
+          referrerpolicy="strict-origin-when-cross-origin"
+          allow="encrypted-media; picture-in-picture; web-share"
+          allowfullscreen
+        />
+      )}
+      <p><a href={t.video_url} rel="noopener nofollow" target="_blank">Watch on {new URL(t.video_url).hostname.replace(/^www\./, '')} (new tab)</a></p>
+    </section>
+  )}
+
+  {blocks.length > 0 && (
+    <section class="section" aria-labelledby="steps">
+      <h2 id="steps"><span class="tab" aria-hidden="true">{letter('steps')}</span>{stepCount > 0 ? 'Steps' : 'How it works'}</h2>
+      <Prose blocks={blocks} />
+    </section>
+  )}
+
+  {featured.length > 0 && (
+    <section class="section" aria-labelledby="projects">
+      <h2 id="projects"><span class="tab" aria-hidden="true">{letter('projects')}</span>Featured in projects</h2>
+      <ul class="rows" role="list">{featured.map((p) => <li><span><a href={`/projects/${p.project_id}`}>{p.title}</a></span> <span class="muted">{p.difficulty}</span></li>)}</ul>
+    </section>
+  )}
+
+  {own && (
+    <section class="section" id="edit" aria-labelledby="edit-title">
+      <h2 id="edit-title"><span class="tab" aria-hidden="true">{letter('edit')}</span>Edit your tutorial</h2>
+      {error && <p class="flash error" role="alert">{error}</p>}
+      {!error && flash && <p class="flash" role="status">{flash}</p>}
+      <form method="post" action={`/tutorials/${id}#edit`} class="form">
+        <input type="hidden" name="action" value="video" />
+        <label>Video link <span class="hint">YouTube videos play on this page. Leave it empty for no video.</span>
+          <input name="video_url" inputmode="url" value={typed} placeholder="https://www.youtube.com/watch?v=…" />
+        </label>
+        <div class="actions"><button class="btn" type="submit">Save link</button></div>
+      </form>
+
+      <h3>Components needed</h3>
+      {parts.length > 0 && (
+        <ul class="needed">
+          {parts.map((p) => (
+            <li>
+              <span>{p.name}</span>
+              <form method="post" action={`/tutorials/${id}#edit`} class="inline-form">
+                <input type="hidden" name="component_id" value={p.component_id} />
+                <input class="count" name="quantity" type="number" min="1" max={QUANTITY_MAX} value={quantities.get(p.component_id)} required aria-label={`Quantity of ${p.name}`} />
+                <button class="btn plain" type="submit" name="action" value="quantity" aria-label={`Save quantity of ${p.name}`}>Save</button>
+                <button class="btn danger" type="submit" name="action" value="unneed" formnovalidate aria-label={`Remove ${p.name}`}>Remove</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open.length > 0 && (
+        <form method="post" action={`/tutorials/${id}#edit`} class="form">
+          <input type="hidden" name="action" value="need" />
+          <label>Add a part
+            <select name="component_id" required>
+              <option value="">Choose a part</option>
+              {open.map((o) => <option value={o.component_id}>{o.name}</option>)}
+            </select>
+          </label>
+          <label>Quantity <input name="quantity" type="number" min="1" max={QUANTITY_MAX} value="1" required /></label>
+          <div class="actions"><button class="btn" type="submit">Add part</button></div>
+        </form>
+      )}
+
+      <h3>Things not sold here</h3>
+      {extras.length > 0 && (
+        <ul class="needed">
+          {extras.map((x) => (
+            <li>
+              <span>{x.quantity} × {x.item} <span class="muted">· ~{taka(x.est_price!)} each</span></span>
+              <form method="post" action={`/tutorials/${id}#edit`} class="inline-form">
+                <input type="hidden" name="item" value={x.item} />
+                <button class="btn danger" type="submit" name="action" value="unextra" aria-label={`Remove ${x.item}`}>Remove</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form method="post" action={`/tutorials/${id}#edit`} class="form">
+        <input type="hidden" name="action" value="extra" />
+        <label>What is it? <span class="hint">Use a name from the list above to change its quantity and price.</span>
+          <input name="item" maxlength="100" required placeholder="Breadboard" />
+        </label>
+        <div class="form-row">
+          <label>Quantity <input name="quantity" type="number" min="1" max={QUANTITY_MAX} value="1" required /></label>
+          <label>Estimated price of one (৳) <input name="est_price" type="number" min="0.01" max={PRICE_MAX} step="0.01" required /></label>
+        </div>
+        <div class="actions"><button class="btn" type="submit">Save</button></div>
+      </form>
+
+      <h3>Projects that use this tutorial</h3>
+      {featured.length > 0 && (
+        <ul class="needed">
+          {featured.map((p) => (
+            <li>
+              <span>{p.title}</span>
+              <form method="post" action={`/tutorials/${id}#edit`} class="inline-form">
+                <input type="hidden" name="project_id" value={p.project_id} />
+                <button class="btn danger" type="submit" name="action" value="unfeature" aria-label={`Remove ${p.title}`}>Remove</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      {openProjects.length > 0 && (
+        <form method="post" action={`/tutorials/${id}#edit`} class="form">
+          <input type="hidden" name="action" value="feature" />
+          <label>Add a project
+            <select name="project_id" required>
+              <option value="">Choose a project</option>
+              {openProjects.map((p) => <option value={p.project_id}>{p.title}</option>)}
+            </select>
+          </label>
+          <div class="actions"><button class="btn" type="submit">Add project</button></div>
+        </form>
+      )}
+    </section>
+  )}
+
+  </article>
+  </div>
+
+  <SqlNote statements={[
+    { label: 'The tutorial and its educator', sql: SQL_TUTORIAL },
+    { label: 'Components needed (COMPONENT_NEEDED)', sql: SQL_NEEDED_PARTS },
+    { label: 'What each part costs, at today’s prices', sql: SQL_TUTORIAL_COST },
+    { label: 'Things not sold here, with estimated prices (TUTORIAL_EXTRA)', sql: SQL_TUTORIAL_EXTRAS },
+    { label: 'The total cost: parts, and estimates', sql: SQL_TUTORIAL_TOTAL },
+    { label: 'Projects it is featured in (FEATURES)', sql: SQL_FEATURED_PROJECTS },
+    ...(canBuy ? [
+      { label: '“Add all to cart”: parts without enough stock', sql: sqlCartAllShort('tutorial') },
+      { label: '“Add all to cart”: the rest, in one go', sql: sqlCartAddAll('tutorial') },
+    ] : []),
+    ...(own ? [
+      { label: 'Every part, for the “Add a part” list', sql: SQL_COMPONENT_OPTIONS },
+      { label: 'Save the video link', sql: SQL_VIDEO_UPDATE },
+      { label: 'Add a part', sql: SQL_NEEDED_INSERT },
+      { label: 'Change a quantity', sql: SQL_NEEDED_UPDATE },
+      { label: 'Remove a part', sql: SQL_NEEDED_DELETE },
+      { label: 'Save something not sold here', sql: SQL_EXTRA_SAVE },
+      { label: 'Remove something not sold here', sql: SQL_EXTRA_DELETE },
+      { label: 'Every project, for the “Add a project” list', sql: SQL_PROJECT_OPTIONS },
+      { label: 'Add a project', sql: SQL_FEATURE_INSERT },
+      { label: 'Remove a project', sql: SQL_FEATURE_DELETE },
+    ] : []),
+  ]} />
+</Base>
+
+<style>
+  .back { display: inline-block; margin-bottom: 14px; }
+  iframe { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; margin-bottom: 0.9rem; border: 0; border-radius: 8px; background: var(--ink); }
+  h3 { margin: 2rem 0 0.75rem; }
+  .needed { list-style: none; margin: 0 0 1.25rem; padding: 0; display: grid; gap: 0.5rem; }
+  .needed li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.9rem; max-width: 38rem; }
+  .needed form { display: flex; gap: 0.4rem; }
+  .count { font: inherit; width: 4.5rem; padding: 0.25rem 0.5rem; color: var(--ink); background: var(--face); border: 1px solid var(--ink-soft); }
+</style>

@@ -1,0 +1,116 @@
+---
+import Base from '../../layouts/Base.astro';
+import '@fontsource/instrument-serif/400.css';
+import '@fontsource-variable/source-serif-4/index.css';
+import '../../styles/paper.css';
+import SqlNote from '../../components/SqlNote.astro';
+import Toc from '../../components/Toc.astro';
+import { SQL_TUTORIALS, tutorials, type TutorialRow } from '../../lib/queries';
+import { taka } from '../../lib/format';
+import { prose } from '../../lib/prose';
+import { youtubeId } from '../../lib/video';
+
+// “Arduino Uno R3 (compatible)” → “Arduino Uno R3”, “100nF ceramic capacitor, 50 V” → “100nF ceramic capacitor”
+const short = (name: string) => name.replace(/\s*\(.*\)$/, '').replace(/,.*$/, '');
+
+const cards = (await tutorials()).map((t) => {
+  const paragraphs = t.content.trim().split(/\r?\n[ \t]*\r?\n/);
+  const parts = t.part_names?.split('\n').map(short) ?? [];
+  return {
+    ...t,
+    // Some tutorials are a single paragraph of instructions, which says nothing up front.
+    intro: paragraphs.length > 1 ? paragraphs[0] : '',
+    steps: prose(t.content).reduce((n, b) => n + (b.type === 'steps' ? b.items.length : 0), 0),
+    parts: parts.length > 3 ? [...parts.slice(0, 2), `${parts.length - 2} more`] : parts,
+    video: t.video_url && youtubeId(t.video_url),
+    by: [t.first_name, t.last_name].filter(Boolean).join(' '),
+  };
+});
+type Card = (typeof cards)[number];
+
+// One section for each board, the fullest first, then the tutorials that need none.
+const byBoard = new Map<TutorialRow['board'], Card[]>();
+for (const c of cards) byBoard.set(c.board, [...(byBoard.get(c.board) ?? []), c]);
+const groups = [...byBoard]
+  .sort(([a, x], [b, y]) => Number(a === null) - Number(b === null) || y.length - x.length)
+  .map(([board, list], i) => ({ id: `board-${i + 1}`, letter: String.fromCharCode(65 + i), label: board ? short(board) : 'No board, no code', note: `${list.length} ${list.length === 1 ? 'tutorial' : 'tutorials'}`, list }));
+
+const and = new Intl.ListFormat('en-GB');
+---
+
+<Base title="Tutorials" description="Small electronics projects, step by step, with the parts they need.">
+  <div class="paper with-toc">
+    <Toc items={groups} />
+    <div class="sheet">
+      <h1>Tutorials</h1>
+      {groups.length === 0 && <p class="lead">No tutorials yet.</p>}
+      {groups.map((g) => (
+        <section class="section" aria-labelledby={g.id}>
+          <h2 id={g.id}><span class="tab" aria-hidden="true">{g.letter}</span>{g.label}</h2>
+          {/* Three in a row. The first card is wider when the last row would have a gap. */}
+          <ul class:list={['cards', `over-${g.list.length % 3}`]} role="list">
+            {g.list.map((t) => (
+              <li>
+                <div class="pic">
+                  <span aria-hidden="true">{t.parts[0] ?? t.title}</span>
+                  {t.video && <img src={`https://i.ytimg.com/vi/${t.video}/hqdefault.jpg`} alt="" width="480" height="360" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />}
+                </div>
+                <div class="words">
+                  <h3><a href={`/tutorials/${t.tutorial_id}`}>{t.title}</a></h3>
+                  {t.intro && <p class="intro">{t.intro}</p>}
+                  {t.parts.length > 0 && <p class="uses">{and.format(t.parts)}</p>}
+                  <p class="facts">
+                    {t.total + t.extra_total > 0 && <b>{t.extra_total > 0 && '~'}{taka(t.total + t.extra_total)}</b>}
+                    {t.steps > 0 && <span>{t.steps} {t.steps === 1 ? 'step' : 'steps'}</span>}
+                    <span>{t.by}</span>
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  </div>
+  <SqlNote statements={[{ label: 'Every tutorial, with its educator, its board, its other parts (dearest first) and what it costs', sql: SQL_TUTORIALS }]} />
+</Base>
+
+<style>
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 34px 26px; margin: 0; padding: 0; list-style: none; }
+  li { position: relative; min-width: 0; }
+
+  /* The picture of the video, printed in the ink of its section. Pointing at the card shows it in its own colours. */
+  .pic { position: relative; isolation: isolate; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--pen); }
+  .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.08) brightness(1.25); transition: filter .35s; }
+  .pic::after { content: ''; position: absolute; inset: 0; background: var(--pen); mix-blend-mode: multiply; transition: opacity .35s; }
+  .pic:not(:has(img))::after { content: none; }
+  li:is(:hover, :focus-within) .pic img { filter: none; }
+  li:is(:hover, :focus-within) .pic::after { opacity: 0; }
+  /* Without a video: the name of its main part */
+  .pic span { position: absolute; inset: auto 16px 13px; color: #131313; font: 400 1.75rem/1.05 var(--title); text-wrap: balance; }
+  .pic:has(img) span { visibility: hidden; }
+
+  h3 { margin-top: 13px; font-weight: 400; line-height: 1.12; }
+  h3 a { padding: 0 4px; margin-left: -4px; background: linear-gradient(transparent 12%, var(--mark) 12% 92%, transparent 92%) no-repeat 0 / 0 100%; color: var(--ink); font: 400 1.5625rem/1.12 var(--title); text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; transition: background-size .25s ease-out; }
+  h3 a::after { content: ''; position: absolute; inset: 0; } /* the whole card is the link */
+  li:hover h3 a, h3 a:focus-visible { background-size: 100% 100%; }
+  .words p { max-width: 38em; line-height: 1.4; letter-spacing: -.005em; text-wrap: pretty; }
+  .intro { display: none; }
+  .uses { margin-top: 5px; color: var(--ink-soft); font-size: .9375rem; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 7px; color: var(--ink-soft); font-size: .875rem; }
+  .facts b { color: var(--ink); font-weight: 650; }
+
+  @media (min-width: 701px) {
+    .over-1 li:first-child { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 30px; }
+    .over-2 li:first-child { grid-column: span 2; }
+    .over-2 li:first-child .pic { aspect-ratio: auto; height: calc(100% - 130px); min-height: 160px; }
+    .over-1 li:first-child h3 { margin-top: 0; }
+    .over-1 li:first-child h3 a { font-size: 2.5rem; line-height: 1.04; }
+    .over-1 li:first-child .intro { display: block; margin-top: 12px; font-size: 1.0625rem; }
+    .over-1 li:first-child .uses { margin-top: 10px; }
+  }
+  @media (max-width: 700px) {
+    .cards { grid-template-columns: 1fr; gap: 26px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .pic img, .pic::after, h3 a { transition: none; } }
+</style>

@@ -1,0 +1,17 @@
+---
+// A word from "Definitions", in the same label everywhere: violet for people (Visitor is hollow), tan for the rest.
+import Colors from '../.colors.astro';
+
+interface Props { word: string }
+const { word } = Astro.props;
+const kind = /^visitor/i.test(word) ? 'hollow' : /^(user|customer|staff|educator)/i.test(word) ? 'person' : 'thing';
+---
+
+<Colors /><page class:list={['term', kind]}>{word}</page>
+
+<style>
+  .term { padding: 0 5px; border-radius: 4px; font-weight: 600; line-height: 1; white-space: nowrap; }
+  .person { background: var(--violet-line); color: var(--violet-text); }
+  .hollow { outline: 1.5px dashed var(--violet); outline-offset: -1.5px; color: var(--violet-text); }
+  .thing { background: var(--code-line); color: var(--code-text); }
+</style>

@@ -1,0 +1,14 @@
+---
+// The sign in front of an attribute: Chen's ellipses, made small.
+import type { Kind } from './eer';
+interface Props { kind: Kind; x: number; y: number }
+const { kind, x, y } = Astro.props;
+---
+
+<g transform={`translate(${x} ${y})`} class={`e-mark e-is-${kind}`}>
+  {kind === 'key' && <circle r="6" />}
+  {kind === 'partial' && <Fragment><circle r="5.2" /><path d="M0 -5.2A5.2 5.2 0 0 0 0 5.2Z" class="e-half" /></Fragment>}
+  {(kind === 'simple' || kind === 'derived' || kind === 'composite') && <circle r="5.2" />}
+  {kind === 'composite' && <path d="M-2.4 0H2.4M0 -2.4V2.4" />}
+  {kind === 'multi' && <Fragment><circle r="7" /><circle r="3.4" /></Fragment>}
+</g>

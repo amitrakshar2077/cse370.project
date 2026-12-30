@@ -1,0 +1,219 @@
+---
+import Base from '../../layouts/Base.astro';
+import ExtraRows from '../../components/ExtraRows.astro';
+import PartTable from '../../components/PartTable.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import {
+  addProjectToCart, project, projectCost, projectExtraTotal, projectsBasedOn, projectSteps, projectTools, projectTotal, projectTutorials, requiredParts,
+  sqlCartAddAll, sqlCartAllShort, SQL_PROJECT, SQL_PROJECT_COST, SQL_PROJECT_EXTRA_TOTAL, SQL_PROJECT_STEPS, SQL_PROJECT_TOOLS, SQL_PROJECT_TOTAL,
+  SQL_PROJECT_TUTORIALS, SQL_PROJECTS_BASED_ON, SQL_REQUIRED_PARTS,
+} from '../../lib/queries';
+import { text, whole } from '../../lib/forms';
+import { taka } from '../../lib/format';
+
+const id = Number(Astro.params.id);
+if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
+const p = await project(id);
+if (!p) return Astro.rewrite('/404');
+
+const actor = Astro.locals.actor;
+const canBuy = !actor || actor.is_customer;
+const params = Astro.url.searchParams;
+// How many of the project to build. Quantities, costs and the cart all follow it.
+const BUILDS_MAX = 50;
+const goodBuilds = (n: number | null): n is number => n !== null && Number.isInteger(n) && n >= 1 && n <= BUILDS_MAX;
+const asked = params.has('builds') ? Number(params.get('builds')) : 1;
+const builds = goodBuilds(asked) ? asked : 1;
+let error = goodBuilds(asked) ? '' : `Enter a whole number from 1 to ${BUILDS_MAX}.`;
+
+if (Astro.request.method === 'POST') {
+  if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(`/projects/${id}?builds=${builds}`)}`, 303);
+  const form = await Astro.request.formData();
+  const times = whole(form, 'builds');
+  if (!actor.is_customer) {
+    Astro.response.status = 403;
+    error = 'Only customer accounts have a cart.';
+  } else if (text(form, 'action', 20) === 'cart' && goodBuilds(times)) {
+    const short = await addProjectToCart(actor.user_id, id, times);
+    return Astro.redirect(`/projects/${id}?builds=${times}&${short.length > 0 ? `short=${short.join('-')}` : 'done=cart'}#parts`, 303);
+  } else {
+    Astro.response.status = 400;
+    error = `Enter a whole number from 1 to ${BUILDS_MAX}.`;
+  }
+}
+
+const [parts, costs, { total, year_ago_total }, extraTotal, tools, steps, children, tutorialParts] = await Promise.all([
+  requiredParts(id), projectCost(id, builds), projectTotal(id, builds), projectExtraTotal(id, builds), projectTools(id, builds), projectSteps(id), projectsBasedOn(id), projectTutorials(id),
+]);
+const quantities = new Map(costs.map((c) => [c.component_id, c.quantity]));
+const tutorials = [...new Map(tutorialParts.map((t) => [t.tutorial_id, t.title]))].map(([tutorial_id, title]) => ({
+  tutorial_id, title, parts: tutorialParts.filter((t) => t.tutorial_id === tutorial_id && t.component_id !== null),
+}));
+// A tool without a price, like a Wi-Fi network, is on the list but not in the costs.
+const extras = tools.filter((t) => t.est_price !== null);
+const change = total - year_ago_total;
+// "Add all to cart" sends back the parts it had to leave out.
+const shortIds = (params.get('short') ?? '').split('-').map(Number);
+const short = actor?.is_customer ? parts.filter((c) => shortIds.includes(c.component_id)) : [];
+const allAdded = actor?.is_customer && params.get('done') === 'cart';
+---
+
+<Base title={p.title}>
+  <p><a href="/projects">← Projects</a></p>
+  <h1 class="title">{p.title}</h1>
+  <p class="muted">{p.difficulty} · {taka(total / builds)} in parts</p>
+  {p.based_on && <p>Based on <a href={`/projects/${p.based_on}`}>{p.based_on_title}</a></p>}
+
+  <section class="section" aria-labelledby="circuit">
+    <h2 id="circuit">Circuit diagram</h2>
+    {p.circuit_diagram
+      ? <img class="circuit" src={p.circuit_diagram} alt={`Circuit diagram of the ${p.title}`} />
+      : <p class="circuit empty">No circuit diagram yet</p>}
+  </section>
+
+  {tools.length > 0 && (
+    <section class="section" aria-labelledby="tools">
+      <h2 id="tools">Tools and extras</h2>
+      <p class="muted">Not sold here. The cost calculation has an estimate.</p>
+      <ul class="plain">{tools.map((t) => <li>{t.quantity > 1 && `${t.quantity} × `}{t.item}</li>)}</ul>
+    </section>
+  )}
+
+  <section class="section" aria-labelledby="parts">
+    <h2 id="parts">Components needed</h2>
+    <form method="get" action={`/projects/${id}#parts`} class="builds">
+      <label for="builds">How many do you want to build?</label>
+      <input id="builds" name="builds" type="number" min="1" max={BUILDS_MAX} value={builds} required />
+      <button class="btn plain" type="submit">Update</button>
+    </form>
+    {error && <p class="flash error" role="alert">{error}</p>}
+    <PartTable parts={parts} quantities={quantities} caption={`Components needed for ${builds} × ${p.title}`} />
+    {allAdded && <p class="flash" role="status">All the parts are in <a href="/cart">your cart</a>.</p>}
+    {short.length > 0 && (
+      <p class="flash error" role="alert">
+        Not enough in stock: {short.map((c) => c.name).join(', ')}. {short.length < parts.length
+          ? <>The other parts are in <a href="/cart">your cart</a>.</>
+          : 'Nothing was added.'}
+      </p>
+    )}
+    {canBuy && parts.some((c) => c.stock_qty > 0) && (
+      <form method="post" action={`/projects/${id}?builds=${builds}#parts`} class="all">
+        <input type="hidden" name="builds" value={builds} />
+        <button class="btn" type="submit" name="action" value="cart">Add all to cart</button>
+      </form>
+    )}
+  </section>
+
+  <section class="section" aria-labelledby="cost">
+    <h2 id="cost">Cost calculation{builds > 1 && ` for ${builds}`}</h2>
+    <div class="table-wrap cost">
+      <table>
+        <caption class="visually-hidden">What the parts for {builds} × {p.title} cost today and a year ago</caption>
+        <thead>
+          <tr>
+            <th scope="col">Part</th>
+            <th scope="col" class="num">Quantity</th>
+            <th scope="col" class="num price">Price</th>
+            <th scope="col" class="num">Cost</th>
+            <th scope="col" class="num">A year ago</th>
+          </tr>
+        </thead>
+        <tbody>
+          {costs.map((c) => (
+            <tr>
+              <td>{c.name}</td>
+              <td class="num">{c.quantity}</td>
+              <td class="num price">{taka(c.price)}</td>
+              <td class="num">{taka(c.cost)}</td>
+              <td class="num">{taka(c.year_ago_cost)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <ExtraRows rows={extras} />
+        <tfoot>
+          <tr class:list={{ sub: extras.length > 0 }}>
+            <th scope="row">{extras.length > 0 ? 'Parts sold here' : 'Total'}</th><td></td><td class="price"></td>
+            <td class="num">{taka(total)}</td>
+            <td class="num">{taka(year_ago_total)}</td>
+          </tr>
+          {extras.length > 0 && (
+            <>
+              <tr class="sub"><th scope="row">Not sold here</th><td></td><td class="price"></td><td class="num">~{taka(extraTotal)}</td><td class="num">—</td></tr>
+              <tr class="all-in"><th scope="row">Total</th><td></td><td class="price"></td><td class="num">~{taka(total + extraTotal)}</td><td class="num">—</td></tr>
+            </>
+          )}
+        </tfoot>
+      </table>
+    </div>
+    <p>{change === 0 ? 'The parts sold here cost the same as a year ago.' : `The parts sold here cost ${taka(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than a year ago.`}</p>
+    <p class="muted">Delivery is not included.{extras.length > 0 && ' Prices with ~ are rough estimates of what other shops in Bangladesh ask, and you may already have some of these things.'}</p>
+  </section>
+
+  <section class="section" aria-labelledby="steps">
+    <h2 id="steps">Steps</h2>
+    <ol class="plain steps">{steps.map((s) => <li>{s}</li>)}</ol>
+  </section>
+
+  {tutorials.length > 0 && (
+    <section class="section" aria-labelledby="tutorials">
+      <h2 id="tutorials">Tutorials for this project</h2>
+      <ul class="tutorials">
+        {tutorials.map((t) => (
+          <li class="panel">
+            <h3><a href={`/tutorials/${t.tutorial_id}`}>{t.title}</a></h3>
+            {t.parts.length > 0 && <p class="muted">Parts: {t.parts.map((c) => `${c.quantity} × ${c.name}`).join(' · ')}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  {children.length > 0 && (
+    <section class="section" aria-labelledby="next">
+      <h2 id="next">Projects based on this one</h2>
+      <ul class="plain">{children.map((c) => <li><a href={`/projects/${c.project_id}`}>{c.title}</a> <span class="muted">· {c.difficulty}</span></li>)}</ul>
+    </section>
+  )}
+
+  <SqlNote statements={[
+    { label: 'The project, and the one it is based on', sql: SQL_PROJECT },
+    { label: 'Tools (PROJECT_TOOL)', sql: SQL_PROJECT_TOOLS },
+    { label: 'Components needed (REQUIRES)', sql: SQL_REQUIRED_PARTS },
+    { label: 'Steps (PROJECT_STEP)', sql: SQL_PROJECT_STEPS },
+    { label: 'What each part costs, today and a year ago (from PRICE_HISTORY)', sql: SQL_PROJECT_COST },
+    { label: 'The total cost, today and a year ago', sql: SQL_PROJECT_TOTAL },
+    { label: 'What the things not sold here cost, estimated', sql: SQL_PROJECT_EXTRA_TOTAL },
+    { label: 'Tutorials that feature it (FEATURES), and their parts', sql: SQL_PROJECT_TUTORIALS },
+    { label: 'Projects based on this one', sql: SQL_PROJECTS_BASED_ON },
+    ...(canBuy ? [
+      { label: '“Add all to cart”: parts without enough stock', sql: sqlCartAllShort('project') },
+      { label: '“Add all to cart”: the rest, in one go', sql: sqlCartAddAll('project') },
+    ] : []),
+  ]} />
+</Base>
+
+<style>
+  .title { margin: 0.75rem 0 0.5rem; }
+  .circuit { display: block; max-width: 44rem; width: 100%; height: auto; border-radius: var(--radius-drawer); }
+  .empty { display: grid; place-items: center; min-height: 10rem; margin: 0; color: var(--ink-soft); background: var(--face); border: 1px dashed var(--ink-soft); }
+  .plain:not(.btn) { margin: 0; padding-left: 1.4rem; }
+  .plain li + li { margin-top: 0.4rem; }
+  .steps { max-width: 44rem; }
+  .steps li + li { margin-top: 0.75rem; }
+  .builds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 1rem; }
+  .builds label { font-weight: 600; }
+  .builds input { font: inherit; width: 5rem; padding: 0.35rem 0.5rem; color: var(--ink); background: var(--face); border: 1px solid var(--ink-soft); border-radius: var(--radius-small); }
+  .all { margin: 1rem 0 0; text-align: right; }
+  .cost { position: relative; max-width: 44rem; margin-bottom: 0.75rem; }
+  .cost td { font-variant-numeric: tabular-nums; }
+  @media (max-width: 640px) {
+    .cost th, .cost td { padding-inline: 0.4rem; }
+    .cost .price { display: none; }
+  }
+  tfoot th, tfoot td { border-top: 2px solid var(--ink); font-size: 1rem; font-weight: 800; color: var(--ink); }
+  tfoot .sub > * { border-top: 0; font-size: inherit; font-weight: 500; }
+  tfoot .sub:first-child > * { border-top: 2px solid var(--ink); }
+  tfoot .all-in > * { border-top: 1px solid var(--steel-deep); }
+  .tutorials { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+  h3 { margin: 0 0 0.3rem; font-size: var(--fs-h3); }
+</style>

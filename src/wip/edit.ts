@@ -1,5 +1,6 @@
 // Changing the list on the page. Each change is posted in the background, then the list is fetched again and swapped in
 // only if something moved or changed: the page itself never reloads. Loaded on this computer only (see canEdit in todo.ts).
+import { showCompact } from './done';
 const root = document.documentElement;
 const list = () => document.getElementById('list')!;
 const toast = document.getElementById('toast')!;
@@ -61,7 +62,7 @@ async function load() {
   if (!fresh) return;
   document.getElementById('count')!.textContent = page.getElementById('count')!.textContent;
   prepare(fresh);
-  if (fresh.isEqualNode(list())) return;
+  if (bare(fresh).isEqualNode(bare(list()))) return;
 
   const order = (el: Element) => [...el.querySelectorAll('h2, .item')].map((x) => x.getAttribute('style')).join();
   const moved = order(fresh) !== order(list());
@@ -81,11 +82,20 @@ async function load() {
   document.startViewTransition(swap).finished.finally(() => root.classList.remove('moving'));
 }
 
+// Astro's dev toolbar takes its own notes (data-astro-source-...) off the page a moment after loading. They are no change:
+// without this the list was swapped after every click, which cut its animations short.
+function bare(el: Element) {
+  const copy = el.cloneNode(true) as Element;
+  for (const x of [copy, ...copy.querySelectorAll('*')]) for (const name of ['data-astro-source-file', 'data-astro-source-loc']) x.removeAttribute(name);
+  return copy;
+}
+
 // A new copy of the list starts in the same state as the one it replaces.
 function prepare(el: Element) {
   const tagging = root.classList.contains('tagging');
   el.querySelectorAll<HTMLButtonElement>('.tags button').forEach((b) => { b.toggleAttribute('disabled', !tagging); });
-  el.querySelector('#compact')?.setAttribute('aria-pressed', String(!root.classList.contains('full')));
+  showCompact(el);
+  el.querySelector('#tagging')?.setAttribute('aria-pressed', String(tagging));
 }
 // The file changed, also by hand or in another tab.
 if (import.meta.hot) import.meta.hot.on('wip:list', () => refresh(100));
@@ -93,6 +103,15 @@ if (import.meta.hot) import.meta.hot.on('wip:list', () => refresh(100));
 // ---- Ticks and the other buttons
 const itemOf = (el: Element) => el.closest<HTMLElement>('.item')!.dataset.item!;
 const isDone = (step: Element) => step.getAttribute('aria-checked') === 'true';
+
+// The line under a title and its "3 of 9" move at once, not only when the fresh list is in.
+function meter(item: Element) {
+  const all = [...item.querySelectorAll('button.step')];
+  const done = all.filter(isDone).length;
+  const count = item.querySelector('.count');
+  if (count) count.textContent = `${done} of ${all.length}`;
+  item.querySelectorAll('.meter i').forEach((piece, n) => { piece.className = n < done ? 'on' : 'off'; });
+}
 
 function sendTick(step: HTMLButtonElement, keepalive = false) {
   clearTimeout(held.get(step));
@@ -109,6 +128,7 @@ document.addEventListener('submit', (event) => {
   if (button?.matches('.step')) {
     // Shown at once and sent a little later: the second click of a double click turns it back.
     button.setAttribute('aria-checked', String(!isDone(button)));
+    meter(button.closest('.item')!);
     if (isDone(button) && !calm.matches) button.animate(
       { boxShadow: ['0 0 0 0 var(--tick)', '0 0 0 8px transparent'], transform: ['scale(.82)', 'scale(1.12)', 'scale(1)'] },
       { duration: 420, easing: 'ease-out', pseudoElement: '::before' },
@@ -119,6 +139,9 @@ document.addEventListener('submit', (event) => {
     return;
   }
   const item = String(new FormData(form).get('item'));
+  const menu = button?.closest<HTMLElement>('#pick'); // "Now": the floating list of what to work on
+  menu?.hidePopover();
+  if (menu && button!.hasAttribute('aria-current')) return;
   if (button) post({ item, [button.name]: button.value }).then(() => refresh());
   for (const input of button ? [] : form.elements) {
     if (!(input instanceof HTMLInputElement) || input.type === 'hidden') continue;
@@ -147,7 +170,7 @@ document.addEventListener('click', (event) => {
   if (date) try { date.showPicker(); } catch {}
 });
 
-// ---- Changing the words of a step: double-click them, or F2
+// ---- Changing the words of a step: right-click it, double-click the words, or F2
 function edit(step: HTMLButtonElement) {
   if (held.has(step)) sendTick(step); // the two clicks cancelled out; sent now, while the step still has its old words
   const item = itemOf(step);
@@ -194,6 +217,14 @@ document.addEventListener('dblclick', (event) => {
   if (words) edit(words.closest<HTMLButtonElement>('button.step')!);
 });
 
+// Shift + right-click still gives the browser's own menu.
+document.addEventListener('contextmenu', (event) => {
+  const step = (event.target as Element).closest<HTMLButtonElement>('button.step');
+  if (!step || event.shiftKey) return;
+  event.preventDefault();
+  edit(step);
+});
+
 // ---- A line at the bottom: what was refused, or a way back
 let hide = 0;
 function say(text: string, undo?: () => void) {
@@ -211,17 +242,16 @@ function say(text: string, undo?: () => void) {
 }
 
 // ---- Tag mode: every item gets a blank tag to write a name on, and a click takes a tag off
-const tagButton = document.getElementById('tagging')!;
 function turn(on: boolean) {
   root.classList.toggle('tagging', on);
   try { if (on) sessionStorage.setItem('wip-tagging', '1'); else sessionStorage.removeItem('wip-tagging'); } catch {}
-  tagButton.setAttribute('aria-pressed', String(on));
   prepare(list());
 }
 turn(root.classList.contains('tagging'));
-tagButton.addEventListener('click', () => {
+document.addEventListener('click', (event) => {
+  if (!(event.target as Element).closest('#tagging')) return;
   turn(!root.classList.contains('tagging'));
-  if (root.classList.contains('tagging')) document.querySelector<HTMLInputElement>('.blank input')?.focus({ preventScroll: true });
+  if (root.classList.contains('tagging')) document.querySelector<HTMLInputElement>('.done .blank input')?.focus({ preventScroll: true });
 });
 document.addEventListener('keydown', (event) => {
   const at = event.target as HTMLElement;
@@ -234,7 +264,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'F2' && at.matches('button.step')) edit(at as HTMLButtonElement);
 });
 
-// ---- Dark mode, paper and Compact go into settings.json
+// ---- Dark mode, paper, Compact, folded actions and closed sheets go into settings.json
 document.addEventListener('wip:set', (event) => {
   const [set, value] = (event as CustomEvent<[string, string]>).detail;
   post({ set, value });

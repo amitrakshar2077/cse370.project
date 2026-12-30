@@ -15,4 +15,4 @@ To try a role, log in with a sample account from the README. To read the source,
 
 1. **Astro and TypeScript.** Pages are rendered on the server, which asks the database on each visit.
 2. **Hand-written SQL, no ORM.** Store pages show the queries they ran under "SQL behind this page".
-3. **Two databases, one set of queries.** MariaDB/MySQL for the lab, PostgreSQL for hosting. `DB_CLIENT` picks one.
+3. **One database.** MariaDB/MySQL, through `mysql2`.

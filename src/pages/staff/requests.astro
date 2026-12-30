@@ -1,0 +1,119 @@
+---
+import Base from '../../layouts/Base.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import { optional, text, whole } from '../../lib/forms';
+import { date, taka } from '../../lib/format';
+import {
+  closeTicket, sqlStaffTickets, staffTickets,
+  SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT, SQL_POINTS_LOCK, SQL_POINTS_TAKE, SQL_STOCK_RETURN, SQL_TICKET_CLOSE, SQL_TICKET_LOCK, SQL_WALLET_REFUND,
+} from '../../lib/queries';
+
+const actor = Astro.locals.actor;
+if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+
+let error = '';
+let draft = '';
+let draftId: number | null = null;
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const id = whole(form, 'ticket_id');
+  const to = text(form, 'to', 10);
+  const reply = optional(form, 'reply', 500);
+  draft = reply ?? '';
+  draftId = id;
+  Astro.response.status = 400;
+  if (id === null || (to !== 'approved' && to !== 'rejected' && to !== 'answered')) error = 'That didn’t work. Try again from the list below.';
+  else if (!reply && to !== 'approved') error = to === 'rejected' ? 'Write a reply that says why you reject it.' : 'Write a reply first.';
+  else {
+    const result = await closeTicket(id, actor.user_id, { status: to, reply, restock: form.get('restock') === 'on' });
+    if (result === 'ok') return Astro.redirect(`/staff/requests?done=${to}`, 303);
+    Astro.response.status = 409;
+    error = result === 'own'
+      ? 'This is your own request, so someone else has to answer it.'
+      : 'Nothing was changed: someone may have answered it already. The list below is up to date.';
+  }
+}
+
+const closed = Astro.url.searchParams.get('show') === 'closed';
+const tickets = await staffTickets(closed);
+const message = { approved: 'The refund is approved and in the customer’s wallet.', rejected: 'The refund is rejected.', answered: 'Your reply is sent.' }[Astro.url.searchParams.get('done') ?? ''];
+const STATUS = { open: 'Open', approved: 'Approved', rejected: 'Rejected', answered: 'Answered' };
+---
+
+<Base title="Requests">
+  <h1 class="tape page-title">Requests</h1>
+
+  <div class="actions" style="margin-top: 1.25rem">
+    <a class:list={['btn', { plain: closed }]} href="/staff/requests" aria-current={closed ? undefined : 'page'}>To answer</a>
+    <a class:list={['btn', { plain: !closed }]} href="/staff/requests?show=closed" aria-current={closed ? 'page' : undefined}>Answered</a>
+  </div>
+
+  {error && <p class="flash error" role="alert">{error}</p>}
+  {!error && message && <p class="flash" role="status">{message}</p>}
+
+  {tickets.length === 0 ? (
+    <p style="margin-top: 1.5rem">{closed ? 'No answered requests yet.' : 'Nothing to answer.'}</p>
+  ) : (
+    <ol class="tickets">
+      {tickets.map((t) => (
+        <li class="panel">
+          <div class="top">
+            <h2>{t.kind === 'refund' ? `Refund for order ${t.order_id}` : 'Message'}</h2>
+            <span class="muted">{date(t.created_at)}</span>
+          </div>
+          <p class="words"><strong>{[t.first_name, t.last_name].filter(Boolean).join(' ')}</strong>, {t.email}</p>
+          <p class="words">{t.message}</p>
+          {t.status !== 'open' ? (
+            <>
+              <p><strong>{STATUS[t.status]}</strong> on {date(t.closed_at!)}{t.refunded && `, ${taka(t.refunded)} refunded`}</p>
+              {t.reply && <p class="words">Reply: {t.reply}</p>}
+            </>
+          ) : t.customer_id === actor.user_id ? (
+            <p class="muted">This is your own request, so someone else has to answer it.</p>
+          ) : (
+            <form method="post" action="/staff/requests" class="form">
+              <input type="hidden" name="ticket_id" value={t.ticket_id} />
+              <label>{t.kind === 'refund' ? 'Reply (needed to reject)' : 'Reply'}
+                <textarea name="reply" maxlength="500" required={t.kind === 'help'}>{draftId === t.ticket_id ? draft : ''}</textarea>
+              </label>
+              {t.kind === 'refund' ? (
+                <>
+                  <p class="hint">Approving puts {taka(t.parts_paid ?? 0)} in the customer’s wallet and takes back the points the order earned. Points they already used come off the refund.</p>
+                  <label class="check"><input type="checkbox" name="restock" /> The parts came back and can be sold again</label>
+                  <div class="actions">
+                    <button class="btn" type="submit" name="to" value="approved">Approve<span class="visually-hidden"> the refund for order {t.order_id}</span></button>
+                    <button class="btn danger" type="submit" name="to" value="rejected">Reject<span class="visually-hidden"> the refund for order {t.order_id}</span></button>
+                  </div>
+                </>
+              ) : (
+                <div class="actions"><button class="btn" type="submit" name="to" value="answered">Send reply</button></div>
+              )}
+            </form>
+          )}
+        </li>
+      ))}
+    </ol>
+  )}
+
+  <SqlNote statements={[
+    { label: 'The requests, with the customer and what they paid', sql: sqlStaffTickets(closed) },
+    { label: 'Answering is one transaction: lock the request and check that it is open', sql: SQL_TICKET_LOCK },
+    { label: 'For an approved refund: lock the customer and read their points', sql: SQL_POINTS_LOCK },
+    { label: 'Lock the parts, if they go back in stock', sql: SQL_ORDER_PARTS_LOCK },
+    { label: 'What was paid, and the points it earned', sql: SQL_ORDER_PAYMENT },
+    { label: 'Take the points back', sql: SQL_POINTS_TAKE },
+    { label: 'Put the money in the wallet', sql: SQL_WALLET_REFUND },
+    { label: 'Put the parts back in stock', sql: SQL_STOCK_RETURN },
+    { label: 'Save the answer', sql: SQL_TICKET_CLOSE },
+  ]} />
+</Base>
+
+<style>
+  .tickets { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; gap: 1rem; }
+  .panel { position: relative; display: grid; gap: 0.8rem; } /* relative: holds the hidden labels */
+  .top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; }
+  h2 { font-size: var(--fs-h3); }
+  .words { white-space: pre-line; overflow-wrap: anywhere; max-width: 44rem; }
+  .form .check { display: flex; align-items: center; gap: 0.6rem; }
+  .form .check input { width: auto; margin: 0; }
+</style>

@@ -4,9 +4,10 @@ import Quantity from '../components/Quantity.astro';
 import SqlNote from '../components/SqlNote.astro';
 import { text, whole } from '../lib/forms';
 import { stock, taka } from '../lib/format';
+import { appliedVoucher, dropVoucher, keepVoucher } from '../lib/voucher';
 import {
-  cartItems, cartTotal, removeFromCart, setCartQuantity,
-  SQL_CART_ITEMS, SQL_CART_REMOVE, SQL_CART_STOCK, SQL_CART_TOTAL, SQL_CART_UPDATE,
+  cartDiscount, cartItems, cartTotal, findVoucher, removeFromCart, setCartQuantity,
+  SQL_CART_DISCOUNT, SQL_CART_ITEMS, SQL_CART_REMOVE, SQL_CART_STOCK, SQL_CART_TOTAL, SQL_CART_UPDATE, SQL_VOUCHER,
 } from '../lib/queries';
 
 const actor = Astro.locals.actor;
@@ -14,6 +15,8 @@ if (!actor) return Astro.redirect('/login?next=/cart');
 const isCustomer = actor.is_customer;
 
 let error = '';
+let voucherError = '';
+let typedCode = '';
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const action = text(form, 'action', 20);
@@ -21,6 +24,20 @@ if (Astro.request.method === 'POST') {
   const quantity = whole(form, 'quantity');
   if (!isCustomer) {
     Astro.response.status = 403;
+  } else if (action === 'voucher') {
+    typedCode = text(form, 'code', 30).toUpperCase();
+    const found = typedCode ? await findVoucher(typedCode) : undefined;
+    if (found && !found.expired) {
+      keepVoucher(Astro, found.code);
+      return Astro.redirect('/cart', 303);
+    }
+    Astro.response.status = 400;
+    voucherError = !typedCode ? 'Type a voucher code first.'
+      : found ? `The voucher ${found.code} has expired.`
+      : `There is no voucher ${typedCode}.`;
+  } else if (action === 'voucher-remove') {
+    dropVoucher(Astro);
+    return Astro.redirect('/cart', 303);
   } else if (action === 'remove' && componentId !== null) {
     await removeFromCart(actor.user_id, componentId);
     return Astro.redirect('/cart?done=removed', 303);
@@ -38,6 +55,10 @@ if (Astro.request.method === 'POST') {
 const [items, total] = isCustomer
   ? await Promise.all([cartItems(actor.user_id), cartTotal(actor.user_id)])
   : [[], 0];
+
+const { voucher, problem } = isCustomer ? await appliedVoucher(Astro) : {};
+voucherError ||= problem ?? '';
+const moneyOff = voucher ? await cartDiscount(actor.user_id, voucher.code) : 0;
 const done = Astro.url.searchParams.get('done');
 ---
 
@@ -99,7 +120,34 @@ const done = Astro.url.searchParams.get('done');
           </tbody>
         </table>
       </div>
-      <p class="total">Total <strong id="total">{taka(total)}</strong></p>
+      <div class="sum">
+        <form method="post" action="/cart" class="voucher">
+          {voucher ? (
+            <>
+              <span>Voucher <strong>{voucher.code}</strong>, {voucher.discount}% off</span>
+              <button class="btn plain" type="submit" name="action" value="voucher-remove" aria-label={`Remove voucher ${voucher.code}`}>Remove</button>
+            </>
+          ) : (
+            <>
+              <label for="code">Voucher code</label>
+              <input id="code" name="code" type="text" maxlength="30" required autocomplete="off" autocapitalize="characters" spellcheck="false"
+                value={typedCode} aria-invalid={voucherError ? 'true' : undefined} aria-describedby={voucherError ? 'code-error' : undefined} />
+              <button class="btn plain" type="submit" name="action" value="voucher">Apply</button>
+            </>
+          )}
+          {voucherError && <p id="code-error" class="code-error" role="alert">{voucherError}</p>}
+        </form>
+        <dl class="total" data-discount={voucher?.discount ?? 0}>
+          {voucher && (
+            <>
+              <div><dt>Parts</dt><dd id="items-total">{taka(total)}</dd></div>
+              <div><dt>Voucher</dt><dd>−<span id="money-off">{taka(moneyOff)}</span></dd></div>
+            </>
+          )}
+          <div class="pay"><dt>Total</dt><dd id="total">{taka((Math.round(total * 100) - Math.round(moneyOff * 100)) / 100)}</dd></div>
+        </dl>
+      </div>
+      <p class="next"><span class="muted">Delivery is added at checkout.</span> <a class="btn" id="checkout" href="/cart/checkout">Checkout</a></p>
     </>
   )}
   </div>
@@ -107,6 +155,8 @@ const done = Astro.url.searchParams.get('done');
   <SqlNote statements={[
     { label: 'The parts in your cart, at today’s prices', sql: SQL_CART_ITEMS },
     { label: 'The total', sql: SQL_CART_TOTAL },
+    { label: 'Look up a voucher code', sql: SQL_VOUCHER },
+    { label: 'What the voucher takes off', sql: SQL_CART_DISCOUNT },
     { label: 'Before a quantity changes: how many are in stock', sql: SQL_CART_STOCK },
     { label: 'Update a quantity', sql: SQL_CART_UPDATE },
     { label: 'Remove a part', sql: SQL_CART_REMOVE },
@@ -124,8 +174,18 @@ const done = Astro.url.searchParams.get('done');
   .qty-form { display: flex; gap: 0.4rem; margin: 0; }
   .qty-form .btn { padding: 0.25rem 0.7rem; }
   @media (scripting: enabled) { .qty-form .btn { display: none; } } /* changes save themselves */
-  .total { margin: 1.25rem 0 0 auto; width: fit-content; font-size: var(--fs-h3); }
-  .total strong { margin-left: 0.6rem; font-weight: 800; }
+  .sum { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem 2rem; margin-top: 1.25rem; }
+  .voucher { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
+  .voucher label { font-weight: 650; }
+  .voucher input { font: inherit; width: 11rem; padding: 0.25rem 0.5rem; text-transform: uppercase; color: var(--ink); background: var(--face); border: 1px solid var(--ink-soft); }
+  .voucher .btn { padding: 0.25rem 0.7rem; }
+  .code-error { flex-basis: 100%; margin: 0; color: var(--out); font-weight: 650; }
+  .total { margin: 0 0 0 auto; }
+  .total div { display: flex; justify-content: space-between; gap: 1.5rem; }
+  .total dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .total .pay { font-size: var(--fs-h3); }
+  .pay dd { font-weight: 800; }
+  .next { margin: 1rem 0 0 auto; width: fit-content; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.5rem 1rem; }
 
   /* Phones: each part becomes a block, name and subtotal above its buttons, so nothing is off to the side. */
   @media (max-width: 640px) {
@@ -157,7 +217,16 @@ const done = Astro.url.searchParams.get('done');
       form.closest('tr')!.querySelector('[data-subtotal]')!.textContent = taka(paisa / 100);
       total += paisa;
     });
-    document.querySelector('#total')!.textContent = taka(total / 100);
+    // The same rounding as SQL_CART_DISCOUNT: to the nearest paisa.
+    const percent = Number(document.querySelector<HTMLElement>('[data-discount]')!.dataset.discount);
+    const off = Math.round((total * Math.round(percent * 100)) / 10000);
+    const show = (id: string, paisa: number) => {
+      const el = document.querySelector(id);
+      if (el) el.textContent = taka(paisa / 100);
+    };
+    show('#items-total', total);
+    show('#money-off', off);
+    show('#total', total - off);
   }
 
   const timers = new Map<string, number>();
@@ -175,7 +244,15 @@ const done = Astro.url.searchParams.get('done');
       if (waiting > 1 || timers.size > 0) return;
 
       const hadFocus = document.activeElement?.closest(`form[data-auto][data-id="${id}"]`);
+      // A voucher code being typed stays in its box.
+      const typing = document.querySelector<HTMLInputElement>('#code');
+      const typingFocus = typing !== null && document.activeElement === typing;
       document.querySelector('#cart')!.replaceWith(fresh);
+      const code = fresh.querySelector<HTMLInputElement>('#code');
+      if (typing && code) {
+        code.value = typing.value;
+        if (typingFocus) code.focus({ preventScroll: true });
+      }
       const count = page.querySelector('#cart-count')?.textContent;
       if (count) document.querySelector('#cart-count')!.textContent = count;
       if (hadFocus) fresh.querySelector<HTMLElement>(`form[data-id="${id}"] [name="quantity"]`)?.focus({ preventScroll: true });
@@ -196,12 +273,24 @@ const done = Astro.url.searchParams.get('done');
     body.set('action', 'update');
     unsaved.set(id, body);
     clearTimeout(timers.get(id));
-    timers.set(id, window.setTimeout(() => {
-      timers.delete(id);
-      unsaved.delete(id);
-      waiting++;
-      queue = queue.then(() => save(id, body));
-    }, 350));
+    timers.set(id, window.setTimeout(() => send(id), 350));
+  });
+  function send(id: string) {
+    const body = unsaved.get(id)!;
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    unsaved.delete(id);
+    waiting++;
+    queue = queue.then(() => save(id, body));
+  }
+  // Checkout right after a click: save first, so it opens with the new quantities. If one is refused, stay and show why.
+  document.addEventListener('click', async (e) => {
+    const link = (e.target as Element).closest<HTMLAnchorElement>('#checkout');
+    if (!link || e.ctrlKey || e.metaKey || e.shiftKey || (timers.size === 0 && waiting === 0)) return;
+    e.preventDefault();
+    [...unsaved.keys()].forEach(send);
+    await queue;
+    if (!document.querySelector('#cart .flash.error')) location.href = link.href;
   });
   // Leaving right after a click: send what hasn't been saved yet.
   addEventListener('pagehide', () => {

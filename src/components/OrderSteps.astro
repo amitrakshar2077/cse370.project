@@ -1,0 +1,26 @@
+---
+// Placed, shipped, delivered: how far an order is.
+import type { OrderStatus } from '../lib/queries';
+
+interface Props { status: OrderStatus }
+const { status } = Astro.props;
+const STEPS = ['Placed', 'Shipped', 'Delivered'];
+const at = { pending: 0, shipped: 1, delivered: 2, cancelled: -1 }[status];
+---
+
+{at >= 0 && (
+  <ol class="steps">
+    {STEPS.map((step, i) => (
+      <li class:list={{ done: i <= at }} aria-current={i === at ? 'step' : undefined}>
+        {step}{i > at && <span class="visually-hidden"> (not yet)</span>}
+      </li>
+    ))}
+  </ol>
+)}
+
+<style>
+  .steps { position: relative; list-style: none; margin: 0; padding: 0; width: 100%; max-width: 30rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.3rem; }
+  li { border-top: 5px solid var(--steel-deep); padding-top: 0.3rem; font-size: var(--fs-small); color: var(--ink-soft); }
+  .done { border-color: var(--ok); color: var(--ink); }
+  [aria-current] { font-weight: 700; }
+</style>

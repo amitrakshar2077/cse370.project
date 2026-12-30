@@ -1,0 +1,30 @@
+---
+// A table: its name on a folder tab, its columns side by side below.
+import { ROW, TAB, type Table } from './schema';
+interface Props extends Table {}
+const { id, name, note, x, y, w, tab, pen, cells, near } = Astro.props;
+const r = 10;
+const row = y + TAB;
+// The tab bends down into the coloured band that runs along the row.
+const folder = `M${x - 1} ${row + 6}V${y + r}q0 ${-r} ${r} ${-r}H${x + tab - 12}c14 0 14 ${TAB - 1} 34 ${TAB - 1}H${x + w - r}q${r - 2} 0 ${r} 7Z`;
+const box = `M${x} ${row}H${x + w - r}q${r} 0 ${r} ${r}V${row + ROW - r}q0 ${r} ${-r} ${r}H${x + r}q${-r} 0 ${-r} ${-r}Z`;
+// The outer cells follow the round corners.
+const shape = (cx: number, cw: number, first: boolean, last: boolean) =>
+  `M${cx} ${row}h${last ? cw - r : cw}${last ? `q${r} 0 ${r} ${r}` : ''}V${row + ROW - (last ? r : 0)}${last ? `q0 ${r} ${-r} ${r}` : ''}H${first ? cx + r : cx}${first ? `q${-r} 0 ${-r} ${-r}` : ''}Z`;
+---
+
+<g data-node={id} data-near={near} style={`--pen: var(--pen-${pen})`}>
+  <path d={box} class="e-card" />
+  {cells.map((c, i) => (
+    <g class="e-row" data-cell={c.id} data-lights={c.lights || undefined} data-tip={c.tip} style={c.pen && `--pen: var(--pen-${c.pen})`}>
+      <path d={shape(c.x, c.w, i === 0, i === cells.length - 1)} class:list={['s-cell', c.pen && 's-tied']} />
+      <path d={shape(c.x, c.w, i === 0, i === cells.length - 1)} class="e-glow" />
+      {i > 0 && <path d={`M${c.x} ${row}v${ROW}`} class="s-rule" />}
+      <text class:list={['s-column', c.key && 's-key']} x={c.x + c.w / 2} y={row + ROW / 2 + 9}>{c.name}</text>
+    </g>
+  ))}
+  <path d={box} class="e-edge" />
+  <path d={folder} class="s-tab" />
+  <text class="s-name" x={x + 18} y={y + 33}>{name}</text>
+  {note && <text class="s-note" x={x + tab + 32} y={y + TAB - 12}>{note}</text>}
+</g>

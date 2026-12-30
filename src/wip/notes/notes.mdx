@@ -1,0 +1,34 @@
+---
+title: 'Notes'
+about: 'setup, risks'
+order: 2
+---
+import Facts from './Facts.astro';
+
+<Facts
+  title="After pulling the code"
+  kind="steps"
+  rows={[
+    { what: 'Run `npm run db:reset`', why: 'wipes and rebuilds the database' },
+    { what: 'Log in with a sample account', why: 'they are in the README' },
+  ]}
+/>
+<Facts
+  title="Before going online"
+  kind="warn"
+  rows={[
+    { what: 'Set a new `DEMO_PASSWORD` & reset again', why: 'the sample password is public' },
+    { what: 'Remove “Dev mode” from the register page', why: 'it skips the password length rule' },
+    { what: 'Limit wrong password guesses' },
+  ]}
+/>
+<Facts
+  title="Not in the ER diagram"
+  kind="extra"
+  rows={[
+    { what: '`user_session`', why: 'whole table' },
+    { what: '`wallet_entry`', why: 'whole table' },
+    { what: '`ticket`', why: 'whole table' },
+    { what: '`users.username`', why: 'one column' },
+  ]}
+/>

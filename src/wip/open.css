@@ -1,0 +1,116 @@
+/* What is still to do. Under every title lies a line with one piece for each step, green as far as it is ticked:
+   all green, it is the line of Done (done.css). "Now" is a folder in the marker's colour, the others stand in three columns. */
+.open .item { display: block; margin: 0; padding: 0; border: 0; }
+.open h3 { display: block; color: var(--ink); font: 400 24px/26px 'Instrument Serif', Georgia, serif; }
+.open .no { width: auto; color: var(--soft); }
+.open small { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 12px; min-height: 0; font-size: 14px; line-height: 20px; white-space: nowrap; }
+.count { font-variant-numeric: tabular-nums; }
+.meter { display: flex; gap: 3px; }
+.meter i { flex: 1; height: 3px; border-radius: 2px; background: var(--rest); transition: background-color .35s; print-color-adjust: exact; }
+.meter .on { background: var(--tick); }
+.open { --rest: color-mix(in srgb, var(--box) 48%, var(--paper)); }
+
+/* Now: the folder. */
+.now h2 { display: inline-block; padding: 6px 20px 3px 18px; border: 0; border-radius: 10px 10px 0 0; background: var(--mark); color: var(--on-mark); font: 400 23px/26px 'Instrument Serif', Georgia, serif; vertical-align: top; print-color-adjust: exact; }
+.now .items { padding: 20px 26px 22px; border-top: 4px solid var(--mark); border-radius: 0 10px 10px 10px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--line); print-color-adjust: exact; }
+:root { --sheet: color-mix(in srgb, var(--mark) 13%, var(--paper)); }
+:root.dm { --sheet: #232227; }
+.now .item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 20px; }
+.now h3 { display: flex; align-items: baseline; gap: 14px; font-size: 44px; line-height: 46px; }
+.now .no { font-size: 30px; }
+.now .tags { margin-left: 12px; vertical-align: middle; }
+.now small { gap: 16px; padding-bottom: 5px; font-size: 16px; }
+.now .meter { grid-column: 1 / -1; gap: 4px; margin: 12px 0 15px; }
+.now .meter i { height: 6px; border-radius: 3px; }
+.now ul { grid-column: 1 / -1; gap: 3px 20px; font-size: 17px; }
+
+/* On this computer the tab opens a list to pick from; it floats over everything, under the tab. */
+#switch { display: flex; align-items: center; gap: 9px; margin: -6px -20px -3px -18px; padding: 6px 16px 3px 18px; border: 0; border-radius: 10px 10px 0 0; background: none; color: inherit; font: inherit; cursor: pointer; anchor-name: --now; }
+/* Phosphor: caret-right-bold, turned */
+#switch::after { content: ''; width: 14px; height: 14px; margin-top: 1px; background: currentColor; transform: rotate(90deg); transition: transform .25s cubic-bezier(.3, 0, .1, 1); -webkit-mask: var(--caret) center / contain no-repeat; mask: var(--caret) center / contain no-repeat;
+  --caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='m184.49 136.49l-80 80a12 12 0 0 1-17-17L159 128L87.51 56.49a12 12 0 1 1 17-17l80 80a12 12 0 0 1-.02 17'/%3E%3C/svg%3E"); }
+.now:has(#pick:popover-open) #switch::after { transform: rotate(-90deg); }
+#switch:hover { background: color-mix(in srgb, var(--on-mark) 13%, transparent); }
+#pick { position: fixed; inset: auto; top: 90px; left: 50%; width: 370px; max-width: calc(100vw - 48px); max-height: min(560px, 80vh); margin: 0; padding: 14px 8px 8px; overflow: auto; border: 1px solid var(--line); border-top: 4px solid var(--mark); border-radius: 0 12px 12px 12px; background: var(--paper); color: var(--ink); box-shadow: 0 14px 40px rgba(0, 0, 0, .28); opacity: 0; translate: 0 -8px; transition: opacity .18s, translate .22s cubic-bezier(.3, 0, .1, 1), overlay .22s allow-discrete, display .22s allow-discrete; }
+@supports (top: anchor(--now bottom)) { #pick { top: anchor(--now bottom); left: anchor(--now left); position-try-fallbacks: flip-block; } }
+#pick:popover-open { opacity: 1; translate: 0 0; }
+@starting-style { #pick:popover-open { opacity: 0; translate: 0 -8px; } }
+#pick p { padding: 0 12px 8px; color: var(--soft); font-size: 15px; }
+#pick ul { display: block; padding: 0; }
+#pick button { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: baseline; gap: 0 4px; width: 100%; padding: 6px 12px 9px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#pick .no, #pick .name { font: 400 22px/26px 'Instrument Serif', Georgia, serif; }
+#pick .count { color: var(--soft); font-size: 14px; }
+#pick .meter { grid-column: 2 / -1; gap: 3px; margin: 4px 0 0; }
+#pick .meter i { height: 3px; }
+#pick button:is(:hover, :focus-visible):not(:disabled) { background: color-mix(in srgb, var(--mark) 45%, transparent); }
+#pick button[aria-current] { background: var(--mark); color: var(--on-mark); }
+#pick button[aria-current] :is(.no, .count) { color: inherit; }
+#pick button:disabled { opacity: .55; cursor: default; }
+
+/* Can start too, and Waiting: a strip like the one of Done, but its tab is still empty. */
+.open:not(.now) { margin-top: 32px; }
+.open:not(.now) h2 { position: relative; display: flex; align-items: center; gap: 12px; padding: 0; border-bottom: 2px solid var(--box); color: var(--ink); font: 400 29px/1 'Instrument Serif', Georgia, serif; }
+.open:not(.now) h2::before { content: ''; flex: none; width: 34px; height: 35px; border: 2px solid var(--box); border-bottom: 0; border-radius: 6px 6px 0 0; }
+.open:not(.now) h2::after { content: ''; position: absolute; left: 9px; top: 10px; width: 16px; height: 16px; background: var(--soft); -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+/* Phosphor: caret-right-bold, hourglass-medium-bold */
+.can { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='m184.49 136.49l-80 80a12 12 0 0 1-17-17L159 128L87.51 56.49a12 12 0 1 1 17-17l80 80a12 12 0 0 1-.02 17'/%3E%3C/svg%3E"); }
+.waiting { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M204 75.64V40a20 20 0 0 0-20-20H72a20 20 0 0 0-20 20v36a20.1 20.1 0 0 0 8 16l48 36l-48 36a20.1 20.1 0 0 0-8 16v36a20 20 0 0 0 20 20h112a20 20 0 0 0 20-20v-35.64a20.13 20.13 0 0 0-7.94-16L147.9 128l48.16-36.4A20.13 20.13 0 0 0 204 75.64M180 44v28H76V44Zm-52 69l-22.67-17h45.1Zm52 99H76v-30l40-30v16a12 12 0 0 0 24 0v-15.89l40 30.24Z'/%3E%3C/svg%3E"); }
+.open.waiting h2 { border-bottom-style: dashed; }
+.open.waiting h2::before { border-style: dashed dashed none; }
+.open:not(.now) .items { columns: 3; column-gap: 32px; padding-top: 18px; }
+.open:not(.now) .item { position: relative; margin-bottom: 22px; break-inside: avoid; }
+.open:not(.now) h3 { display: flex; gap: 9px; padding-right: 48px; }
+.open:not(.now) .no { color: var(--soft); }
+.open:not(.now) .meter { margin: 6px 0 7px; }
+.open:not(.now) .count { position: absolute; top: 5px; right: 0; }
+.open:not(.now) ul { display: block; font-size: 15px; }
+/* Without a date, "+ due date" takes the place of the count while you point at the item. */
+.open:not(.now) .due.none { position: absolute; top: 5px; right: 0; z-index: 1; }
+@media (hover: hover) { .open:not(.now) .item:is(:hover, :focus-within):has(.due.none input) .count { opacity: 0; } }
+.count { transition: opacity .15s; }
+/* Nobody tagged: the empty holder must not take a line of its own. */
+html:not(.tagging) .tags:not(:has(.tag:not(.blank))) { display: none; }
+.after { margin: -2px 0 4px; color: var(--soft); font-size: 14px; }
+
+/* A finished step is a word with a small tick. The box comes back when you point at it, or once it is no longer ticked. */
+.step:is([aria-checked='true'], [data-done='true']) {
+  color: var(--soft);
+  &::before { border-color: transparent; background: none; }
+  &::after { background: var(--added); -webkit-mask-size: 13px; mask-size: 13px; }
+  .words { background-size: 0 1px; }
+}
+button.step[aria-checked='true']:is(:hover, :focus-visible) { color: var(--ink); }
+button.step[aria-checked='true']:is(:hover, :focus-visible)::before { border-color: var(--tick); }
+
+.open:not(.now) .step { --y: 4px; padding: 1px 0 1px 23px; line-height: 22px; }
+.open:not(.now) .step::before, .open:not(.now) .step::after { width: 16px; height: 16px; }
+.now .step { --y: 5px; padding: 1px 0 1px 27px; line-height: 26px; }
+.now .step::before, .now .step::after { width: 18px; height: 18px; }
+.open .add input { padding-left: 1px; }
+
+/* Compact (html.slim): the titles with their lines and counts. */
+.slim .can .items { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 32px; columns: auto; }
+.slim .can .item { margin: 0; }
+.slim .can .meter { margin-bottom: 0; }
+.slim .open.can ul { display: none; }
+
+@media (max-width: 900px) {
+  .slim .can .items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .open:not(.now) .items { columns: 2; }
+  .now ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .slim .can .items { grid-template-columns: minmax(0, 1fr); }
+  .open:not(.now) .items { columns: 1; }
+  .open:not(.now) ul { display: grid; padding-left: 0; }
+  .open:not(.now) .step { --y: 7px; padding-block: 4px; }
+  .now .items { padding: 14px 16px 16px; }
+  .now .item { grid-template-columns: minmax(0, 1fr); }
+  .now h3 { gap: 10px; font-size: 34px; line-height: 36px; }
+  .now .no { font-size: 24px; }
+  .now .due.none { order: 1; }
+  .now ul { padding: 0; }
+  .open .step { font-size: 15px; line-height: 22px; }
+  .now .step { --y: 7px; padding-block: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .meter i, #pick, #switch::after { transition: none; } }

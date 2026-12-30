@@ -112,8 +112,8 @@ const clickIc = "M90,24V16a6,6,0,0,1,12,0v8a6,6,0,0,1-12,0ZM16,102h8a6,6,0,0,0,0
     --m-ink: #a8a6a1;
     --m-text: #f0f0f0;
   }
-  /* Wide window: beside the list, staying put while it scrolls. Narrower: at the end of the title row. */
-  @media (min-width: 1060px) { .x-modes { position: fixed; top: 46px; left: calc(50% + 456px); } }
+  /* Wide window: on the desk beside the sheets, staying put while they scroll. Narrower: above them. */
+  @media (min-width: 1220px) { .x-modes { position: fixed; top: 32px; left: calc(50% + 504px + 24px); } }
   @media print { .x-modes { display: none; } }
   @media (hover: none) { .x-say { display: none; } }
 
@@ -179,8 +179,8 @@ const clickIc = "M90,24V16a6,6,0,0,1,12,0v8a6,6,0,0,1-12,0ZM16,102h8a6,6,0,0,0,0
   .x-paper[data-paper="cream"]::before { background: #f3dfae; }
   .x-paper:hover::before { transform: scale(1.2); }
   .x-paper[aria-pressed="true"]::before { outline-color: var(--soft); }
-  /* narrow: a row under the button, on the first group's line */
-  @media (max-width: 1059.98px) { .x-modes { position: relative; } .x-papers { position: absolute; top: 100%; right: 0; flex-direction: row; margin-top: 6px; } }
+  /* narrow: a row beside the button */
+  @media (max-width: 1219.98px) { .x-modes { display: flex; flex-direction: row-reverse; align-items: center; gap: 8px; position: relative; margin-bottom: 12px; } .x-papers { flex-direction: row; margin-top: 0; } .x-say { right: auto; left: auto; display: none; } }
   .x-wheel .x-moon { top: calc(50% + 64px - 11px); transform: rotate(180deg); fill: var(--m-moon); }
   .x-stars {
     position: absolute;

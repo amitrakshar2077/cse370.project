@@ -23,6 +23,21 @@ export function draftOf(f: FormData): Record<string, string> {
   return out;
 }
 
+/**
+ * A phone number as + and digits, or null if it isn't one. A number without a country code is Bangladeshi:
+ * "01712-345678", "8801712345678" and "+880 1712 345678" all give "+8801712345678".
+ */
+export function parsePhone(raw: string): string | null {
+  if (!/^\+?[0-9 ()-]+$/.test(raw)) return null;
+  const phone = raw.replace(/[ ()-]/g, '')
+    .replace(/^00/, '+')
+    .replace(/^0/, '+880')
+    .replace(/^880/, '+880')
+    .replace(/^\+8800/, '+880');
+  const valid = phone.startsWith('+880') ? /^\+880(1\d{9}|[2-9]\d{6,9})$/ : /^\+[1-9]\d{7,14}$/;
+  return valid.test(phone) ? phone : null;
+}
+
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
 const USERNAME = /^[a-z0-9][a-z0-9._]{2,29}$/;
@@ -47,7 +62,7 @@ export function parseRegistration(f: FormData): { value?: Registration; errors: 
   const username = text(f, 'username').toLowerCase();
   if (!USERNAME.test(username)) errors.push('The username must have 3 to 30 letters, digits, dots or underscores, starting with a letter or digit.');
 
-  // Lowercase, so Rey@x.com and rey@x.com are one account on both databases.
+  // Lowercase, so Rey@x.com and rey@x.com are one account.
   const email = text(f, 'email').toLowerCase();
   if (email.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push('Enter a valid email address, up to 100 characters.');
 

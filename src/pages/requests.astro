@@ -1,0 +1,134 @@
+---
+// A customer's refund requests and messages to support, with the answers.
+import Base from '../layouts/Base.astro';
+import SqlNote from '../components/SqlNote.astro';
+import { text, whole } from '../lib/forms';
+import { date, taka } from '../lib/format';
+import {
+  askHelp, askRefund, customerOrders, customerTickets,
+  SQL_ORDER_LOCK, SQL_TICKET_HELP, SQL_TICKET_OF_ORDER, SQL_TICKET_REFUND, SQL_TICKETS,
+} from '../lib/queries';
+
+const actor = Astro.locals.actor;
+if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`);
+
+let error = '';
+let draft = '';
+let asked = Astro.url.searchParams.get('order');
+if (Astro.request.method === 'POST' && actor.is_customer) {
+  const form = await Astro.request.formData();
+  const isRefund = form.has('order_id');
+  const orderId = whole(form, 'order_id');
+  asked = isRefund ? String(orderId) : null;
+  draft = text(form, 'message', 500);
+  if (!draft) {
+    Astro.response.status = 400;
+    error = isRefund ? 'Say why you want a refund.' : 'Write a message first.';
+  } else if (!isRefund) {
+    await askHelp(actor.user_id, draft);
+    return Astro.redirect('/requests?sent=help', 303);
+  } else if (orderId !== null && (await askRefund(actor.user_id, orderId, draft))) {
+    return Astro.redirect('/requests?sent=refund', 303);
+  } else {
+    Astro.response.status = 409;
+    error = 'You can ask for a refund once per order, after it is delivered.';
+  }
+}
+
+const [tickets, orders] = actor.is_customer
+  ? await Promise.all([customerTickets(actor.user_id), customerOrders(actor.user_id)])
+  : [[], []];
+// Only their own delivered orders that they haven't asked about yet.
+const refundable = orders.filter((o) => o.status === 'delivered' && o.method && !o.refund_status);
+const order = refundable.find((o) => String(o.order_id) === asked);
+const sent = Astro.url.searchParams.get('sent');
+const STATUS = { open: 'Waiting for an answer', approved: 'Approved', rejected: 'Rejected', answered: 'Answered' };
+---
+
+<Base title="Refunds and support requests">
+  <h1 class="tape page-title">Refunds and support requests</h1>
+  {error && <p class="flash error" role="alert">{error}</p>}
+  {!error && sent === 'refund' && <p class="flash" role="status">Your refund request is sent. The answer will show up here.</p>}
+  {!error && sent === 'help' && <p class="flash" role="status">Your message is sent. The answer will show up here.</p>}
+
+  {!actor.is_customer ? (
+    <p style="margin-top: 1.5rem">Only customer accounts can send requests.</p>
+  ) : (
+    <>
+      <div class="cols">
+        <section class="panel" aria-labelledby="refund">
+          <h2 id="refund">Ask for a refund</h2>
+          {refundable.length === 0 ? (
+            <p>You have no delivered orders to ask about. An order that hasn’t been sent can be cancelled on <a href="/account">your account</a>.</p>
+          ) : (
+            <form method="post" action="/requests" class="form">
+              <label>Order
+                <select name="order_id" required>
+                  {refundable.map((o) => (
+                    <option value={o.order_id} selected={o === order}>Order {o.order_id}, {date(o.order_date)}, {taka(o.amount! - o.delivery_charge)} for parts</option>
+                  ))}
+                </select>
+              </label>
+              <label>What is wrong? <textarea name="message" maxlength="500" required>{asked ? draft : ''}</textarea></label>
+              <p class="hint">The money goes to your wallet. Delivery isn’t refunded, and the points the order earned are taken back.</p>
+              <div class="actions"><button class="btn" type="submit">Ask for a refund</button></div>
+            </form>
+          )}
+        </section>
+
+        <section class="panel" aria-labelledby="help">
+          <h2 id="help">Message support</h2>
+          <form method="post" action="/requests" class="form">
+            <label>Your message <textarea name="message" maxlength="500" required>{asked ? '' : draft}</textarea></label>
+            <div class="actions"><button class="btn" type="submit">Send message</button></div>
+          </form>
+          <p class="muted">In a hurry? <a href="/support">Call us</a>.</p>
+        </section>
+      </div>
+
+      <section class="section" aria-labelledby="yours">
+        <h2 id="yours">Your requests</h2>
+        {tickets.length === 0 ? <p>Nothing yet.</p> : (
+          <ol class="tickets">
+            {tickets.map((t) => (
+              <li class="panel">
+                <div class="top">
+                  <h3>{t.kind === 'refund' ? `Refund for order ${t.order_id}` : 'Message'}</h3>
+                  <span class="muted">{date(t.created_at)}</span>
+                </div>
+                <p class="words">{t.message}</p>
+                <p><strong>{STATUS[t.status]}</strong>{t.refunded && <>, {taka(t.refunded)} is in your <a href="/wallet">wallet</a></>}</p>
+                {t.reply && <p class="words">Support: {t.reply}</p>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
+      <SqlNote statements={[
+        { label: 'Your requests, newest first', sql: SQL_TICKETS },
+        { label: 'Send a message', sql: SQL_TICKET_HELP },
+        { label: 'Asking for a refund is one transaction: lock the order, check that it is yours and delivered', sql: SQL_ORDER_LOCK },
+        { label: 'Check that you haven’t asked before', sql: SQL_TICKET_OF_ORDER },
+        { label: 'Save the request', sql: SQL_TICKET_REFUND },
+      ]} />
+    </>
+  )}
+</Base>
+
+<script>
+  // A double click must not send a message twice.
+  const buttons = document.querySelectorAll<HTMLButtonElement>('main form button[type="submit"]');
+  document.querySelectorAll('main form').forEach((form) =>
+    form.addEventListener('submit', () => { buttons.forEach((b) => { b.disabled = true; }); }));
+  addEventListener('pageshow', () => { buttons.forEach((b) => { b.disabled = false; }); });
+</script>
+
+<style>
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; align-items: start; margin-top: 1.5rem; }
+  .panel { display: grid; gap: 0.8rem; }
+  .panel h2, .panel h3 { font-size: var(--fs-h3); }
+  .tickets { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+  .top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; }
+  .words { white-space: pre-line; overflow-wrap: anywhere; max-width: 44rem; }
+</style>

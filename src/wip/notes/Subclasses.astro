@@ -1,0 +1,38 @@
+---
+// A list item for a superclass, with its subclasses branching off it.
+// Each one reads "superclass + what it adds", because it has everything the superclass has.
+import Colors from '../.colors.astro';
+
+interface Props {
+  name: string;
+  about: string;
+  /** `later` marks one that isn't built yet. */
+  subclasses: { name: string; adds: string; later?: boolean }[];
+}
+const { name, about, subclasses } = Astro.props;
+---
+
+<Colors />
+{/* .colors.astro sets its colours on a "page" element. */}
+<page class="family">
+  <strong class="super">{name}</strong> {about}
+  <ul>
+    {subclasses.map((s) => (
+      <li class:list={{ later: s.later }}><strong>{s.name}</strong><span><b class="super">{name}</b> + {s.adds}</span></li>
+    ))}
+  </ul>
+</page>
+
+<style>
+  .family { display: block; }
+  .super { padding: 0 6px 1px; border-radius: 4px; background: var(--violet-line); color: var(--violet-text); font-weight: 650; }
+  li .super { padding-inline: 5px; font-size: .86em; font-weight: 500; }
+
+  /* The branches start under the superclass, in its colour. */
+  .family ul { --branch: 2px solid var(--violet); display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 12px; margin: 0 0 0 14px; padding: 0; list-style: none; }
+  .family li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; position: relative; margin: 0; padding: 4px 0 0 24px; }
+  .family li::before { content: ''; position: absolute; top: 0; left: 0; width: 17px; height: calc(4px + .71em); border-bottom: var(--branch); border-left: var(--branch); border-bottom-left-radius: 7px; }
+  .family li:not(:last-child)::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; border-left: var(--branch); }
+  .family .later { color: var(--soft); }
+  .family .later::before { border-bottom-style: dashed; }
+</style>

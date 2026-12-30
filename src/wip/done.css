@@ -1,0 +1,53 @@
+/* What is finished, at the foot of the to-do sheet: a strip with a tick on its tab, like the sheets have a letter,
+   and under it two columns to look things up in. Compact (html without .full) leaves only the titles; done.ts moves them. */
+.done { --green: var(--tick); margin-top: 34px; }
+.done h2 { position: relative; display: flex; align-items: center; gap: 12px; padding: 0; border-bottom: 2px solid var(--green); color: var(--ink); font: 400 29px/1 'Instrument Serif', Georgia, serif; }
+.done h2::before { content: ''; flex: none; width: 34px; height: 35px; border-radius: 6px 6px 0 0; background: var(--green); print-color-adjust: exact; }
+/* Phosphor: check-bold, laid over the tab */
+.done h2::after { content: ''; position: absolute; left: 7px; top: 8px; width: 20px; height: 20px; background: var(--on-tick); -webkit-mask: var(--check) center / contain no-repeat; mask: var(--check) center / contain no-repeat; }
+.done { --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M232.49 80.49l-128 128a12 12 0 0 1-17 0l-56-56a12 12 0 1 1 17-17L96 183 215.51 63.51a12 12 0 0 1 17 17Z' stroke='%23000' stroke-width='6'/%3E%3C/svg%3E"); }
+
+/* The switch, at the far end of the strip; Can start too has it as well. */
+.compact { display: flex; align-items: center; gap: 9px; margin: 0 0 0 auto; padding: 5px 0 5px 8px; border: 0; background: none; color: var(--soft); font: 400 15px/1 'Source Serif 4 Variable', Georgia, serif; cursor: pointer; transition: color .2s; }
+.compact::after { content: ''; width: 32px; height: 18px; border-radius: 9px; background: radial-gradient(circle, var(--paper) 0 5.5px, transparent 6.2px) 0 0 / 18px 18px no-repeat var(--box); transition: background-position .3s cubic-bezier(.3, 0, .1, 1), background-color .3s; }
+.compact[aria-pressed='true']::after { background-position: 14px 0; background-color: var(--tick); }
+.compact:hover { color: var(--ink); }
+
+/* Tag mode: a paper tag on the strip, with a ring in its hole. It hangs from the hole and swings when you point at it. */
+#tagging { --hole: 13px; margin: 0 6px 0 auto; padding: 0 14px 0 27px; border: 0; border-radius: 0 5px 5px 0; background: radial-gradient(circle at var(--hole) 50%, transparent 2.8px, var(--on-kraft) 3.3px 4.6px, transparent 5.1px), radial-gradient(circle at var(--hole) 50%, transparent 2.8px, var(--kraft) 3.3px); clip-path: polygon(9px 0, 100% 0, 100% 100%, 9px 100%, 0 70%, 0 30%); color: var(--on-kraft); font: 400 19px/28px 'Instrument Serif', Georgia, serif; white-space: nowrap; transform-origin: var(--hole) 50%; transition: transform .45s cubic-bezier(.3, 2.2, .5, 1); cursor: pointer; }
+#tagging:hover { transform: rotate(-3deg); }
+#tagging[aria-pressed='true'] { --kraft: var(--tick); --on-kraft: var(--on-tick); }
+#tagging:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 3px; } /* the cut shape would clip an outline */
+#tagging[aria-pressed='false'] .when-on, #tagging[aria-pressed='true'] .when-off { display: none; }
+#tagging + .compact { margin-left: 0; }
+
+/* An item: its number hangs in the margin, so the titles and the steps share one edge. */
+.done .items { columns: 2; column-gap: 40px; padding-top: 18px; }
+.done .item { display: block; margin: 0 0 17px; padding: 0 0 0 34px; border: 0; break-inside: avoid; }
+.done .item h3 { display: block; position: relative; color: var(--ink); font: 400 23px/26px 'Instrument Serif', Georgia, serif; }
+.done .no { position: absolute; right: calc(100% + 11px); width: auto; color: var(--added); }
+.done small { display: none; }
+.done .tags { margin-left: 8px; }
+.done .item ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; padding: 2px 0 0; font-size: 15px; }
+
+/* What a finished step looks like is in open.css. */
+.done .step { --y: 3px; padding: 0 0 0 20px; line-height: 22px; }
+.done .step::before, .done .step::after { left: -1px; width: 16px; height: 16px; }
+
+/* Compact */
+html:not(.full) .done .items { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 5px 24px; columns: auto; padding-top: 14px; }
+html:not(.full) .done .item { margin: 0; padding-left: 22px; }
+html:not(.full) .done .item h3 { font-size: 21px; }
+html:not(.full) .done .no { right: calc(100% + 8px); }
+html:not(.full) .done ul { display: none; }
+
+@media (max-width: 700px) {
+  .done h2 { gap: 7px; }
+  #tagging { --hole: 10px; margin-right: 0; padding: 0 7px 0 19px; font-size: 15px; }
+  .compact { gap: 5px; padding-left: 0; }
+  .done .items { columns: 1; }
+  .done .item { padding-left: 28px; }
+  .done .step { --y: 7px; padding-block: 4px; }
+  html:not(.full) .done .items { grid-template-columns: repeat(2, auto); justify-content: start; gap: 8px 26px; }
+}
+@media (prefers-reduced-motion: reduce) { .compact, .compact::after, #tagging { transition: none; } }

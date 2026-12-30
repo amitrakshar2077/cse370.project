@@ -1,0 +1,29 @@
+---
+// The text of a tutorial: paragraphs, numbered steps and code. The look is in styles/paper.css.
+import { pieces, type Block } from '../lib/prose';
+
+interface Props { blocks: Block[] }
+const { blocks } = Astro.props;
+---
+
+<div class="prose">
+  {blocks.map((b) => {
+    if (b.type === 'code') return <pre tabindex="0"><code>{b.text}</code></pre>;
+    if (b.type === 'steps') return (
+      <ol role="list" start={b.items[0].n}>
+        {b.items.map((s) => (
+          <li value={s.n}>
+            <span class="no">{s.n}</span>
+            <div>
+              <p>{pieces(s.text).map((p) => p.code ? <code>{p.text}</code> : p.text)}</p>
+              {s.code.map((c) => <pre tabindex="0"><code>{c}</code></pre>)}
+            </div>
+          </li>
+        ))}
+      </ol>
+    );
+    return (
+      <p class={b.type}>{b.type === 'also' && <><mark>{b.label}</mark>{' '}</>}{pieces(b.text).map((p) => p.code ? <code>{p.text}</code> : p.text)}</p>
+    );
+  })}
+</div>

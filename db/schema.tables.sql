@@ -152,8 +152,17 @@ CREATE TABLE users (
   UNIQUE KEY uq_users_email (email)
 );
 
--- Specialization of USER (overlapping: one user can be a customer and staff).
--- EDUCATOR comes with the tutorials phase.
+-- USER_PHONE: USER's multivalued attribute PHONE. Saved as + and digits, so one number is always written one way.
+CREATE TABLE user_phone (
+  user_id INT          NOT NULL,
+  phone   VARCHAR(16)  NOT NULL,
+  PRIMARY KEY (user_id, phone),
+  CONSTRAINT chk_user_phone CHECK (phone REGEXP '^[+][0-9]{8,15}$'),
+  CONSTRAINT fk_phone_user FOREIGN KEY (user_id)
+    REFERENCES users (user_id) ON DELETE CASCADE
+);
+
+-- Specialization of USER (overlapping: one user can be a customer, staff and an educator).
 CREATE TABLE customer (
   user_id       INT           NOT NULL,
   reward_points INT           NOT NULL DEFAULT 0,
@@ -171,6 +180,15 @@ CREATE TABLE staff (
   role    VARCHAR(40)  NOT NULL,
   PRIMARY KEY (user_id),
   CONSTRAINT fk_staff_user FOREIGN KEY (user_id)
+    REFERENCES users (user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE educator (
+  user_id   INT           NOT NULL,
+  bio       VARCHAR(500)  NULL,
+  expertise VARCHAR(100)  NOT NULL,
+  PRIMARY KEY (user_id),
+  CONSTRAINT fk_educator_user FOREIGN KEY (user_id)
     REFERENCES users (user_id) ON DELETE CASCADE
 );
 
@@ -268,7 +286,7 @@ CREATE TABLE cart_item (
     REFERENCES component (component_id) ON DELETE CASCADE
 );
 
--- VOUCHER: a discount code. Here because ORDER references it; nothing uses vouchers yet.
+-- VOUCHER: a discount code, in capitals. It works up to and including its expiry day.
 CREATE TABLE voucher (
   code     VARCHAR(30)   NOT NULL,
   discount DECIMAL(5,2)  NOT NULL,   -- percent off the order
@@ -307,4 +325,192 @@ CREATE TABLE order_item (
     REFERENCES orders (order_id) ON DELETE CASCADE,
   CONSTRAINT fk_order_item_component FOREIGN KEY (component_id)
     REFERENCES component (component_id) ON DELETE RESTRICT
+);
+
+-- TRANSACTION: how an ORDER is paid (1:1, so order_id is unique). amount is what was charged that day.
+-- Cash on delivery has no paid_at until the customer pays.
+CREATE TABLE transaction (
+  txn_id   INT            NOT NULL AUTO_INCREMENT,
+  method   VARCHAR(10)    NOT NULL,
+  amount   DECIMAL(12,2)  NOT NULL,
+  paid_at  DATETIME       NULL,
+  order_id INT            NOT NULL,
+  PRIMARY KEY (txn_id),
+  UNIQUE KEY uq_transaction_order (order_id),
+  CONSTRAINT chk_transaction_method CHECK (method IN ('bkash', 'nagad', 'card', 'cash', 'wallet')),
+  CONSTRAINT chk_transaction_amount CHECK (amount >= 0),
+  CONSTRAINT chk_transaction_paid CHECK (method = 'cash' OR paid_at IS NOT NULL),
+  CONSTRAINT fk_transaction_order FOREIGN KEY (order_id)
+    REFERENCES orders (order_id) ON DELETE RESTRICT
+);
+
+-- SHIPMENT: how an ORDER is sent (1:1, so order_id is unique). Made at checkout, when the customer picks
+-- a courier and agrees to the charge. How far it is on its way is orders.status.
+CREATE TABLE shipment (
+  tracking_no     VARCHAR(20)    NOT NULL,   -- random, so nobody can guess another order's number
+  courier         VARCHAR(40)    NOT NULL,
+  delivery_charge DECIMAL(10,2)  NOT NULL,
+  order_id        INT            NOT NULL,
+  PRIMARY KEY (tracking_no),
+  UNIQUE KEY uq_shipment_order (order_id),
+  CONSTRAINT chk_shipment_charge CHECK (delivery_charge >= 0),
+  CONSTRAINT fk_shipment_order FOREIGN KEY (order_id)
+    REFERENCES orders (order_id) ON DELETE RESTRICT
+);
+
+-- WALLET_ENTRY: money going in (+) and out (-) of a CUSTOMER's wallet. Not in the ER diagram.
+-- The balance is the sum of the amounts, so it is worked out, not stored.
+-- source is how the money came in (bkash, nagad, card, or points turned into money),
+-- the order it paid for, or the order it was refunded for.
+CREATE TABLE wallet_entry (
+  entry_id    INT            NOT NULL AUTO_INCREMENT,
+  customer_id INT            NOT NULL,
+  amount      DECIMAL(12,2)  NOT NULL,
+  source      VARCHAR(10)    NOT NULL,
+  created_at  DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  order_id    INT            NULL,
+  PRIMARY KEY (entry_id),
+  UNIQUE KEY uq_wallet_order_source (order_id, source),   -- paid once, refunded once
+  CONSTRAINT chk_wallet_source CHECK (source IN ('bkash', 'nagad', 'card', 'points', 'order', 'refund')),
+  CONSTRAINT chk_wallet_amount CHECK ((source = 'order' AND amount < 0 AND order_id IS NOT NULL)
+                                   OR (source = 'refund' AND amount > 0 AND order_id IS NOT NULL)
+                                   OR (source NOT IN ('order', 'refund') AND amount > 0 AND order_id IS NULL)),
+  CONSTRAINT fk_wallet_customer FOREIGN KEY (customer_id)
+    REFERENCES customer (user_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_wallet_order FOREIGN KEY (order_id)
+    REFERENCES orders (order_id) ON DELETE RESTRICT
+);
+
+-- TICKET: a CUSTOMER asks for something and STAFF answer. Not in the ER diagram.
+-- A refund ticket is about one delivered ORDER (one per order, so order_id is unique); a help ticket is just a message.
+CREATE TABLE ticket (
+  ticket_id   INT           NOT NULL AUTO_INCREMENT,
+  kind        VARCHAR(10)   NOT NULL,
+  message     VARCHAR(500)  NOT NULL,
+  status      VARCHAR(10)   NOT NULL DEFAULT 'open',
+  created_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  customer_id INT           NOT NULL,
+  order_id    INT           NULL,
+  reply       VARCHAR(500)  NULL,
+  closed_at   DATETIME      NULL,
+  staff_id    INT           NULL,
+  PRIMARY KEY (ticket_id),
+  UNIQUE KEY uq_ticket_order (order_id),
+  CONSTRAINT chk_ticket_kind CHECK ((kind = 'refund' AND order_id IS NOT NULL AND status IN ('open', 'approved', 'rejected'))
+                                 OR (kind = 'help' AND order_id IS NULL AND status IN ('open', 'answered'))),
+  CONSTRAINT chk_ticket_closed CHECK ((status = 'open' AND closed_at IS NULL AND staff_id IS NULL)
+                                   OR (status <> 'open' AND closed_at IS NOT NULL AND staff_id IS NOT NULL)),
+  CONSTRAINT fk_ticket_customer FOREIGN KEY (customer_id)
+    REFERENCES customer (user_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_ticket_order FOREIGN KEY (order_id)
+    REFERENCES orders (order_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_ticket_staff FOREIGN KEY (staff_id)
+    REFERENCES staff (user_id) ON DELETE RESTRICT
+);
+
+-- TUTORIAL: written by one EDUCATOR, who writes many.
+CREATE TABLE tutorial (
+  tutorial_id INT           NOT NULL AUTO_INCREMENT,
+  title       VARCHAR(120)  NOT NULL,
+  content     TEXT          NOT NULL,
+  video_url   VARCHAR(255)  NULL,
+  educator_id INT           NOT NULL,
+  PRIMARY KEY (tutorial_id),
+  CONSTRAINT chk_tutorial_video CHECK (video_url REGEXP '^https?://'),
+  CONSTRAINT fk_tutorial_educator FOREIGN KEY (educator_id)
+    REFERENCES educator (user_id) ON DELETE RESTRICT
+);
+
+-- COMPONENT_NEEDED: TUTORIAL covers COMPONENT (m:n).
+-- quantity is not in the ER diagram: the cost table needs it, like REQUIRES has for projects.
+CREATE TABLE component_needed (
+  tutorial_id  INT  NOT NULL,
+  component_id INT  NOT NULL,
+  quantity     INT  NOT NULL DEFAULT 1,
+  PRIMARY KEY (tutorial_id, component_id),
+  CONSTRAINT chk_needed_qty CHECK (quantity > 0),
+  CONSTRAINT fk_needed_tutorial FOREIGN KEY (tutorial_id)
+    REFERENCES tutorial (tutorial_id) ON DELETE CASCADE,
+  CONSTRAINT fk_needed_component FOREIGN KEY (component_id)
+    REFERENCES component (component_id) ON DELETE CASCADE
+);
+
+-- TUTORIAL_EXTRA: what a tutorial needs that this shop doesn't sell. est_price is a rough price for one at other shops.
+-- Not in the ER diagram.
+CREATE TABLE tutorial_extra (
+  tutorial_id INT            NOT NULL,
+  item        VARCHAR(100)   NOT NULL,
+  quantity    INT            NOT NULL DEFAULT 1,
+  est_price   DECIMAL(10,2)  NOT NULL,
+  PRIMARY KEY (tutorial_id, item),
+  CONSTRAINT chk_extra_qty   CHECK (quantity > 0),
+  CONSTRAINT chk_extra_price CHECK (est_price > 0),
+  CONSTRAINT fk_extra_tutorial FOREIGN KEY (tutorial_id)
+    REFERENCES tutorial (tutorial_id) ON DELETE CASCADE
+);
+
+-- PROJECT: something to build. based_on is a recursive 1:n; total_cost is derived, so it is not stored.
+-- circuit_diagram is a file under public/, like component_image.image.
+CREATE TABLE project (
+  project_id      INT           NOT NULL AUTO_INCREMENT,
+  title           VARCHAR(120)  NOT NULL,
+  difficulty      VARCHAR(10)   NOT NULL,
+  circuit_diagram VARCHAR(255)  NULL,
+  based_on        INT           NULL,
+  PRIMARY KEY (project_id),
+  CONSTRAINT chk_project_difficulty CHECK (difficulty IN ('Easy', 'Medium', 'Hard')),
+  CONSTRAINT fk_project_based_on FOREIGN KEY (based_on)
+    REFERENCES project (project_id) ON DELETE SET NULL
+);
+
+-- PROJECT_STEP (multivalued attribute). step_no is not in the ER diagram: it keeps the steps in order.
+CREATE TABLE project_step (
+  project_id INT           NOT NULL,
+  step       VARCHAR(500)  NOT NULL,
+  step_no    INT           NOT NULL,
+  PRIMARY KEY (project_id, step),
+  UNIQUE KEY uq_step_order (project_id, step_no),
+  CONSTRAINT fk_step_project FOREIGN KEY (project_id)
+    REFERENCES project (project_id) ON DELETE CASCADE
+);
+
+-- PROJECT_TOOL (multivalued attribute): tools, and small things the store does not sell
+-- Only tool is in the ER diagram. est_price is a rough price for one at other shops (NULL: not counted).
+-- reusable: one is enough, however many of the project you build.
+CREATE TABLE project_tool (
+  project_id INT            NOT NULL,
+  tool       VARCHAR(100)   NOT NULL,
+  quantity   INT            NOT NULL DEFAULT 1,
+  est_price  DECIMAL(10,2)  NULL,
+  reusable   BOOLEAN        NOT NULL DEFAULT FALSE,
+  PRIMARY KEY (project_id, tool),
+  CONSTRAINT chk_tool_qty   CHECK (quantity > 0),
+  CONSTRAINT chk_tool_price CHECK (est_price > 0),
+  CONSTRAINT fk_tool_project FOREIGN KEY (project_id)
+    REFERENCES project (project_id) ON DELETE CASCADE
+);
+
+-- REQUIRES: PROJECT requires COMPONENT (m:n). Every project needs at least one part (total);
+-- scripts/db-reset.mjs checks that, because a foreign key can't.
+CREATE TABLE requires (
+  project_id   INT  NOT NULL,
+  component_id INT  NOT NULL,
+  quantity     INT  NOT NULL,
+  PRIMARY KEY (project_id, component_id),
+  CONSTRAINT chk_requires_quantity CHECK (quantity > 0),
+  CONSTRAINT fk_requires_project FOREIGN KEY (project_id)
+    REFERENCES project (project_id) ON DELETE CASCADE,
+  CONSTRAINT fk_requires_component FOREIGN KEY (component_id)
+    REFERENCES component (component_id) ON DELETE RESTRICT
+);
+
+-- FEATURES: TUTORIAL features PROJECT (m:n)
+CREATE TABLE features (
+  tutorial_id INT  NOT NULL,
+  project_id  INT  NOT NULL,
+  PRIMARY KEY (tutorial_id, project_id),
+  CONSTRAINT fk_features_tutorial FOREIGN KEY (tutorial_id)
+    REFERENCES tutorial (tutorial_id) ON DELETE CASCADE,
+  CONSTRAINT fk_features_project FOREIGN KEY (project_id)
+    REFERENCES project (project_id) ON DELETE CASCADE
 );

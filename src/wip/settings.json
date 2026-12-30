@@ -1,5 +1,18 @@
 {
   "dark": true,
-  "paper": "overcast",
-  "compact": false
+  "paper": "white",
+  "compact": true,
+  "folded": [
+    "Register",
+    "Log in",
+    "Log out",
+    "Open any page"
+  ],
+  "closed": [
+    "Overview",
+    "Notes"
+  ],
+  "drawing": "Remake",
+  "schema": "Remake",
+  "slim": true
 }

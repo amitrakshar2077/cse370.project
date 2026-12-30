@@ -1,0 +1,16 @@
+---
+// One line of text with `code`, ⇒ and the words from "Definitions" picked out.
+import Term from './Term.astro';
+import { split } from './words';
+
+interface Props { text: string }
+const parts = split(Astro.props.text);
+---
+
+{parts.map((part, i) => (
+  i % 2 === 0 ? part : part === '⇒' ? <b>⇒</b> : part.startsWith('`') ? <code>{part.slice(1, -1)}</code> : <Term word={part} />
+))}
+
+<style>
+  b { margin: 0 2px; color: var(--violet); font-weight: 600; }
+</style>

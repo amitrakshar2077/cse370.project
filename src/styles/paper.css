@@ -1,0 +1,112 @@
+/* The paper look of the tutorials, after /wip: a white sheet on a dotted desk, serif type, lettered headings in pen colours.
+   Everything sits under .paper, so the other store pages keep their own look. */
+:root:has(.paper) {
+  background: var(--steel) radial-gradient(circle, #a9b4bf 0 .8px, transparent 1.35px) calc(50% + 16px) 0 / 32px 32px;
+}
+.paper {
+  --face: #fff;
+  --ink: #1b2433;
+  --ink-soft: #586272;
+  --steel: #e4e8ed;
+  --steel-deep: #cdd4dc;
+  --link: #1f64a4;
+  --mark: #ffe58a;
+  --wash: #f1f4f7;
+  --narrow: 100%;
+  --fs-small: .875rem;
+  --title: 'Instrument Serif', Georgia, serif;
+  --mono: 'Iosevka Term Slab Web', ui-monospace, Consolas, monospace;
+  max-width: 1040px;
+  margin: 0 auto;
+  color: var(--ink);
+  font-family: 'Source Serif 4 Variable', Georgia, serif;
+}
+/* The contents (Toc.astro) stand on the desk, left of the sheet; the two use the whole width of the page, and the header grows with them. */
+:root:has(.with-toc) { --page: 92rem; }
+.paper.with-toc { max-width: none; }
+@media (min-width: 701px) { .paper.with-toc { display: grid; grid-template-columns: 46px minmax(0, 1fr); column-gap: 12px; }
+  .with-toc > .back { grid-area: 1 / 2; justify-self: start; }
+  .with-toc > .toc { grid-area: 2 / 1; }
+  .with-toc > .sheet { grid-area: 2 / 2; }
+}
+/* From here the contents can show names (210px). The sheet always has the width that leaves room for them, and the two are centred together:
+   opening the names moves the sheet a little to the right and never makes it narrower. */
+@media (min-width: 1100px) {
+  .paper.with-toc { grid-template-columns: auto calc(100% - 222px); justify-content: center; margin-inline: -12px; }
+}
+
+/* The sheet */
+.sheet { --pad: 72px; padding: 60px var(--pad) var(--pad); background: var(--face); box-shadow: 0 1px 2px rgba(30, 38, 51, .1), 0 4px 15px rgba(30, 38, 51, .08); }
+@media (min-width: 1100px) and (max-width: 1500px) { .with-toc .sheet { --pad: 60px; } }
+
+/* Title, who wrote it, and what is in it */
+.sheet h1 { font: 400 clamp(2.5rem, 6.4vw, 4rem)/1.02 var(--title); letter-spacing: -.01em; }
+.sheet .by { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 28px; max-width: none; margin-top: 20px; padding-top: 11px; border-top: 1px solid var(--steel); color: var(--ink-soft); }
+.sheet .facts { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.sheet .lead { max-width: 36em; margin-top: 20px; font-size: 1.1875rem; line-height: 1.42; letter-spacing: -.008em; white-space: pre-line; text-wrap: pretty; }
+
+/* Headings: a lettered tab standing on a line */
+.sheet .section { --pen: #e291fe; margin-top: 46px; scroll-margin-top: 20px; }
+.sheet .section:nth-of-type(5n + 2) { --pen: #f6852b; }
+.sheet .section:nth-of-type(5n + 3) { --pen: #46b9d3; }
+.sheet .section:nth-of-type(5n + 4) { --pen: #90d300; }
+.sheet .section:nth-of-type(5n + 5) { --pen: #f2c230; }
+.sheet .section > h2 { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; border-bottom: 2px solid var(--pen); font: 400 2.25rem/1 var(--title); letter-spacing: 0; scroll-margin-top: 20px; }
+.sheet .tab { display: grid; place-items: center; flex: none; width: 44px; height: 46px; border-radius: 8px 8px 0 0; background: var(--pen); color: #131313; }
+.sheet h3 { font-size: 1.125rem; font-weight: 650; letter-spacing: 0; }
+
+/* The text: small and close, starting where the words of the headings start. The steps are beads on a line, like the notes of /wip. */
+.prose { padding-left: 60px; font-size: 1.0625rem; line-height: 1.45; letter-spacing: -.006em; }
+.prose p { max-width: 40em; white-space: pre-line; text-wrap: pretty; }
+.prose > * + * { margin-top: 10px; }
+.prose ol { margin: 0 0 0 -60px; padding: 0; list-style: none; }
+.prose > ol:not(:first-child), .prose > ol + * { margin-top: 18px; }
+.prose li { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; padding-bottom: 11px; break-inside: avoid; }
+.prose li:last-child { padding-bottom: 0; }
+.prose li:not(:last-child)::before { content: ''; position: absolute; top: 12px; bottom: -12px; left: 21px; border-left: 2px solid color-mix(in srgb, var(--pen) 45%, var(--face)); }
+.prose .no { position: relative; justify-self: center; align-self: start; width: 25px; height: 25px; border-radius: 50%; background: color-mix(in srgb, var(--pen) 38%, var(--face)); font-size: .875rem; font-weight: 650; line-height: 25px; letter-spacing: 0; text-align: center; font-variant-numeric: lining-nums tabular-nums; print-color-adjust: exact; }
+/* The highlighter of /wip */
+.sheet mark { position: relative; isolation: isolate; margin-right: 8px; background: none; color: inherit; font-weight: 650; white-space: nowrap; }
+.sheet mark::before {
+  content: '';
+  position: absolute;
+  inset: 1px -8px 0 -7px;
+  z-index: -1;
+  border-radius: 4px 11px 5px 9px / 12px 5px 14px 6px;
+  background: linear-gradient(100deg, #f7d469 0, var(--mark) 9px calc(100% - 13px), #f7d469 100%);
+  transform: rotate(-.9deg) skewX(-7deg);
+  print-color-adjust: exact;
+}
+.sheet code { font-family: var(--mono); font-variant-ligatures: none; }
+.prose p code { padding: 1px 5px 2px; border-radius: 4px; background: var(--wash); font-size: .9em; white-space: nowrap; }
+.prose pre { max-width: 42rem; margin: 0; padding: 10px 14px 11px; overflow-x: auto; border-radius: 6px; background: var(--wash); font-size: .9375rem; line-height: 1.5; letter-spacing: 0; }
+.prose li pre { margin: 6px 0 3px; }
+
+.sheet .stock { font-weight: 500; }
+.sheet .btn { border-radius: 8px; font-weight: 600; }
+.sheet :is(input, select) { border-radius: 6px; }
+
+/* Rows of links: the projects of a tutorial */
+.sheet .rows { margin: 0; padding: 0; list-style: none; }
+.sheet .rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 28px; padding: 15px 0 16px; border-bottom: 1px solid var(--steel); }
+.sheet .rows a { padding: 0 4px; margin-left: -4px; background: linear-gradient(transparent 12%, var(--mark) 12% 92%, transparent 92%) no-repeat 0 / 0 100%; color: var(--ink); font: 400 1.75rem/1.2 var(--title); text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; transition: background-size .25s ease-out; }
+.sheet .rows a:is(:hover, :focus-visible) { background-size: 100% 100%; }
+
+@media (max-width: 700px) {
+  .sheet { --pad: 18px; margin-inline: -12px; padding-top: 26px; padding-bottom: 32px; }
+  .sheet .lead { margin-top: 16px; font-size: 1.125rem; }
+  .sheet .section { margin-top: 36px; }
+  .sheet .section > h2 { gap: 11px; margin-bottom: 14px; font-size: 1.75rem; }
+  .sheet .tab { width: 34px; height: 38px; }
+  .prose { padding-left: 0; }
+  .prose ol { margin-left: 0; }
+  .prose li { grid-template-columns: 25px minmax(0, 1fr); gap: 11px; }
+  .prose li:not(:last-child)::before { left: 11.5px; }
+  .prose pre { padding: 9px 12px 10px; font-size: .8125rem; }
+  .sheet .rows li { grid-template-columns: 1fr; padding-block: 12px 13px; }
+  .sheet .rows a { font-size: 1.5rem; }
+}
+@media print {
+  :root:has(.paper) { background: none; }
+  .sheet { padding: 0; box-shadow: none; }
+}

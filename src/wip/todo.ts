@@ -100,14 +100,18 @@ let queue: Promise<unknown> = Promise.resolve();
 // Other visitors start with it; what they change stays in their own browser.
 const SETTINGS = join(process.cwd(), 'src/wip/settings.json');
 const papers = ['white', 'overcast', 'fog', 'cream'];
-export async function settings(): Promise<typeof builtSettings> {
+/** `folded` has the names of the actions in the notes that show as one line, `closed` the titles of the folded sheets, `drawing` which EER shows, `schema` which schema, `compact` folds Done to its titles and `slim` Can start too. */
+type Settings = Omit<typeof builtSettings, 'folded' | 'closed'> & { folded: string[]; closed: string[]; drawing?: string; schema?: string; slim?: boolean };
+export async function settings(): Promise<Settings> {
   if (!import.meta.env.DEV) return builtSettings;
   try { return { ...builtSettings, ...JSON.parse(await readFile(SETTINGS, 'utf8')) }; } catch { return builtSettings; }
 }
 async function set(name: string, value: string): Promise<string | void> {
   const now: Record<string, unknown> = await settings();
   if (name === 'paper' && papers.includes(value)) now.paper = value;
-  else if (name === 'dark' || name === 'compact') now[name] = value === '1';
+  else if (name === 'dark' || name === 'compact' || name === 'slim') now[name] = value === '1';
+  else if (name === 'folded' || name === 'closed') now[name] = value.split(',').map((n) => n.trim().slice(0, 60)).filter(Boolean).slice(0, 50);
+  else if (name === 'drawing' || name === 'schema') now[name] = value.trim().slice(0, 60);
   else return 'Unknown setting.';
   await writeFile(SETTINGS, `${JSON.stringify(now, null, 2)}\n`);
 }
@@ -115,7 +119,7 @@ async function set(name: string, value: string): Promise<string | void> {
 /** One change to item number "item": returns a sentence when it was refused.
  *  toggle (a step; "to" = 1 or 0, else the other way round) | add (a step; "at" and "done" when a deleted one comes back)
  *  rename (a step, "text" = the new words) | remove (a step) | now | due (a date, or empty for none) | tag, untag (a name). One at a time.
- *  Without an item: set (dark, paper or compact) to "value". */
+ *  Without an item: set (dark, paper, compact, slim, folded, closed, drawing or schema) to "value". */
 export function change(form: FormData) {
   const run = queue.then(() => save(form));
   queue = run.catch(() => {});

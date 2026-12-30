@@ -1,0 +1,110 @@
+---
+// A list item for one action: its steps as numbered stops on a line, each beside the tables it touches.
+// A hollow stop only looks at the database, a filled one changes it.
+// A click on the name folds the steps away and leaves the words from "Definitions" and the tables they touch.
+// FoldAll.astro folds every action; fold.ts moves the labels between the two views.
+import Colors from '../.colors.astro';
+import { settings } from '../todo';
+import Rich from './Rich.astro';
+import Term from './Term.astro';
+import { split, words } from './words';
+
+interface Props {
+  name: string;
+  /** From src/, e.g. "pages/login.astro". */
+  file: string;
+  /** `job` is named like a function, verb first ("Check `email`"); `notes` are its rules, "if ⇒ then". Backticks make code. */
+  steps: { job: string; notes?: string[]; how: 'checks' | 'reads' | 'adds' | 'deletes'; tables: string[] }[];
+}
+const { name, file, steps } = Astro.props;
+const [, base, ending] = file.match(/([^/]+)(\.\w+)$/)!;
+const said = steps.flatMap((s) => [s.job, ...(s.notes ?? [])]).flatMap((text) => split(text).filter((_, i) => i % 2)).map((w) => w.toLowerCase().replace(/s$/, ''));
+const touched = words.filter((w) => said.includes(w.toLowerCase()));
+const tables = [...new Set(steps.flatMap((s) => s.tables))];
+// Phosphor bold: caret-down
+const caret = 'M216.49,104.49l-80,80a12,12,0,0,1-17,0l-80-80a12,12,0,0,1,17-17L128,159l71.51-71.52a12,12,0,0,1,17,17Z';
+const open = !(await settings()).folded.includes(name);
+---
+
+<p>
+  <button type="button" class="fold" data-fold={name} aria-expanded={String(open)}><strong>{name}</strong><page class="arrow"><svg viewBox="0 0 256 256" aria-hidden="true"><path d={caret} /></svg></page></button>
+  <a class="file" href={`/code/src/${file}`} title={`Read src/${file}`}>{base}<span>{ending}</span></a>
+</p>
+<Colors />
+<page class="view">
+<div class="short">
+  <span>{touched.map((word) => <Term word={word} />)}</span>
+  <span>{tables.map((t) => <code>{t}</code>)}</span>
+</div>
+<ol class="steps">
+  {steps.map((s) => (
+    <li class:list={{ changes: s.how === 'adds' || s.how === 'deletes' }}>
+      <span class="job"><Rich text={s.job} /></span>
+      {s.notes && <ul>{s.notes.map((n) => <li><Rich text={n} /></li>)}</ul>}
+      <span class="leader"></span>
+      <span class="touches"><i class={s.how}>{s.how}</i> {s.tables.map((t) => <><code>{t}</code>{' '}</>)}</span>
+    </li>
+  ))}
+</ol>
+</page>
+
+<style>
+  /* Both views lie in the same place; only one shows, except while fold.ts moves between them (.folding). */
+  .view { display: grid; align-self: start; }
+  .view > * { grid-area: 1 / 1; align-self: start; min-width: 0; }
+  .folding { overflow: clip; }
+  .short { display: none; z-index: 1; grid-template-columns: minmax(0, 1fr) 256px; gap: 4px 10px; line-height: 26px; }
+  .short > span { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 4px 6px; min-height: 26px; }
+  .short :global(.term) { font-size: 15px; line-height: 21px; }
+  .folding > .short { display: grid; }
+  @media not print {
+    p:has(> [aria-expanded='false']) ~ page > .short { display: grid; }
+    p:has(> [aria-expanded='false']) ~ page:not(.folding) > .steps { display: none; }
+  }
+
+  /* The name is the button. The round arrows stand under each other: tinted and pointing right when folded. */
+  .fold { display: flex; align-items: center; justify-content: space-between; gap: 3px; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .arrow { flex: none; width: 22px; height: 22px; border-radius: 50%; }
+  .fold svg { display: block; padding: 5px; border-radius: 50%; fill: var(--violet); transition: rotate 0.42s cubic-bezier(0.3, 1.5, 0.5, 1), background-color 0.2s, fill 0.2s; }
+  .fold[aria-expanded='false'] svg { rotate: -90deg; background: var(--violet-line); fill: var(--violet-text); }
+  .fold:hover svg { background: var(--violet); fill: var(--paper); }
+  .fold:focus-visible, .file:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+
+  /* The file is a sheet with a folded corner, which turns further when pointed at. */
+  .file { --ear: 8px; display: inline-block; position: relative; margin-top: 6px; padding: 0 17px 0 8px; border-radius: 3px; background: color-mix(in srgb, var(--blue) 11%, var(--paper)); color: var(--ink); font: 550 13px/24px ui-monospace, 'Cascadia Mono', Consolas, monospace; text-decoration: none; white-space: nowrap; clip-path: polygon(0 0, calc(100% - var(--ear)) 0, 100% var(--ear), 100% 100%, 0 100%); transition: clip-path 0.2s, background-color 0.2s; }
+  .file::after { content: ''; position: absolute; top: 0; right: 0; width: var(--ear); height: var(--ear); border-bottom-left-radius: 3px; background: color-mix(in srgb, var(--blue) 55%, var(--paper)); transition: width 0.2s, height 0.2s; }
+  .file span { color: var(--blue); font-weight: 400; }
+  .file:hover { --ear: 13px; background: color-mix(in srgb, var(--blue) 20%, var(--paper)); }
+  .file:focus-visible { clip-path: none; }
+
+  .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+  .steps > li { display: grid; grid-template-columns: fit-content(100%) minmax(12px, 1fr) 256px; align-items: baseline; gap: 0 10px; position: relative; margin: 0; padding-left: 33px; line-height: 25px; counter-increment: step; }
+  .steps > li + li { margin-top: 11px; }
+  .steps > li::before { content: counter(step); position: absolute; top: 2px; left: 0; width: 22px; height: 22px; border: 1.5px dashed var(--violet); border-radius: 50%; color: var(--violet-text); font-size: 13px; font-weight: 650; line-height: 19px; text-align: center; font-variant-numeric: lining-nums tabular-nums; }
+  .steps .changes::before { border-style: solid; border-color: var(--violet-line); background: var(--violet-line); }
+  .steps > li:not(:last-child)::after { content: ''; position: absolute; top: 24px; bottom: -13px; left: 10px; border-left: 2px solid var(--violet); }
+  .job { font-size: 17px; font-weight: 620; }
+  .job :global(code) { font-size: 14.5px; }
+  .steps ul :global(code) { padding: 0 4px; font-size: 12.5px; line-height: 1; }
+  .steps ul { grid-row: 2; grid-column: 1 / 3; margin: 0; padding-left: 15px; list-style: disc; color: var(--soft); font-size: 15px; line-height: 24px; }
+  .steps ul li { margin: 0; }
+  .leader { border-bottom: 1.5px dotted var(--strike); }
+
+  /* Green gets new rows, red loses rows, grey is only looked at. */
+  i { display: inline-block; width: 54px; margin-right: 4px; color: var(--soft); font-style: normal; }
+  .adds { color: var(--added); font-weight: 600; }
+  .deletes { color: var(--late); font-weight: 600; }
+  .adds ~ code { background: color-mix(in srgb, var(--added) 20%, var(--paper)); }
+  .deletes ~ code { background: color-mix(in srgb, var(--late) 20%, var(--paper)); }
+
+  @media (max-width: 700px) {
+    .steps { margin-left: calc(1ch + 14px); }
+    .short { grid-template-columns: 1fr; margin-left: 24px; padding-top: 4px; }
+    .fold { display: inline-flex; gap: 8px; width: auto; margin-right: 8px; }
+    .file { margin-top: 0; vertical-align: 2px; }
+    .steps > li { display: block; }
+    .leader { display: none; }
+    .touches { display: block; margin-top: 2px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .fold svg, .file, .file::after { transition: none; } }
+</style>

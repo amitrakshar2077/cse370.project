@@ -1,22 +1,34 @@
 ---
-// The /wip page: what is left to build, on one screen. The list is in todo.md, the look in todo.css.
+// The /wip page: sheets on a desk (Sheet.astro). First what is left to build, then one sheet for each file in notes/.
+// The list is in todo.md, the look in todo.css.
+import '@fontsource/instrument-serif/400.css';
 import '@fontsource-variable/source-serif-4/index.css';
 import type { MarkdownInstance } from 'astro';
 import './todo.css';
+import './done.css';
+import './open.css';
+import ScrollBar from './ScrollBar.astro';
+import Sheet from './Sheet.astro';
 import ThemeSwitch from './ThemeSwitch.astro';
 import { dueText, groups, settings } from './todo';
 
-// Short notes on how finished things work, under the list: notes/*.md.
-const notes = Object.values(import.meta.glob<MarkdownInstance<{ title: string }>>('./notes/*.md', { eager: true }));
+// How finished things work: notes/*.mdx, which can use Astro components. In the order of `order`.
+const notes = Object.values(import.meta.glob<MarkdownInstance<{ title: string; about?: string; order: number }>>('./notes/*.mdx', { eager: true }))
+  .sort((a, b) => a.frontmatter.order - b.frontmatter.order);
 
 const { editable } = Astro.props;
 const list = await groups();
 const look = await settings();
+// This computer goes on where it was. Another device starts with every sheet closed, Can start too compact and Done not,
+// whatever shows here; after that its own browser remembers (the script below, and the one after the sheets).
+const isOpen = (title: string) => editable && !look.closed.includes(title);
+const full = !editable || !look.compact;
+const slim = !editable || (look.slim ?? true);
 const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
 ---
 
 <!doctype html>
-<html lang="en" class:list={[look.dark ? 'dm' : look.paper, !look.compact && 'full']} data-paper={look.paper}>
+<html lang="en" class:list={[look.dark ? 'dm' : look.paper, full && 'full', slim && 'slim']} data-paper={look.paper}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -29,34 +41,49 @@ const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
       if (sessionStorage.getItem('wip-tagging')) root.add('tagging');
       if (!editable) {
         window.wipOwn = true;
-        const [dark, paper, compact] = ['wip-dm', 'wip-paper', 'wip-compact'].map((k) => localStorage.getItem(k));
+        const [dark, paper, compact, slim] = ['wip-dm', 'wip-paper', 'wip-compact', 'wip-slim'].map((k) => localStorage.getItem(k));
         if (dark) root.toggle('dm', dark === '1');
         if (paper) { root.remove('white', 'overcast', 'fog', 'cream'); root.add(paper); }
         if (dark !== '0' && root.contains('dm')) root.remove('white', 'overcast', 'fog', 'cream');
         if (compact) root.toggle('full', compact === '0');
+        if (slim) root.toggle('slim', slim === '1');
       }
     } catch {}</script>
     <title>Still to build · Electro2077</title>
   </head>
   <body>
     <main>
-      <header>
-        <h1>Still to build</h1>
-        <p id="count">{list.done} of {list.total} done</p>
-        {editable && (
-          <button type="button" id="tagging" class="tag" aria-pressed="false"><span class="when-off">Tag who worked on it</span><span class="when-on">Done tagging</span></button>
-        )}
-        <ThemeSwitch />
-      </header>
+      <ThemeSwitch />
+      <Sheet letter="A" title="To-do" open={isOpen('To-do')}>
+        <p id="count" class="about" slot="about">{list.done} of {list.total} done</p>
 
       {/* The script swaps this block for a fresh one when something in it changed. */}
       <div id="list">
         {list.groups.map((g) => (
-          <section class:list={[g.name === 'Now' && 'now', g.name === 'Done' && 'done']}>
-            <h2 style={`--vt: wip-${g.name.replaceAll(' ', '-')}`}>{g.name}{g.name === 'Done' && <button type="button" id="compact" title="Show the finished items on one line">Compact</button>}</h2>
-            {g.name === 'Done' && (
-              <p class="line">{g.items.map((i) => i.title).join(', ')}</p>
+          <section class:list={g.name === 'Done' ? 'done' : ['open', g.name.split(' ')[0].toLowerCase()]}>
+            <h2 style={`--vt: wip-${g.name.replaceAll(' ', '-')}`}>{editable && g.name === 'Now' ? <button type="button" id="switch" popovertarget="pick" title="Work on something else">Now</button> : g.name}{editable && g.name === 'Done' && <button type="button" id="tagging" aria-pressed="false"><span class="when-off">Who worked on it?</span><span class="when-on">Done tagging</span></button>}{(g.name === 'Done' || g.name === 'Can start too') && <button type="button" class="compact" title="Show only the titles">Compact</button>}</h2>
+            {editable && g.name === 'Now' && (
+              <div id="pick" popover>
+                <p>What are we working on?</p>
+                <ul>
+                  {list.groups.filter((o) => o.name !== 'Done').flatMap((o) => o.items).sort((a, b) => a.no - b.no).map((o) => {
+                    const done = o.steps.filter((s) => s.done).length;
+                    const now = g.items.includes(o);
+                    return (
+                      <li>
+                        <button form={`due-${o.no}`} name="now" value="1" disabled={o.after.length > 0} aria-current={now ? 'true' : undefined} autofocus={now}>
+                          <span class="no">{o.no}</span>
+                          <span class="name">{o.title}</span>
+                          <span class="count">{o.after.length > 0 ? `after ${o.after.map((a) => a.title).join(', ')}` : `${done} of ${o.steps.length}`}</span>
+                          <span class="meter" aria-hidden="true">{o.steps.map((_, n) => <i class={n < done ? 'on' : 'off'}></i>)}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             )}
+            <div class="items">
             {g.items.map((item) => (
               <Fragment>
               <form method="post" class="item" data-item={item.no} style={`--vt: wip-item-${item.no}`}>
@@ -75,22 +102,29 @@ const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
                         <span class="tag blank"><input name="tag" form={`who-${item.no}`} placeholder="who?" list="team" maxlength="60" autocomplete="off" aria-label={`Tag who worked on ${item.title}`} /></span>
                       )}
                     </span>
-                    <small>
-                      {item.after.length > 0 && <span>after {item.after.map((a) => a.title).join(', ')}</span>}
-                      {g.name !== 'Done' && (item.due || editable) && (
-                        <span class:list={['due', !item.due && 'none', item.due && dueText(item.due).soon && 'soon']}>
-                          {item.due ? dueText(item.due).text : '+ due date'}
-                          {editable && <input type="date" name="due" form={`due-${item.no}`} value={item.due} min="2026-01-01" max="2099-12-31" title={item.due ? 'Change the date, or clear it' : 'Set a date'} aria-label={`Due date of ${item.title}`} />}
-                        </span>
-                      )}
-                    </small>
                   </span>
                 </h3>
+                {g.name !== 'Done' && (
+                  <Fragment>
+                  <small>
+                    {(item.due || editable) && (
+                      <span class:list={['due', !item.due && 'none', item.due && dueText(item.due).soon && 'soon']}>
+                        {item.due ? dueText(item.due).text : '+ due date'}
+                        {editable && <input type="date" name="due" form={`due-${item.no}`} value={item.due} min="2026-01-01" max="2099-12-31" title={item.due ? 'Change the date, or clear it' : 'Set a date'} aria-label={`Due date of ${item.title}`} />}
+                      </span>
+                    )}
+                    <span class="count">{item.steps.filter((s) => s.done).length} of {item.steps.length}</span>
+                  </small>
+                  {/* One piece for each step, green from the left; edit.ts moves it along with a tick. */}
+                  <span class="meter" aria-hidden="true">{item.steps.map((_, n) => <i class={n < item.steps.filter((s) => s.done).length ? 'on' : 'off'}></i>)}</span>
+                  {item.after.length > 0 && <p class="after">after {item.after.map((a) => a.title).join(', ')}</p>}
+                  </Fragment>
+                )}
                 <ul>
                   {item.steps.map((s) => (
                     <li>
                       {editable
-                        ? <button class="step" role="checkbox" aria-checked={String(s.done)} name="toggle" value={s.text} title="Double-click the words to change them"><span class="words">{s.text}</span></button>
+                        ? <button class="step" role="checkbox" aria-checked={String(s.done)} name="toggle" value={s.text} title="Right-click to edit"><span class="words">{s.text}</span></button>
                         : <span class="step" data-done={String(s.done)}><span class="words">{s.text}</span>{s.done && <span class="sr"> (done)</span>}</span>}
                     </li>
                   ))}
@@ -104,36 +138,35 @@ const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
               ))}
               </Fragment>
             ))}
+            </div>
           </section>
         ))}
         <datalist id="team">{list.team.map((name) => <option value={name} />)}</datalist>
       </div>
-      {notes.map(({ frontmatter, Content }) => (
-        <article>
-          <h2>{frontmatter.title}</h2>
+      </Sheet>
+      {notes.map(({ frontmatter: { title, about }, Content }, i) => (
+        <Sheet letter={String.fromCharCode(66 + i)} title={title} open={isOpen(title)}>
+          {about && <p class="about" slot="about">{about}</p>}
           <div class="note"><Content /></div>
-        </article>
+        </Sheet>
       ))}
+      {!editable && <script is:inline>try {
+        const folded = localStorage.getItem('wip-folded')?.split(',');
+        if (folded) for (const b of document.querySelectorAll('[data-fold]')) b.setAttribute('aria-expanded', String(!folded.includes(b.dataset.fold)));
+        const closed = localStorage.getItem('wip-closed')?.split(',');
+        if (closed) for (const d of document.querySelectorAll('[data-sheet]')) d.open = !closed.includes(d.dataset.sheet);
+      } catch {}</script>}
 
       {editable && <div id="toast" role="status"></div>}
 
       <footer><a href="/wip/old">Old plan</a><a href="/">Store</a><a href="/code">Code</a></footer>
     </main>
 
-    <script>
-      // "Compact" shows the Done items as one line.
-      const root = document.documentElement;
-      const show = () => document.getElementById('compact')?.setAttribute('aria-pressed', String(!root.classList.contains('full')));
-      show();
-      document.addEventListener('click', (event) => {
-        if (!(event.target as Element).closest('#compact')) return;
-        const full = root.classList.toggle('full');
-        try { localStorage.setItem('wip-compact', full ? '0' : '1'); } catch {}
-        document.dispatchEvent(new CustomEvent('wip:set', { detail: ['compact', full ? '0' : '1'] }));
-        show();
-      });
-    </script>
+    <script>import './done';</script>
 
+    <ScrollBar />
+    <script>import './sheets';</script>
+    <script>import './fold';</script>
     {editable && <script>import './edit';</script>}
     {!editable && <script>import './watch';</script>}
   </body>

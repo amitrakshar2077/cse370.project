@@ -1,0 +1,144 @@
+---
+// Wallet money and reward points. Adding money is simulated: nothing here takes a real payment.
+import Base from '../layouts/Base.astro';
+import SqlNote from '../components/SqlNote.astro';
+import { text, whole } from '../lib/forms';
+import { date, taka } from '../lib/format';
+import {
+  convertPoints, rewardPoints, TAKA_FOR_POINT, TAKA_PER_POINT, topUp, TOP_UP_MAX, TOP_UP_MIN, TOP_UPS, walletBalance, walletEntries,
+  SQL_POINTS, SQL_POINTS_LOCK, SQL_POINTS_TAKE, SQL_WALLET_ADD, SQL_WALLET_BALANCE, SQL_WALLET_ENTRIES,
+  type WalletEntry,
+} from '../lib/queries';
+
+const actor = Astro.locals.actor;
+if (!actor) return Astro.redirect('/login?next=/wallet');
+
+const fromCheckout = Astro.url.searchParams.get('from') === 'checkout';
+const here = fromCheckout ? '/wallet?from=checkout' : '/wallet';
+const done = (what: string) => Astro.redirect(`${here}${fromCheckout ? '&' : '?'}done=${what}`, 303);
+
+let error = '';
+if (Astro.request.method === 'POST' && actor.is_customer) {
+  const form = await Astro.request.formData();
+  const action = text(form, 'action', 10);
+  Astro.response.status = 400;
+  if (action === 'add') {
+    const amount = whole(form, 'amount');
+    const source = text(form, 'source', 10);
+    if (amount === null || amount < TOP_UP_MIN || amount > TOP_UP_MAX) error = `Add a whole amount from ${taka(TOP_UP_MIN)} to ${taka(TOP_UP_MAX)}.`;
+    else if (!Object.hasOwn(TOP_UPS, source)) error = 'Pick where the money comes from.';
+    else {
+      await topUp(actor.user_id, amount, source as keyof typeof TOP_UPS);
+      return done('added');
+    }
+  } else if (action === 'points') {
+    const n = whole(form, 'points');
+    if (n === null || n < 1) error = 'Enter a whole number of points, at least 1.';
+    else if (await convertPoints(actor.user_id, n)) return done('points');
+    else {
+      Astro.response.status = 409;
+      error = 'You don’t have that many points.';
+    }
+  } else error = 'That didn’t work. Try again.';
+}
+
+const [balance, points, entries] = actor.is_customer
+  ? await Promise.all([walletBalance(actor.user_id), rewardPoints(actor.user_id), walletEntries(actor.user_id)])
+  : [0, 0, []];
+const message = { added: 'The money is in your wallet.', points: 'Your points are now money in your wallet.' }[Astro.url.searchParams.get('done') ?? ''];
+const label = (e: WalletEntry) =>
+  e.source === 'order' ? `Paid for order ${e.order_id}` : e.source === 'refund' ? `Refund for order ${e.order_id}` : e.source === 'points' ? 'Reward points' : `Added with ${TOP_UPS[e.source]}`;
+---
+
+<Base title="Wallet">
+  <h1 class="tape page-title">Wallet</h1>
+  {error && <p class="flash error" role="alert">{error}</p>}
+  {!error && message && <p class="flash" role="status">{message}</p>}
+
+  {!actor.is_customer ? (
+    <p style="margin-top: 1.5rem">Only customer accounts have a wallet.</p>
+  ) : (
+    <>
+      {fromCheckout && <p style="margin-top: 1.25rem"><a href="/cart/checkout">Back to checkout</a></p>}
+      <div class="cols">
+        <section class="panel" aria-labelledby="money">
+          <h2 id="money">Money</h2>
+          <p class="amount">{taka(balance)}</p>
+          <form method="post" action={here} class="form">
+            <input type="hidden" name="action" value="add" />
+            <div class="form-row">
+              <label>Amount in taka <input name="amount" type="number" min={TOP_UP_MIN} max={TOP_UP_MAX} step="1" required /></label>
+              <label>From
+                <select name="source" required>
+                  {Object.entries(TOP_UPS).map(([value, name]) => <option value={value}>{name}</option>)}
+                </select>
+              </label>
+            </div>
+            <div class="actions"><button class="btn" type="submit">Add money</button></div>
+            <p class="hint">This is a class project: no real payment is taken.</p>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="points">
+          <h2 id="points">Reward points</h2>
+          <p class="amount">{points.toLocaleString('en-IN')}</p>
+          {points > 0 && (
+            <form method="post" action={here} class="form">
+              <input type="hidden" name="action" value="points" />
+              <label>Points to use <input name="points" type="number" min="1" max={points} step="1" value={points} required /></label>
+              <div class="actions"><button class="btn" type="submit">Turn into money</button></div>
+            </form>
+          )}
+          <p class="muted">
+            You get 1 point for each {taka(TAKA_PER_POINT)} you pay for parts, once the order is delivered.
+            1 point becomes {taka(TAKA_FOR_POINT)}.
+          </p>
+        </section>
+      </div>
+
+      <section class="section" aria-labelledby="history">
+        <h2 id="history">History</h2>
+        {entries.length === 0 ? <p>Nothing yet.</p> : (
+          <table>
+            <thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col" class="num">Amount</th></tr></thead>
+            <tbody>
+              {entries.map((e) => (
+                <tr>
+                  <td>{date(e.created_at)}</td>
+                  <td>{label(e)}</td>
+                  <td class="num">{e.amount < 0 ? '−' : '+'}{taka(Math.abs(e.amount))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <SqlNote statements={[
+        { label: 'The balance: everything in, less everything out', sql: SQL_WALLET_BALANCE },
+        { label: 'Your reward points', sql: SQL_POINTS },
+        { label: 'The history, newest first', sql: SQL_WALLET_ENTRIES },
+        { label: 'Add money', sql: SQL_WALLET_ADD },
+        { label: 'Turning points into money is one transaction: lock the customer and check the points', sql: SQL_POINTS_LOCK },
+        { label: 'Take the points', sql: SQL_POINTS_TAKE },
+        { label: 'Then add the money, as above', sql: SQL_WALLET_ADD },
+      ]} />
+    </>
+  )}
+</Base>
+
+<script>
+  // A double click must not add the money twice.
+  const buttons = document.querySelectorAll<HTMLButtonElement>('main form button[type="submit"]');
+  document.querySelectorAll('main form').forEach((form) =>
+    form.addEventListener('submit', () => { buttons.forEach((b) => { b.disabled = true; }); }));
+  addEventListener('pageshow', () => { buttons.forEach((b) => { b.disabled = false; }); });
+</script>
+
+<style>
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; align-items: start; margin-top: 1.5rem; }
+  .panel { display: grid; gap: 0.8rem; }
+  .panel h2 { font-size: var(--fs-h3); }
+  td.num { white-space: nowrap; }
+  .amount { font-size: 2.2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+</style>

@@ -1,23 +1,120 @@
 ---
 import Base from '../layouts/Base.astro';
+import OrderSteps from '../components/OrderSteps.astro';
 import SqlNote from '../components/SqlNote.astro';
-import { date, taka } from '../lib/format';
-import { customerOrders, SQL_ORDER_LINES, SQL_ORDERS } from '../lib/queries';
+import { date, phoneText, taka } from '../lib/format';
+import { parsePhone, text, whole } from '../lib/forms';
+import {
+  addPhone, PHONES_MAX, removePhone, SQL_PHONE_DELETE, SQL_PHONE_INSERT, SQL_PHONES, SQL_USER_LOCK, userPhones,
+  educator, educatorTutorials, SQL_EDUCATOR, SQL_EDUCATOR_TUTORIALS,
+  cancelOrder, courierName, customerOrders, METHODS, rewardPoints, SQL_ORDER_LINES, SQL_ORDERS, SQL_POINTS, SQL_WALLET_BALANCE, walletBalance,
+  SQL_CART_LOCK, SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT, SQL_ORDER_STATUS, SQL_STOCK_RETURN, SQL_WALLET_REFUND,
+} from '../lib/queries';
 
 const actor = Astro.locals.actor;
 if (!actor) return Astro.redirect('/login?next=/account');
 
+let error = '';
+let phoneError = '';
+let typedPhone = '';
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  if (form.has('remove_phone')) {
+    await removePhone(actor.user_id, text(form, 'remove_phone', 16));
+    return Astro.redirect('/account?phone=removed', 303);
+  }
+  if (form.has('phone')) {
+    typedPhone = text(form, 'phone', 30);
+    const phone = parsePhone(typedPhone);
+    const result = phone && (await addPhone(actor.user_id, phone));
+    if (result === 'ok') return Astro.redirect('/account?phone=added', 303);
+    Astro.response.status = result ? 409 : 400;
+    phoneError = result === 'have' ? 'You already have that number.'
+      : result === 'full' ? `You can save up to ${PHONES_MAX} numbers. Remove one first.`
+      : 'Enter a full phone number, like 01712-345678. For other countries, start with + and the country code.';
+  } else {
+    const id = whole(form, 'cancel');
+    if (actor.is_customer && id !== null && (await cancelOrder(actor.user_id, id))) return Astro.redirect(`/account?cancelled=${id}`, 303);
+    Astro.response.status = 409;
+    error = 'That order can’t be cancelled any more. Check its status below.';
+  }
+}
+
 // Always the logged-in user's own id, so nobody can ask for someone else's orders.
-const orders = actor.is_customer ? await customerOrders(actor.user_id) : [];
+const [orders, balance, points] = actor.is_customer
+  ? await Promise.all([customerOrders(actor.user_id), walletBalance(actor.user_id), rewardPoints(actor.user_id)])
+  : [[], 0, 0];
+const phones = await userPhones(actor.user_id);
+const [teacher, tutorials] = actor.is_educator
+  ? await Promise.all([educator(actor.user_id), educatorTutorials(actor.user_id)])
+  : [undefined, []];
+const phoneDone = { added: 'The number is saved.', removed: 'The number is removed.' }[Astro.url.searchParams.get('phone') ?? ''];
+// Only an order in their own list, so the address bar can't make this say something untrue.
+const placed = orders.find((o) => String(o.order_id) === Astro.url.searchParams.get('placed'));
+const cancelled = orders.find((o) => o.status === 'cancelled' && String(o.order_id) === Astro.url.searchParams.get('cancelled'));
+const REFUND = { open: 'waiting for an answer', approved: 'approved', rejected: 'rejected', answered: '' };
 const STATUS = { pending: 'Pending', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' };
 ---
 
 <Base title="Your account">
   <h1 class="tape page-title">Your account</h1>
+  {placed && <p class="flash" role="status">Order {placed.order_id} is placed. Thank you!</p>}
+  {error && <p class="flash error" role="alert">{error}</p>}
+  {cancelled && (
+    <p class="flash" role="status">
+      Order {cancelled.order_id} is cancelled.{cancelled.refunded && <> {taka(cancelled.refunded)} is back in your <a href="/wallet">wallet</a>.</>}
+    </p>
+  )}
   <p class="person">
     <strong>{[actor.first_name, actor.last_name].filter(Boolean).join(' ')}</strong>
     <span class="muted">{actor.email}</span>
   </p>
+  {actor.is_customer && (
+    <p class="person">
+      <a href="/wallet">Wallet</a>
+      <span>{taka(balance)}</span>
+      <span>{points.toLocaleString('en-IN')} reward points</span>
+      <a href="/requests">Refunds and support requests</a>
+    </p>
+  )}
+
+  {teacher && (
+    <section class="section" aria-labelledby="educator">
+      <h2 id="educator">Educator</h2>
+      <p><strong>{teacher.expertise}</strong></p>
+      {teacher.bio && <p>{teacher.bio}</p>}
+      <h3>Your tutorials</h3>
+      {tutorials.length === 0 ? <p>None yet.</p> : <ul class="tutorials">{tutorials.map((t) => <li><a href={`/tutorials/${t.tutorial_id}`}>{t.title}</a></li>)}</ul>}
+    </section>
+  )}
+
+  <section class="section" aria-labelledby="phones">
+    <h2 id="phones">Phone numbers</h2>
+    {phoneError && <p class="flash error" role="alert">{phoneError}</p>}
+    {!phoneError && phoneDone && <p class="flash" role="status">{phoneDone}</p>}
+    {phones.length === 0 ? (
+      <p>No numbers yet. Add one so we can call you about a delivery.</p>
+    ) : (
+      <ul class="phones">
+        {phones.map((p) => (
+          <li>
+            <span>{phoneText(p)}</span>
+            <form method="post" action="/account">
+              <button class="btn danger" type="submit" name="remove_phone" value={p} aria-label={`Remove ${phoneText(p)}`}>Remove</button>
+            </form>
+          </li>
+        ))}
+      </ul>
+    )}
+    {(phones.length < PHONES_MAX || phoneError) && (
+      <form method="post" action="/account" class="form add-phone">
+        <label>New number
+          <input name="phone" type="tel" value={typedPhone} maxlength="30" autocomplete="tel" placeholder="01712-345678" required />
+        </label>
+        <button class="btn" type="submit">Add</button>
+      </form>
+    )}
+  </section>
 
   <section class="section" aria-labelledby="orders">
     <h2 id="orders">Order history</h2>
@@ -34,6 +131,34 @@ const STATUS = { pending: 'Pending', shipped: 'Shipped', delivered: 'Delivered',
               <span class="status" data-status={o.status}>{STATUS[o.status]}</span>
               <span class="when">{date(o.order_date)}</span>
               <span class="to">Ship to: {o.ship_to}</span>
+              {o.method && (
+                <span class="to">
+                  Payment: {METHODS[o.method]}, {taka(o.amount!)} {o.paid_at ? `paid on ${date(o.paid_at)}` : o.status === 'cancelled' ? 'never paid' : 'not paid yet'}
+                </span>
+              )}
+              {o.tracking_no && (
+                <span class="to">
+                  Delivery: {courierName(o.courier!)}, tracking number <a href={`/track?no=${o.tracking_no}`}>{o.tracking_no}</a>
+                </span>
+              )}
+              {(o.status === 'pending' || o.status === 'shipped') && !!o.points && (
+                <span class="to">Earns {o.points} reward {o.points === 1 ? 'point' : 'points'} when it’s delivered</span>
+              )}
+              {o.refund_status && <span class="to">Refund request: <a href="/requests">{REFUND[o.refund_status]}</a></span>}
+              {o.refunded && <span class="to">{taka(o.refunded)} went back to your wallet</span>}
+              <OrderSteps status={o.status} />
+              {o.status === 'pending' && (
+                <details class="to">
+                  <summary>Cancel order {o.order_id}</summary>
+                  <form method="post" action="/account">
+                    <p>{o.paid_at ? `This can’t be undone. ${taka(o.amount!)} goes to your wallet.` : 'This can’t be undone. You haven’t paid yet, so there is nothing to refund.'}</p>
+                    <button class="btn danger" type="submit" name="cancel" value={o.order_id}>Yes, cancel it</button>
+                  </form>
+                </details>
+              )}
+              {o.status === 'delivered' && !o.refund_status && o.method && (
+                <span class="to"><a href={`/requests?order=${o.order_id}`}>Ask for a refund<span class="visually-hidden"> for order {o.order_id}</span></a></span>
+              )}
             </header>
             <table>
               <caption class="visually-hidden">Parts in order {o.order_id}</caption>
@@ -56,6 +181,24 @@ const STATUS = { pending: 'Pending', shipped: 'Shipped', delivered: 'Delivered',
                 ))}
               </tbody>
               <tfoot>
+                {(o.voucher_code || o.delivery_charge > 0) && (
+                  <tr>
+                    <th scope="row" colspan="3">Parts</th>
+                    <td class="num">{taka(o.items_total)}</td>
+                  </tr>
+                )}
+                {o.voucher_code && (
+                  <tr>
+                    <th scope="row" colspan="3">Voucher {o.voucher_code}</th>
+                    <td class="num">−{taka(o.money_off)}</td>
+                  </tr>
+                )}
+                {o.delivery_charge > 0 && (
+                  <tr>
+                    <th scope="row" colspan="3">Delivery</th>
+                    <td class="num">{taka(o.delivery_charge)}</td>
+                  </tr>
+                )}
                 <tr>
                   <th scope="row" colspan="3">Total</th>
                   <td class="num"><strong>{taka(o.order_total)}</strong></td>
@@ -68,17 +211,44 @@ const STATUS = { pending: 'Pending', shipped: 'Shipped', delivered: 'Delivered',
     )}
   </section>
 
-  {actor.is_customer && (
-    <SqlNote statements={[
-      { label: 'Your orders, newest first, with each total added up from its parts', sql: SQL_ORDERS },
+  <SqlNote statements={[
+    ...(teacher ? [
+      { label: 'You as an educator', sql: SQL_EDUCATOR },
+      { label: 'The tutorials you wrote', sql: SQL_EDUCATOR_TUTORIALS },
+    ] : []),
+    { label: 'Your phone numbers', sql: SQL_PHONES },
+    { label: 'Adding one: lock your account, so two clicks can’t go over the limit', sql: SQL_USER_LOCK },
+    { label: 'Save the number', sql: SQL_PHONE_INSERT },
+    { label: 'Remove a number', sql: SQL_PHONE_DELETE },
+    ...(actor.is_customer ? [
+      { label: 'Your orders, newest first, with each total added up from its parts, less any voucher, plus delivery, with its payment and shipment', sql: SQL_ORDERS },
       { label: 'The parts in those orders, at the price on that day', sql: SQL_ORDER_LINES },
-    ]} />
-  )}
+      { label: 'What is in your wallet', sql: SQL_WALLET_BALANCE },
+      { label: 'Your reward points', sql: SQL_POINTS },
+      { label: 'Cancelling an order is one transaction: lock it and check that it is still pending', sql: SQL_ORDER_LOCK },
+      { label: 'Lock the customer', sql: SQL_CART_LOCK },
+      { label: 'Lock its parts', sql: SQL_ORDER_PARTS_LOCK },
+      { label: 'Change the status', sql: SQL_ORDER_STATUS },
+      { label: 'Put the parts back in stock', sql: SQL_STOCK_RETURN },
+      { label: 'Was it paid?', sql: SQL_ORDER_PAYMENT },
+      { label: 'If so, the money goes to the wallet', sql: SQL_WALLET_REFUND },
+    ] : []),
+  ]} />
 </Base>
 
 <style>
   .person { margin-top: 1.25rem; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
   .person span { overflow-wrap: anywhere; }
+
+  .section h3 { margin: 1.25rem 0 0.4rem; }
+  .order h3 { margin: 0; }
+  .tutorials { margin: 0; padding-left: 1.2rem; }
+
+  .phones { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+  .phones li { display: flex; align-items: center; gap: 1rem; }
+  .phones span { min-width: 11rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .phones form { margin: 0; }
+  .add-phone { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-top: 1rem; }
 
   .orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.5rem; }
   .order {
@@ -91,6 +261,8 @@ const STATUS = { pending: 'Pending', shipped: 'Shipped', delivered: 'Delivered',
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; padding: 0.9rem; }
   .when { margin-left: auto; }
   .to { flex-basis: 100%; color: var(--ink-soft); }
+  summary { cursor: pointer; width: fit-content; }
+  details form { margin: 0.6rem 0 0; display: grid; gap: 0.6rem; justify-items: start; }
   .status { font-weight: 650; }
   .status[data-status='pending'] { color: var(--low); }
   .status[data-status='shipped'] { color: var(--link); }

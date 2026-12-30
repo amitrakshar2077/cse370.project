@@ -1,0 +1,64 @@
+---
+title: 'Overview'
+about: 'definitions, features'
+order: 1
+---
+import Action from './Action.astro';
+import Before from './Before.astro';
+import FoldAll from './FoldAll.astro';
+import Subclasses from './Subclasses.astro';
+import Term from './Term.astro';
+
+### Definitions
+
+1. <Before name="Visitor" about="not logged in" forth="registers/logs-in" back="logs out" />
+2. <Subclasses
+     name="User"
+     about="has an account"
+     subclasses={[
+       { name: 'Customer', adds: 'cart, orders, reviews' },
+       { name: 'Staff', adds: 'components, restocks' },
+       { name: 'Educator', adds: 'tutorials' },
+     ]}
+   />
+3. <Term word="Hash" /> a scrambled copy that can’t be unscrambled
+4. <Term word="Cookie" /> a small text sent with every page
+5. <Term word="Session" /> one login in one browser, for 7 days
+
+### Features <FoldAll />
+
+1. <Action
+     name="Register"
+     file="pages/register.astro"
+     steps={[
+       { job: 'Check `username` & `email`', notes: ['any of them taken ⇒ can’t register'], how: 'checks', tables: ['users'] },
+       { job: 'Insert new User', notes: ['`password` is saved as a hash'], how: 'adds', tables: ['users'] },
+       { job: 'Insert Customer role', notes: ['new user ⇒ always a customer'], how: 'adds', tables: ['customer'] },
+       { job: 'Start new Session', notes: ['registered ⇒ logged in'], how: 'adds', tables: ['user_session'] },
+     ]}
+   />
+2. <Action
+     name="Log in"
+     file="pages/login.astro"
+     steps={[
+       { job: 'Check `password`', notes: ['user found by `email` or `username`', 'no match ⇒ can’t log in'], how: 'reads', tables: ['users'] },
+       { job: 'Delete old Sessions', notes: ['expired ⇒ deleted', 'this browser’s last one ⇒ deleted'], how: 'deletes', tables: ['user_session'] },
+       { job: 'Start new Session', notes: ['cookie = random code', 'table = hash of that code'], how: 'adds', tables: ['user_session'] },
+     ]}
+   />
+3. <Action
+     name="Log out"
+     file="pages/logout.ts"
+     steps={[
+       { job: 'Delete this Session', notes: ['this browser ⇒ logged out', 'other browsers ⇒ still logged in'], how: 'deletes', tables: ['user_session'] },
+     ]}
+   />
+4. <Action
+     name="Open any page"
+     file="middleware.ts"
+     steps={[
+       { job: 'Find Session', notes: ['found by the code in the cookie', 'none or expired ⇒ visitor'], how: 'reads', tables: ['user_session'] },
+       { job: 'Find User & roles', notes: ['`customer` row ⇒ customer', '`staff` row ⇒ staff', '`educator` row ⇒ educator'], how: 'reads', tables: ['users', 'customer', 'staff', 'educator'] },
+       { job: 'Count cart items', notes: ['shown in the header'], how: 'reads', tables: ['cart', 'cart_item'] },
+     ]}
+   />

@@ -1,0 +1,88 @@
+---
+// One sheet of paper on the desk, folded up to its title strip with a click. From .astro.220/src/340/v3:
+// the sheet is 340v3.page.astro, the strip PartHead.astro, the folding PartFold.astro. The motion is in sheets.ts.
+interface Props {
+  /** The letter on its tab; it also picks the pen. */
+  letter: string;
+  title: string;
+  open: boolean;
+}
+const { letter, title, open } = Astro.props;
+// Phosphor light: caret-down
+const caret = 'm212.24 100.24l-80 80a6 6 0 0 1-8.48 0l-80-80a6 6 0 0 1 8.48-8.48L128 167.51l75.76-75.75a6 6 0 0 1 8.48 8.48';
+---
+
+<div class="sheet" data-part={letter}>
+  <details class="part" data-sheet={title} open={open}>
+    <summary>
+      <div class="head">
+        <h1><span class="tab" aria-hidden="true">{letter}</span>{title}</h1>
+        <slot name="about" />
+        <span class="toggle" aria-hidden="true"><svg viewBox="0 0 256 256"><path d={caret} /></svg></span>
+      </div>
+    </summary>
+    <div class="body">
+      <slot />
+      <button type="button" class="close">
+        <span class="tab" aria-hidden="true">{letter}</span>
+        <span class="label">Close {title}</span>
+        <span class="toggle" aria-hidden="true"><svg viewBox="0 0 256 256"><path d={caret} /></svg></span>
+      </button>
+    </div>
+  </details>
+</div>
+
+<style>
+  .sheet { --pen: #8c8c8c; --pad: 72px; padding: 60px var(--pad) var(--pad); background: var(--paper); box-shadow: var(--sheet-shadow); transition: background-color .35s; }
+  .sheet + .sheet { margin-top: 24px; }
+  /* The pens of the handwritten notes. */
+  [data-part='A'] { --pen: #e291fe; }
+  [data-part='B'] { --pen: #f6852b; }
+  [data-part='C'] { --pen: #46b9d3; }
+  [data-part='D'] { --pen: #90d300; }
+
+  /* Folded, the sheet is only its strip, and all of it is the button. */
+  .sheet:has(> .part:not([open])) { padding: 0; }
+  .part:not([open]) > summary { padding: 28px var(--pad); }
+  .sheet:has(> .part:not([open]) > summary:hover) { background: color-mix(in srgb, var(--pen) 9%, var(--paper)); }
+
+  summary { display: block; list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
+  .head { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid var(--pen); }
+  [open] > summary > .head { margin-bottom: 26px; }
+  h1 { display: flex; align-items: center; gap: 16px; margin: 0 auto 0 0; font: 400 44px/1 'Instrument Serif', Georgia, serif; letter-spacing: 0; }
+  .tab { display: grid; place-items: center; flex: none; width: 48px; height: 50px; border-radius: 8px 8px 0 0; background: var(--pen); color: #131313; }
+  .toggle { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 50%; color: var(--soft); transition: background-color .2s, border-color .2s, color .2s; }
+  .toggle svg { width: 17px; height: 17px; fill: currentColor; transition: transform .8s cubic-bezier(.65, 0, .2, 1); }
+  [open]:not(.is-closing) .toggle svg { transform: rotate(180deg); }
+  :is(summary, .close):hover .toggle { border-color: var(--pen); background: var(--pen); color: #131313; }
+
+  .body { position: relative; }
+  /* The strip upside down, edge to edge along the foot of the sheet. */
+  .close { display: flex; align-items: center; gap: 18px; width: calc(100% + 2 * var(--pad)); margin: 44px calc(-1 * var(--pad)) calc(-1 * var(--pad)); padding: 0 28px 0 0; border: 0; border-top: 2px solid var(--pen); background: none; color: var(--soft); text-align: left; cursor: pointer; }
+  .close .tab { width: 44px; height: 44px; border-radius: 0; font: 26px/1 'Instrument Serif', Georgia, serif; }
+  .label { font: 24px/1 'Instrument Serif', Georgia, serif; transition: color .2s; }
+  .close:hover .label { color: var(--ink); }
+  .close .toggle { margin-left: auto; }
+  .close:focus-visible { outline: 2px solid var(--blue); outline-offset: -4px; }
+
+  /* Unfolded with a click: what is on the sheet rises into place. */
+  .is-opening > .body > :global(*) { animation: rise .55s cubic-bezier(.3, 0, .2, 1) .08s backwards; }
+  @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+
+  @media (max-width: 700px) {
+    .sheet { --pad: 18px; padding-top: 22px; }
+    .sheet + .sheet { margin-top: 14px; }
+    .part:not([open]) > summary { padding-block: 16px; }
+    [open] > summary > .head { margin-bottom: 18px; }
+    h1 { gap: 11px; font-size: 31px; }
+    .head { gap: 10px; }
+    .tab { width: 36px; height: 40px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sheet, .toggle, .toggle svg, .label { transition: none; }
+    .part[open] > .body > :global(*) { animation: none !important; }
+  }
+  @media print { .sheet { padding: 0; box-shadow: none; } .toggle, .close { display: none; } }
+</style>

@@ -1,0 +1,34 @@
+---
+// An entity: a card with its name on a coloured head and its attributes below.
+import { dashes, HEAD, ROW, SAYS, type Entity, type Row } from './eer';
+import Mark from './Mark.astro';
+interface Props extends Entity {}
+const { id, name, x, y, w, h, pen, weak, rows, near } = Astro.props;
+const tip = (row: Row) => (row.kind === 'part' ? `part of ${row.of}` : row.kind === 'simple' ? undefined : SAYS[row.kind].join(': '));
+const r = 10;
+const head = `M${x} ${y + HEAD}V${y + r}q0 ${-r} ${r} ${-r}H${x + w - r}q${r} 0 ${r} ${r}V${y + HEAD}Z`;
+---
+
+<g class="e-entity" data-node={id} data-near={near} style={`--pen: var(--pen-${pen})`}>
+  {weak && <rect x={x - 6} y={y - 6} width={w + 12} height={h + 12} rx={r + 5} class="e-outer" />}
+  <rect x={x} y={y} width={w} height={h} rx={r} class="e-card" />
+  <path d={head} class="e-head" />
+  <rect x={x} y={y} width={w} height={h} rx={r} class="e-edge" />
+  <text class="e-name" x={x + w / 2} y={y + 39}>{name}</text>
+  {rows.map((row) => row.kind === 'part'
+    ? (
+      <g class="e-row" data-of={row.of} data-tip={tip(row)}>
+        <rect x={row.x - 14} y={row.y - ROW / 2 + 1} width={row.w} height={ROW - 2} rx="7" class="e-glow" />
+        <path d={`M${row.x} ${row.y - ROW / 2 - 5}V${row.last ? row.y : row.y + ROW / 2}M${row.x} ${row.y}h16`} class="e-branch" />
+        <text class="e-attribute" x={row.x + 23} y={row.y + 6}>{row.name}</text>
+      </g>
+    )
+    : (
+      <g class="e-row" data-name={row.name} data-tip={tip(row)}>
+        <rect x={row.x - 14} y={row.y - ROW / 2 + 1} width={row.w} height={ROW - 2} rx="7" class="e-glow" />
+        <Mark kind={row.kind} x={row.x} y={row.y} />
+        <text class:list={['e-attribute', `e-is-${row.kind}`]} x={row.x + 18} y={row.y + 6}>{row.name}</text>
+        {row.kind === 'partial' && <path d={dashes(row.name, row.x + 18, row.y + 6)} class="e-dashes" />}
+      </g>
+    ))}
+</g>

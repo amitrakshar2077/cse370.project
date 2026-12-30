@@ -1,0 +1,25 @@
+---
+// A relationship: a diamond, its lines to the entities, and its own attributes on slips beside it.
+import { DIAMOND, SLIP, type Relationship } from './eer';
+import Line from './Line.astro';
+interface Props extends Relationship {}
+const { id, label, x, y, w, identifying, lines, attributes, stem, near } = Astro.props;
+const diamond = (by: number) => {
+  const [a, b] = [w / 2 - by * 1.6, DIAMOND / 2 - by];
+  return `M${x - a} ${y}L${x} ${y - b}L${x + a} ${y}L${x} ${y + b}Z`;
+};
+---
+
+<g class="e-relationship" data-node={id} data-near={near}>
+  {lines.map((line) => <Line {...line} />)}
+  {stem && <path d={stem} class="e-branch" />}
+  <path d={diamond(0)} class="e-diamond" />
+  {identifying && <path d={diamond(6)} class="e-inner" />}
+  <text class="e-verb" x={x} y={y + 6}>{label}</text>
+  {attributes.map((a) => (
+    <Fragment>
+      <rect x={a.x} y={a.y} width={a.w} height={SLIP} rx={SLIP / 2} class="e-slip" />
+      <text class="e-attribute e-middle" x={a.x + a.w / 2} y={a.y + 20}>{a.name}</text>
+    </Fragment>
+  ))}
+</g>

@@ -1,0 +1,44 @@
+---
+// Where an order is. No login needed: the number itself is the key, so only the courier and status are shown.
+import Base from '../layouts/Base.astro';
+import OrderSteps from '../components/OrderSteps.astro';
+import SqlNote from '../components/SqlNote.astro';
+import { date } from '../lib/format';
+import { courierName, SQL_TRACK, track } from '../lib/queries';
+
+const no = (Astro.url.searchParams.get('no') ?? '').trim().toUpperCase().slice(0, 20);
+const found = no ? await track(no) : undefined;
+if (no && !found) Astro.response.status = 404;
+---
+
+<Base title="Track an order">
+  <h1 class="tape page-title">Track an order</h1>
+
+  <form method="get" action="/track" class="form find">
+    <label for="no">Tracking number</label>
+    <div class="row">
+      <input id="no" name="no" value={no} maxlength="20" placeholder="E77-…" required autocomplete="off" autocapitalize="characters" spellcheck="false" />
+      <button class="btn" type="submit">Track</button>
+    </div>
+  </form>
+
+  {no && !found && <p class="flash error" role="alert">There is no shipment {no}. Check the number in your order history.</p>}
+  {found && (
+    <section class="panel" aria-label={`Shipment ${found.tracking_no}`}>
+      <h2>{found.tracking_no}</h2>
+      <p>With {courierName(found.courier)}. Ordered on {date(found.order_date)}.</p>
+      {found.status === 'cancelled' ? <p><strong>This order was cancelled.</strong></p> : <OrderSteps status={found.status} />}
+    </section>
+  )}
+
+  <SqlNote statements={[{ label: 'Find the shipment and its order', sql: SQL_TRACK }]} />
+</Base>
+
+<style>
+  .find { margin-top: 1.5rem; gap: 0.25rem; }
+  .row { display: flex; gap: 0.5rem; }
+  .row input { min-width: 0; text-transform: uppercase; }
+  .row input::placeholder { text-transform: none; }
+  .panel { margin-top: 1.5rem; max-width: 38rem; display: grid; gap: 0.8rem; }
+  h2 { font-size: var(--fs-h3); }
+</style>
