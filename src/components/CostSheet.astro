@@ -2,12 +2,12 @@
 // What a tutorial costs. The bar is the full price, 0 to 100%: each item takes exactly cost ÷ full price of it, and so does the line under its row.
 // Ticking what you already have fills its piece with the section's colour and slides it to the left, so the colour grows from 0% to 100% and the rest is left to pay.
 // Things from other shops are estimates (~).
-import type { CostRow, ExtraRow } from '../lib/queries';
+import type { DB_TCostRow, DB_TExtraRow } from '../queries';
 import { taka } from '../lib/format';
 
 interface Props {
-  parts: CostRow[];
-  extras: ExtraRow[];
+  parts: DB_TCostRow[];
+  extras: DB_TExtraRow[];
   total: number;
   extraTotal: number;
 }

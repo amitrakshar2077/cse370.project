@@ -9,7 +9,7 @@ import {
   partProjects, partReviews, partTutorials, SQL_PART_PROJECTS, SQL_PART_TUTORIALS, ratingSummary, saveReview,
   SQL_ALTERNATIVES, SQL_CART_ADD, SQL_CART_INSERT, SQL_CART_UPDATE, SQL_CATEGORY_PATH, SQL_IMAGES, SQL_MY_REVIEW, SQL_PART, SQL_PINS, SQL_PRICE_HISTORY,
   SQL_RATING, SQL_REVIEW_DELETE, SQL_REVIEW_INSERT, SQL_REVIEW_UPDATE, SQL_REVIEWS,
-} from '../../lib/queries';
+} from '../../queries';
 import { cartRefusal, date, specRows, stars, stock, taka } from '../../lib/format';
 import { optional, text, whole } from '../../lib/forms';
 
@@ -274,7 +274,7 @@ const specs: [string, string][] = [
     { label: 'Pinout (PIN)', sql: SQL_PINS },
     { label: 'Price history (filled by trigger trg_component_price_log)', sql: SQL_PRICE_HISTORY },
     { label: 'Alternatives (alternative_of, both directions)', sql: SQL_ALTERNATIVES },
-    { label: 'Tutorials that need this part (COMPONENT_NEEDED)', sql: SQL_PART_TUTORIALS },
+    { label: 'Tutorials that need this part (TUTORIAL_COMPONENTS)', sql: SQL_PART_TUTORIALS },
     { label: 'Projects that require this part (REQUIRES)', sql: SQL_PART_PROJECTS },
     { label: 'Reviews (REVIEW joined to the customer’s name)', sql: SQL_REVIEWS },
     { label: 'Average rating', sql: SQL_RATING },

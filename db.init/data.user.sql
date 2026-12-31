@@ -1,6 +1,6 @@
 -- Electro2077 · phase 2 sample data: users, suppliers, restocks, reviews, orders, tutorials, projects.
 -- The passwords here are placeholders that never match, because this file is public (/code, GitHub).
--- scripts/db-reset.mjs replaces them with the hash of DEMO_PASSWORD from .env (see README).
+-- scripts/db.reset.mjs replaces them with the hash of DEMO_PASSWORD from .env (see README).
 USE electro2077;
 
 INSERT INTO users (user_id, first_name, last_name, username, email, password, joined_at) VALUES
@@ -49,7 +49,7 @@ INSERT INTO supplier_component (supplier_id, available_component) VALUES
   (3, 16), (3, 17), (3, 18), (3, 19), (3, 21), (3, 22), (3, 23), (3, 24), (3, 25),
   (3, 26), (3, 27), (3, 28), (3, 29), (3, 30), (3, 31), (3, 32);
 
--- Past deliveries. component.stock_qty in components.sql is already the current stock,
+-- Past deliveries. component.stock_qty in data.components.sql is already the current stock,
 -- so these rows are history only.
 INSERT INTO restock (component_id, supplier_id, restock_date, staff_id, quantity) VALUES
   (15, 1, '2026-10-05 11:00:00', 4, 50),
@@ -210,7 +210,7 @@ The input must stay about 2 V above the output, so a 5 V supply can’t give you
 
 To power an Arduino Uno this way, connect OUT+ to its 5V pin and OUT− to GND, and don’t plug in the USB cable at the same time. The 5V pin skips the board’s own regulator, so measure first.', 'https://www.youtube.com/watch?v=EgqTNtNmJHo', 4);
 
-INSERT INTO component_needed (tutorial_id, component_id, quantity) VALUES
+INSERT INTO tutorial_components (tutorial_id, component_id, quantity) VALUES
   (1, 15, 1), (1, 24, 1),
   (2, 1, 1), (2, 15, 1), (2, 22, 1), (2, 30, 1),
   (3, 5, 2), (3, 12, 1),
@@ -221,7 +221,7 @@ INSERT INTO component_needed (tutorial_id, component_id, quantity) VALUES
   (8, 32, 1);
 
 -- Rough prices from Bangladeshi shops, December 2026. The small screwdriver, AA battery, battery clip and Mini USB cable are guesses.
-INSERT INTO tutorial_extra (tutorial_id, item, quantity, est_price) VALUES
+INSERT INTO tutorial_components_extra (tutorial_id, item, quantity, est_price) VALUES
   (1, 'Breadboard', 1, 150), (1, 'Jumper wires, set of 40', 1, 100), (1, 'USB cable, type A to B', 1, 150),
   (2, 'Breadboard', 1, 150), (2, 'Jumper wires, set of 40', 1, 100), (2, 'USB cable, type A to B', 1, 150),
   (3, 'Breadboard', 1, 150), (3, 'Jumper wires, set of 40', 1, 100), (3, '9 V battery with a clip', 1, 80),
@@ -310,5 +310,5 @@ INSERT INTO requires (project_id, component_id, quantity) VALUES
   (5, 15, 1), (5, 24, 1), (5, 31, 1), (5, 32, 1),
   (6, 12, 1), (6, 5, 3), (6, 9, 1), (6, 1, 1), (6, 2, 1), (6, 3, 1), (6, 7, 1);
 
-INSERT INTO features (tutorial_id, project_id) VALUES
+INSERT INTO tutorial_featured_in (tutorial_id, project_id) VALUES
   (1, 1), (1, 5), (2, 2), (2, 3), (3, 6), (4, 4), (5, 6), (6, 4), (7, 3), (8, 5);

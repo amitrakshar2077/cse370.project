@@ -1,130 +1,247 @@
 ---
-import Base from '../layouts/Base.astro';
-import Drawer from '../components/Drawer.astro';
-import SqlNote from '../components/SqlNote.astro';
-import {
-  categoryDrawers, lowStock, recentPriceChanges, totals,
-  sqlCategoryDrawers, SQL_CHILD_NAMES, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS,
-} from '../lib/queries';
-import { date, stock, taka } from '../lib/format';
+import type { DB_TCategoryCount, DB_TPartRow, DB_TPriceChange }  from '../queries';
+import type { StockLevel }                                       from '../lib/format';
+    // import "type" ==> only the declarations, nothing is loaded while the code runs
 
-const [drawers, low, changes, count] = await Promise.all([
-  categoryDrawers(null),
-  lowStock(),
-  recentPriceChanges(),
-  totals(),
+import Base     from '../layouts/Base.astro';
+import Drawer   from '../components/Drawer.astro';
+import SqlNote  from '../components/SqlNote.astro';
+
+import { categoryDrawers, lowStock, recentPriceChanges, totals }                                             from '../queries';
+import { sqlCategoryDrawers, SQL_CHILD_NAMES, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS }          from '../queries';
+import { date, stock, taka }                                                                                 from '../lib/format';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  HOME PAGE:  drawers, low stock, new prices           │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * 1. Somebody opens the website. We ask the database for four things, all at the same time.
+ * 2. MakeTable_StockLow() and MakeTable_PriceChanged() turn the rows from the database into the text that we show.
+ * 3. The HTML below only draws them.
+ *
+ * The SQL is in src/queries/parts.ts
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Totals = {
+    parts:      number;
+    categories: number;
+};
+
+type T_HomeData = [DB_TCategoryCount[], DB_TPartRow[], DB_TPriceChange[], T_Totals];
+
+type T_Row_StockLow = {
+    name:  string;
+    href:  string;
+    level: StockLevel;                                      // the CSS picks the colour from this
+    text:  string;                                          // 'Only 4 left'
+};
+
+type T_Row_PriceChanged = {
+    name:      string;
+    href:      string;
+    day:       string;                                      // '30 Dec 2026'
+    old_price: string;                                      // '৳450'
+    new_price: string;
+    went_up:   boolean;
+};
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+function MakeTable_StockLow(stockLow_Parts: DB_TPartRow[]): T_Row_StockLow[]
+{
+    const rows: T_Row_StockLow[] = [];
+
+    for (const part of stockLow_Parts) {
+        const left: { level: StockLevel; text: string } = stock(part.stock_qty);
+
+        rows.push({
+            name:  part.name,
+            href:  '/component/' + part.component_id,
+            level: left.level,
+            text:  left.text,
+        });
+    }
+    return rows;
+}
+
+function MakeTable_PriceChanged(changes: DB_TPriceChange[]): T_Row_PriceChanged[]
+{
+    const rows: T_Row_PriceChanged[] = [];
+
+    for (const change of changes) {
+        rows.push({
+            name:      change.name,
+            href:      '/component/' + change.component_id,
+            day:       date(change.changed_at),
+            old_price: taka(change.old_price),
+            new_price: taka(change.new_price),
+            went_up:   change.new_price > change.old_price,
+        });
+    }
+    return rows;
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Home Page
+
+const [drawers, low_parts, price_changes, count]: T_HomeData = await Promise.all([      // all ==> they run together, we wait for the slowest one
+    categoryDrawers(null),                                  // null ==> no parent, so only the top categories
+    lowStock(),
+    recentPriceChanges(),
+    totals(),
 ]);
+
+const low_rows:    T_Row_StockLow[]     = MakeTable_StockLow(low_parts);
+const change_rows: T_Row_PriceChanged[] = MakeTable_PriceChanged(price_changes);
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'Top-level drawers, with part counts across each subtree (parent_id IS NULL)', sql: sqlCategoryDrawers(true) },
+    { label: 'Subcategory names printed on each drawer',                                    sql: SQL_CHILD_NAMES },
+    { label: 'Totals',                                                                      sql: SQL_TOTALS },
+    { label: 'Running low (the long SELECT also works out each part’s subtype)',            sql: SQL_LOW_STOCK },
+    { label: 'Recent price changes',                                                        sql: SQL_RECENT_PRICE_CHANGES },
+];
 ---
 
 <Base>
-  <section class="intro">
-    <h1>Drawers/Categories</h1>
-    <p class="muted">
-      {count.parts} parts across {count.categories} categories.
-    </p>
-  </section>
+    <section class="intro">
+        <h1>Drawers/Categories</h1>
+        <p class="muted">
+            {count.parts} parts across {count.categories} categories.
+        </p>
+    </section>
 
-  <section class="cabinet" aria-label="Categories">
-    <div class="drawers">
-      {drawers.map((c) => <Drawer category={c} />)}
+    <section class="cabinet" aria-label="Categories">
+        <div class="drawers">
+            {drawers.map((drawer: DB_TCategoryCount) => <Drawer category={drawer} />)}
+        </div>
+    </section>
+
+    <div class="lists">
+        <section class="section">
+            <h2>Running low</h2>
+            {low_rows.length === 0 ? (
+                <p class="muted">Every part has at least 10 in stock.</p>
+            ) : (
+                <ul class="rows panel">
+                    {low_rows.map((row: T_Row_StockLow) => (
+                        <li>
+                            <a href={row.href}>{row.name}</a>
+                            <span class="stock" data-level={row.level}>{row.text}</span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
+
+        <section class="section">
+            <h2>Recent price changes</h2>
+            {change_rows.length === 0 ? (
+                <p class="muted">No price has changed yet.</p>
+            ) : (
+                <ul class="rows panel">
+                    {change_rows.map((row: T_Row_PriceChanged) => (
+                        <li>
+                            <span>
+                                <a href={row.href}>{row.name}</a>
+                                <span class="when muted">{row.day}</span>
+                            </span>
+                            <span class="change" data-up={row.went_up}>
+                                <s>{row.old_price}</s> {row.new_price}
+                                <span class="visually-hidden">{row.went_up ? '(price went up)' : '(price went down)'}</span>
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
     </div>
-  </section>
 
-  <div class="lists">
-    <section class="section">
-      <h2>Running low</h2>
-      {low.length === 0 ? (
-        <p class="muted">Every part has at least 10 in stock.</p>
-      ) : (
-        <ul class="rows panel">
-          {low.map((p) => {
-            const s = stock(p.stock_qty);
-            return (
-              <li>
-                <a href={`/component/${p.component_id}`}>{p.name}</a>
-                <span class="stock" data-level={s.level}>{s.text}</span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-
-    <section class="section">
-      <h2>Recent price changes</h2>
-      {changes.length === 0 ? (
-        <p class="muted">No price has changed yet.</p>
-      ) : (
-        <ul class="rows panel">
-          {changes.map((c) => {
-            const up = c.new_price > c.old_price;
-            return (
-              <li>
-                <span>
-                  <a href={`/component/${c.component_id}`}>{c.name}</a>
-                  <span class="when muted">{date(c.changed_at)}</span>
-                </span>
-                <span class="change" data-up={up}>
-                  <s>{taka(c.old_price)}</s> {taka(c.new_price)}
-                  <span class="visually-hidden">{up ? '(price went up)' : '(price went down)'}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  </div>
-
-  <SqlNote statements={[
-    { label: 'Top-level drawers, with part counts across each subtree (parent_id IS NULL)', sql: sqlCategoryDrawers(true) },
-    { label: 'Subcategory names printed on each drawer', sql: SQL_CHILD_NAMES },
-    { label: 'Totals', sql: SQL_TOTALS },
-    { label: 'Running low (the long SELECT also works out each part’s subtype)', sql: SQL_LOW_STOCK },
-    { label: 'Recent price changes', sql: SQL_RECENT_PRICE_CHANGES },
-  ]} />
+    <SqlNote statements={statements} />
 </Base>
 
 <style>
-  .intro { margin-bottom: 1.75rem; }
-  .intro h1 { max-width: 18ch; margin-bottom: 0.6rem; }
+    .intro {
+        margin-bottom: 1.75rem;
+    }
+    .intro h1 {
+        max-width: 18ch;
+        margin-bottom: 0.6rem;
+    }
 
-  /* The cabinet: a steel frame around a grid of drawers. */
-  .cabinet {
-    background: linear-gradient(#cfd7de, #c3ccd4);
-    border: 1px solid #aab5bf;
-    border-radius: 10px;
-    padding: 0.9rem;
-    box-shadow: inset 0 1px 0 #e9eef2, 0 3px 0 #aab5bf;
-  }
-  .drawers {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
-    gap: 0.75rem;
-  }
+    /* The cabinet: a steel frame around a grid of drawers. */
+    .cabinet {
+        background: linear-gradient(#cfd7de, #c3ccd4);
+        border: 1px solid #aab5bf;
+        border-radius: 10px;
+        padding: 0.9rem;
+        box-shadow: inset 0 1px 0 #e9eef2, 0 3px 0 #aab5bf;
+    }
+    .drawers {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr));
+        gap: 0.75rem;
+    }
 
-  .lists {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-    column-gap: 2rem;
-  }
-  .rows {
-    list-style: none;
-    margin: 0;
-    padding: 0.4rem 1.2rem;
-  }
-  .rows li {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 1rem;
-    padding: 0.6rem 0;
-    border-bottom: 1px solid var(--steel);
-  }
-  .rows li:last-child { border-bottom: 0; }
-  .when { display: block; font-size: var(--fs-small); }
-  .change { font-weight: 650; white-space: nowrap; }
-  .change s { font-weight: 400; color: var(--ink-soft); margin-right: 0.3rem; }
-  .change[data-up='true'] { color: var(--out); }
-  .change[data-up='false'] { color: var(--ok); }
+    /* The two lists below it. */
+    .lists {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+        column-gap: 2rem;
+    }
+    .rows {
+        list-style: none;
+        margin: 0;
+        padding: 0.4rem 1.2rem;
+    }
+    .rows li {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 1rem;
+        padding: 0.6rem 0;
+        border-bottom: 1px solid var(--steel);
+    }
+    .rows li:last-child {
+        border-bottom: 0;
+    }
+
+    .when {
+        display: block;
+        font-size: var(--fs-small);
+    }
+    .change {
+        font-weight: 650;
+        white-space: nowrap;
+    }
+    .change s {
+        font-weight: 400;
+        color: var(--ink-soft);
+        margin-right: 0.3rem;
+    }
+    .change[data-up='true']  { color: var(--out); }
+    .change[data-up='false'] { color: var(--ok); }
 </style>

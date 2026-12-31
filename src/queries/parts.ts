@@ -1,0 +1,379 @@
+
+
+
+
+
+
+
+import type { Conn }                          from '../lib/db';         // import "type" ==> only the declarations, nothing is loaded while the code runs
+import { query, transaction }                 from '../lib/db';
+import { PART_SELECT }                        from './shared';
+import { queryColumn, queryMaybe, queryOne }  from './shared';
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  PARTS:  what the shop sells                          │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * Categories, parts, the lists on the home page, reviews.
+ * In the database a part is called COMPONENT.
+ */
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Categories
+
+export type DB_TCategoryCount = {
+    category_id:    number;
+    name:           string;
+    parent_id:      null | number;
+    part_count:     number;
+    in_stock_count: number;
+    child_names:    null | string;                          // 'Resistors|Capacitors'
+};
+
+export type DB_TCrumb     = { category_id: number;  name: string };
+       type DB_TChildName = { parent_id:   number;  name: string };
+
+/* The chain from the top-level category down to this one, for the breadcrumb. */
+export const SQL_CATEGORY_PATH: string = `
+    WITH RECURSIVE up AS (
+      SELECT category_id, name, parent_id, 0 AS depth
+      FROM category
+      WHERE category_id = ?
+      UNION ALL
+      SELECT c.category_id, c.name, c.parent_id, up.depth + 1
+      FROM category c
+      JOIN up ON c.category_id = up.parent_id
+    )
+    SELECT category_id, name
+    FROM up
+    ORDER BY depth DESC
+`;
+
+export function categoryPath(categoryId: number): Promise<DB_TCrumb[]> { return query<DB_TCrumb>(SQL_CATEGORY_PATH, [categoryId]); }
+
+
+/* The direct children of each drawer, listed on its front. */
+export const SQL_CHILD_NAMES: string = `
+    SELECT ch.parent_id, ch.name
+    FROM category ch
+    JOIN category cat ON cat.category_id = ch.parent_id
+    WHERE cat.parent_id IS NULL
+    ORDER BY ch.category_id
+`;
+
+/* For every category under one parent (or every top-level one): how many parts sit anywhere in its subtree. */
+export function sqlCategoryDrawers(topLevel: boolean): string
+{
+    return `
+    WITH RECURSIVE tree AS (
+      SELECT category_id AS root_id, category_id
+      FROM category
+      UNION ALL
+      SELECT t.root_id, c.category_id
+      FROM tree t
+      JOIN category c ON c.parent_id = t.category_id
+    )
+    SELECT cat.category_id, cat.name, cat.parent_id,
+           COUNT(co.component_id) AS part_count,
+           COUNT(CASE WHEN co.stock_qty > 0 THEN 1 END) AS in_stock_count
+    FROM category cat
+    JOIN tree t ON t.root_id = cat.category_id
+    LEFT JOIN component co ON co.category_id = t.category_id
+    WHERE ${topLevel ? 'cat.parent_id IS NULL' : 'cat.parent_id = ?'}
+    GROUP BY cat.category_id, cat.name, cat.parent_id
+    ORDER BY cat.category_id
+    `;
+}
+
+/* The drawers inside one category. null ==> the top-level ones, and only those show the names of their children. */
+export async function categoryDrawers(parentId: null | number): Promise<DB_TCategoryCount[]>
+{
+    if (parentId !== null) {
+        const inner_drawers: DB_TCategoryCount[] = await query<DB_TCategoryCount>(sqlCategoryDrawers(false), [parentId]);
+
+        for (const drawer of inner_drawers) {
+            drawer.child_names = null;
+        }
+        return inner_drawers;
+    }
+
+    const [drawers, children]: [DB_TCategoryCount[], DB_TChildName[]] = await Promise.all([     // all ==> they run together
+        query<DB_TCategoryCount>(sqlCategoryDrawers(true)),
+        query<DB_TChildName>    (SQL_CHILD_NAMES),
+    ]);
+
+    for (const drawer of drawers) {
+        const names: string[] = [];
+
+        for (const child of children) {
+            if (child.parent_id === drawer.category_id) {
+                names.push(child.name);
+            }
+        }
+        if (names.length > 0) drawer.child_names = names.join('|');
+        else                  drawer.child_names = null;
+    }
+    return drawers;
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Lists of parts
+
+export type DB_TKind    = 'Resistor' | 'Capacitor' | 'IC' | 'Microcontroller' | 'Sensor' | 'Module';
+export type DB_TSortKey = 'name' | 'price-asc' | 'price-desc' | 'stock';
+
+export type DB_TPartRow = {
+    component_id:  number;
+    name:          string;
+    price:         number;
+    stock_qty:     number;
+    package:       null | string;
+    category_id:   number;
+    category_name: string;
+    kind:          DB_TKind;
+
+    // Every kind has two columns of its own. For all the other kinds they are null.
+    resistance:    null | number;       tolerance:     null | number;       // Resistor
+    capacitance:   null | number;       voltage:       null | number;       // Capacitor
+    pin_count:     null | number;       ic_family:     null | string;       // IC
+    architecture:  null | string;       clock_mhz:     null | number;       // Microcontroller
+    sensor_type:   null | string;       op_voltage:    null | string;       // Sensor
+    interface:     null | string;       input_voltage: null | string;       // Module
+};
+
+/* Only these strings can reach ORDER BY. The visitor picks a key, never SQL. */
+const ORDER_BY: Record<DB_TSortKey, string> = {
+    'name':       'co.name ASC',
+    'price-asc':  'co.price ASC, co.name ASC',
+    'price-desc': 'co.price DESC, co.name ASC',
+    'stock':      'co.stock_qty DESC, co.name ASC',
+};
+
+export function isSortKey(value: null | string): value is DB_TSortKey
+{
+    if (value === null || value === '') {
+        return false;
+    }
+    return value in ORDER_BY;
+}
+
+export function sqlPartsInCategory(sort: DB_TSortKey, inStockOnly: boolean): string
+{
+    return `
+    WITH RECURSIVE sub AS (
+      SELECT category_id FROM category WHERE category_id = ?
+      UNION ALL
+      SELECT c.category_id FROM category c JOIN sub ON c.parent_id = sub.category_id
+    )
+    ${PART_SELECT}
+    WHERE co.category_id IN (SELECT category_id FROM sub)
+    ${inStockOnly ? '  AND co.stock_qty > 0' : ''}
+    ORDER BY ${ORDER_BY[sort]}
+    `;
+}
+
+export function partsInCategory(categoryId: number, sort: DB_TSortKey, inStockOnly: boolean): Promise<DB_TPartRow[]>
+{
+    return query<DB_TPartRow>(sqlPartsInCategory(sort, inStockOnly), [categoryId]);
+}
+
+
+/* Lowercase on both sides, so the search ignores case. */
+export const SQL_SEARCH: string = `
+    ${PART_SELECT}
+    WHERE LOWER(co.name) LIKE ? OR LOWER(co.description) LIKE ?
+       OR LOWER(co.package) LIKE ? OR LOWER(cat.name) LIKE ?
+    ORDER BY co.stock_qty = 0, co.name
+`;
+
+export function searchParts(term: string): Promise<DB_TPartRow[]>
+{
+    const escaped: string = term.toLowerCase().replace(/[\\%_]/g, '\\$&');      // % and _ mean something in LIKE. $& ==> what was found, so % becomes \%
+    const like:    string = '%' + escaped + '%';                                // % ==> anything can be before and after it
+
+    return query<DB_TPartRow>(SQL_SEARCH, [like, like, like, like]);
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - One part
+
+export type DB_TPartDetail = DB_TPartRow & {
+    description:    null | string;
+    datasheet:      null | string;
+    alternative_of: null | number;
+};
+
+export type DB_TPin = {
+    pin_no:   number;
+    label:    string;
+    function: string;
+};
+
+export type DB_TPriceChange = {
+    component_id: number;
+    name:         string;
+    changed_at:   string;
+    old_price:    number;
+    new_price:    number;
+};
+
+type DB_TPartPrice = Omit<DB_TPriceChange, 'name'>;         // everything except the name
+
+/* replace() moves the inner query 2 spaces to the right. */
+export const SQL_PART: string = `
+    SELECT d.*, co.description, co.datasheet, co.alternative_of
+    FROM (
+      ${PART_SELECT.replace(/^/gm, '  ')}
+    ) AS d
+    JOIN component co ON co.component_id = d.component_id
+    WHERE d.component_id = ?
+`;
+
+export const SQL_IMAGES: string = `SELECT image FROM component_image WHERE component_id = ? ORDER BY image`;
+
+export const SQL_PINS: string = `
+    SELECT pin_no, label, function
+    FROM pin
+    WHERE component_id = ?
+    ORDER BY pin_no
+`;
+
+export const SQL_PRICE_HISTORY: string = `
+    SELECT component_id, changed_at, old_price, new_price
+    FROM price_history
+    WHERE component_id = ?
+    ORDER BY changed_at DESC
+`;
+
+/* Parts listed as an alternative to this one, plus the part this one is an alternative to. */
+export const SQL_ALTERNATIVES: string = `
+    ${PART_SELECT}
+    WHERE co.alternative_of = ?
+       OR co.component_id = (SELECT alternative_of FROM component WHERE component_id = ?)
+    ORDER BY co.price
+`;
+
+export function part            (id: number): Promise<undefined | DB_TPartDetail>  { return queryMaybe<DB_TPartDetail>(SQL_PART,          [id]);          }
+export function partImages      (id: number): Promise<string[]>                    { return queryColumn               (SQL_IMAGES,        [id], 'image'); }
+export function partPins        (id: number): Promise<DB_TPin[]>                   { return query<DB_TPin>            (SQL_PINS,          [id]);          }
+export function partPriceHistory(id: number): Promise<DB_TPartPrice[]>             { return query<DB_TPartPrice>      (SQL_PRICE_HISTORY, [id]);          }
+export function partAlternatives(id: number): Promise<DB_TPartRow[]>               { return query<DB_TPartRow>        (SQL_ALTERNATIVES,  [id, id]);      }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Home page lists
+
+export type DB_TTotals = {
+    parts:      number;
+    categories: number;
+};
+
+export const SQL_RECENT_PRICE_CHANGES: string = `
+    SELECT ph.component_id, co.name, ph.changed_at, ph.old_price, ph.new_price
+    FROM price_history ph
+    JOIN component co ON co.component_id = ph.component_id
+    ORDER BY ph.changed_at DESC
+    LIMIT 5
+`;
+
+export const SQL_TOTALS: string = `
+    SELECT
+      (SELECT COUNT(*) FROM component) AS parts,
+      (SELECT COUNT(*) FROM category)  AS categories
+`;
+
+export const SQL_LOW_STOCK: string = `
+    ${PART_SELECT}
+    WHERE co.stock_qty < 10
+    ORDER BY co.stock_qty, co.name
+`;
+
+export function lowStock          (): Promise<DB_TPartRow[]>      { return query<DB_TPartRow>    (SQL_LOW_STOCK);            }
+export function recentPriceChanges(): Promise<DB_TPriceChange[]>  { return query<DB_TPriceChange>(SQL_RECENT_PRICE_CHANGES); }
+export function totals            (): Promise<DB_TTotals>         { return queryOne<DB_TTotals>  (SQL_TOTALS, []);           }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Reviews
+
+export type DB_TReview = {
+    customer_id: number;
+    first_name:  string;
+    last_name:   null | string;
+    rating:      number;
+    comment:     null | string;
+};
+
+export type DB_TRating = {
+    review_count: number;
+    avg_rating:   null | number;                            // null ==> no reviews yet
+};
+
+export type DB_TMyReview = {
+    rating:  number;
+    comment: null | string;
+};
+
+export const SQL_REVIEWS: string = `
+    SELECT r.customer_id, u.first_name, u.last_name, r.rating, r.comment
+    FROM review r
+    JOIN users u ON u.user_id = r.customer_id
+    WHERE r.component_id = ?
+    ORDER BY r.rating DESC, u.first_name
+`;
+
+export const SQL_RATING: string = `
+    SELECT COUNT(*) AS review_count, AVG(rating) AS avg_rating
+    FROM review
+    WHERE component_id = ?
+`;
+
+export const SQL_MY_REVIEW: string = `
+    SELECT customer_id, rating, comment
+    FROM review
+    WHERE customer_id = ? AND component_id = ?
+`;
+
+export const SQL_REVIEW_INSERT: string = `
+    INSERT INTO review (customer_id, component_id, rating, comment)
+    VALUES (?, ?, ?, ?)
+`;
+export const SQL_REVIEW_UPDATE: string = `
+    UPDATE review
+    SET rating = ?, comment = ?
+    WHERE customer_id = ? AND component_id = ?
+`;
+export const SQL_REVIEW_DELETE: string = `DELETE FROM review WHERE customer_id = ? AND component_id = ?`;
+
+export function partReviews  (id: number): Promise<DB_TReview[]>  { return query<DB_TReview>   (SQL_REVIEWS, [id]); }
+export function ratingSummary(id: number): Promise<DB_TRating>    { return queryOne<DB_TRating>(SQL_RATING,  [id]); }
+
+export       function     myReview(customerId: number, componentId: number): Promise<undefined | DB_TMyReview>  { return queryMaybe<DB_TMyReview>(SQL_MY_REVIEW,     [customerId, componentId]); }
+export async function deleteReview(customerId: number, componentId: number): Promise<void>                      { await  query                   (SQL_REVIEW_DELETE, [customerId, componentId]); }
+
+/* One review per customer per part: update the row if it's there, otherwise insert it. */
+export function saveReview(customerId: number, componentId: number, rating: number, comment: null | string): Promise<void>
+{
+    async function work(db: Conn): Promise<void>
+    {
+        const existing: unknown[] = await db.query(SQL_MY_REVIEW, [customerId, componentId]);
+
+        if (existing.length > 0) await db.query(SQL_REVIEW_UPDATE, [rating, comment, customerId, componentId]);
+        else                     await db.query(SQL_REVIEW_INSERT, [customerId, componentId, rating, comment]);
+    }
+    return transaction(work);
+}

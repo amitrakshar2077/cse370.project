@@ -1,8 +1,8 @@
 ---
 // Placed, shipped, delivered: how far an order is.
-import type { OrderStatus } from '../lib/queries';
+import type { DB_TOrderStatus } from '../queries';
 
-interface Props { status: OrderStatus }
+interface Props { status: DB_TOrderStatus }
 const { status } = Astro.props;
 const STEPS = ['Placed', 'Shipped', 'Delivered'];
 const at = { pending: 0, shipped: 1, delivered: 2, cancelled: -1 }[status];

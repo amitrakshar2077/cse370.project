@@ -4,7 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { APIContext } from 'astro';
 import { checkPassword, hashPassword } from './password';
-import { actorBySession, createSession, deleteSession, userByLogin } from './queries';
+import { actorBySession, createSession, deleteSession, userByLogin } from '../queries';
 
 const COOKIE = 'session';
 const DAYS = 7; // the same as SQL_SESSION_INSERT

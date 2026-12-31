@@ -1,10 +1,13 @@
 // Small helpers for reading and checking submitted forms.
 import { SUBTYPES } from './subtypes';
-import type { ComponentInput } from './queries';
-import type { Kind } from './queries';
+import type { DB_TComponentInput } from '../queries';
+import type { DB_TKind } from '../queries';
 
 export const text = (f: FormData, key: string, max = 255) => String(f.get(key) ?? '').trim().slice(0, max);
 export const optional = (f: FormData, key: string, max = 255) => text(f, key, max) || null;
+
+/** A text with more lines. A form sends every line break as \r\n, but the browser counts it as one letter, so we do too. */
+export const paragraph = (f: FormData, key: string, max: number) => String(f.get(key) ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 
 export function whole(f: FormData, key: string): number | null {
   const v = text(f, key, 12);
@@ -96,7 +99,7 @@ export interface Choices {
 }
 
 /** The fields every part has, whatever its subtype. */
-export function parseComponent(f: FormData, ok: Choices, selfId?: number): { value?: ComponentInput; errors: string[] } {
+export function parseComponent(f: FormData, ok: Choices, selfId?: number): { value?: DB_TComponentInput; errors: string[] } {
   const errors: string[] = [];
 
   const name = text(f, 'name', 120);
@@ -136,7 +139,7 @@ export function parseComponent(f: FormData, ok: Choices, selfId?: number): { val
 }
 
 /** The columns of one subtype table, checked against that column's range. */
-export function parseSubtype(f: FormData, kind: Kind): { values?: Record<string, string | number>; errors: string[] } {
+export function parseSubtype(f: FormData, kind: DB_TKind): { values?: Record<string, string | number>; errors: string[] } {
   const errors: string[] = [];
   const values: Record<string, string | number> = {};
   for (const field of SUBTYPES[kind].fields) {

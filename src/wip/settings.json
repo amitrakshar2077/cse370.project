@@ -1,7 +1,7 @@
 {
   "dark": true,
   "paper": "white",
-  "compact": true,
+  "compact": false,
   "folded": [
     "Register",
     "Log in",
@@ -9,8 +9,8 @@
     "Open any page"
   ],
   "closed": [
-    "Overview",
-    "Notes"
+    "Notes",
+    "Overview"
   ],
   "drawing": "Remake",
   "schema": "Remake",

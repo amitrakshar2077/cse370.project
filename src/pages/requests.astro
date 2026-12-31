@@ -1,37 +1,56 @@
 ---
-// A customer's refund requests and messages to support, with the answers.
+// A customer's support tickets, and the two forms that start a new one: a refund, or a message.
+// The conversation in a ticket is on its own page, src/pages/requests/[id].astro
 import Base from '../layouts/Base.astro';
+import AttachFiles from '../components/AttachFiles.astro';
 import SqlNote from '../components/SqlNote.astro';
-import { text, whole } from '../lib/forms';
+import TicketCard from '../components/TicketCard.astro';
+import { paragraph, whole } from '../lib/forms';
 import { date, taka } from '../lib/format';
+import { TOO_BIG, upload_too_big, uploads_read } from '../lib/uploads';
 import {
-  askHelp, askRefund, customerOrders, customerTickets,
-  SQL_ORDER_LOCK, SQL_TICKET_HELP, SQL_TICKET_OF_ORDER, SQL_TICKET_REFUND, SQL_TICKETS,
-} from '../lib/queries';
+  askHelp, askRefund, customerOrders, customerTickets, ticketFind,
+  SQL_ORDER_LOCK, SQL_TICKET_FILE_ADD, SQL_TICKET_HELP, SQL_TICKET_OF_ORDER, SQL_TICKET_REFUND, SQL_TICKETS,
+} from '../queries';
 
 const actor = Astro.locals.actor;
 if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`);
+
+// The search box: ?ticket=12, "#12" is fine too.
+const wanted = (Astro.url.searchParams.get('ticket') ?? '').trim().slice(0, 20);
+let notFound = '';
+if (wanted && Astro.request.method === 'GET') {
+  const no = wanted.match(/^(?:ticket)?\s*#?\s*(\d{1,9})$/i)?.[1];
+  if (no && (await ticketFind(Number(no), actor))) return Astro.redirect(`/requests/${Number(no)}`);
+  Astro.response.status = 404;
+  notFound = `You have no ticket “${wanted}”.`;
+}
 
 let error = '';
 let draft = '';
 let asked = Astro.url.searchParams.get('order');
 if (Astro.request.method === 'POST' && actor.is_customer) {
-  const form = await Astro.request.formData();
-  const isRefund = form.has('order_id');
-  const orderId = whole(form, 'order_id');
-  asked = isRefund ? String(orderId) : null;
-  draft = text(form, 'message', 500);
-  if (!draft) {
-    Astro.response.status = 400;
-    error = isRefund ? 'Say why you want a refund.' : 'Write a message first.';
-  } else if (!isRefund) {
-    await askHelp(actor.user_id, draft);
-    return Astro.redirect('/requests?sent=help', 303);
-  } else if (orderId !== null && (await askRefund(actor.user_id, orderId, draft))) {
-    return Astro.redirect('/requests?sent=refund', 303);
+  Astro.response.status = 400;
+  if (upload_too_big(Astro.request)) {
+    Astro.response.status = 413;
+    error = TOO_BIG;
   } else {
-    Astro.response.status = 409;
-    error = 'You can ask for a refund once per order, after it is delivered.';
+    const form = await Astro.request.formData();
+    const isRefund = form.has('order_id');
+    const orderId = whole(form, 'order_id');
+    const uploads = await uploads_read(form);
+    asked = isRefund ? String(orderId) : null;
+    draft = paragraph(form, 'message', 500);
+    if (!draft) error = isRefund ? 'Say why you want a refund.' : 'Write a message first.';
+    else if (uploads.error) error = `${uploads.error} Pick your files again.`;
+    else {
+      const ticketId = !isRefund ? await askHelp(actor.user_id, draft, uploads.files)
+        : orderId !== null ? await askRefund(actor.user_id, orderId, draft, uploads.files)
+        : null;
+      if (ticketId !== null) return Astro.redirect(`/requests/${ticketId}`, 303);
+      Astro.response.status = 409;
+      error = 'You can ask for a refund once per order, after it is delivered.';
+    }
   }
 }
 
@@ -41,73 +60,73 @@ const [tickets, orders] = actor.is_customer
 // Only their own delivered orders that they haven't asked about yet.
 const refundable = orders.filter((o) => o.status === 'delivered' && o.method && !o.refund_status);
 const order = refundable.find((o) => String(o.order_id) === asked);
-const sent = Astro.url.searchParams.get('sent');
-const STATUS = { open: 'Waiting for an answer', approved: 'Approved', rejected: 'Rejected', answered: 'Answered' };
 ---
 
-<Base title="Refunds and support requests">
-  <h1 class="tape page-title">Refunds and support requests</h1>
+<Base title="Support tickets">
+  <h1 class="tape page-title">Support tickets</h1>
   {error && <p class="flash error" role="alert">{error}</p>}
-  {!error && sent === 'refund' && <p class="flash" role="status">Your refund request is sent. The answer will show up here.</p>}
-  {!error && sent === 'help' && <p class="flash" role="status">Your message is sent. The answer will show up here.</p>}
+  {notFound && <p class="flash error" role="alert">{notFound}</p>}
 
   {!actor.is_customer ? (
-    <p style="margin-top: 1.5rem">Only customer accounts can send requests.</p>
+    <p style="margin-top: 1.5rem">Only customer accounts can send requests.{actor.is_staff && <> The customers’ tickets are in <a href="/staff/requests">Requests</a>.</>}</p>
   ) : (
     <>
-      <div class="cols">
-        <section class="panel" aria-labelledby="refund">
-          <h2 id="refund">Ask for a refund</h2>
-          {refundable.length === 0 ? (
-            <p>You have no delivered orders to ask about. An order that hasn’t been sent can be cancelled on <a href="/account">your account</a>.</p>
-          ) : (
-            <form method="post" action="/requests" class="form">
-              <label>Order
-                <select name="order_id" required>
-                  {refundable.map((o) => (
-                    <option value={o.order_id} selected={o === order}>Order {o.order_id}, {date(o.order_date)}, {taka(o.amount! - o.delivery_charge)} for parts</option>
-                  ))}
-                </select>
-              </label>
-              <label>What is wrong? <textarea name="message" maxlength="500" required>{asked ? draft : ''}</textarea></label>
-              <p class="hint">The money goes to your wallet. Delivery isn’t refunded, and the points the order earned are taken back.</p>
-              <div class="actions"><button class="btn" type="submit">Ask for a refund</button></div>
-            </form>
-          )}
-        </section>
-
-        <section class="panel" aria-labelledby="help">
-          <h2 id="help">Message support</h2>
-          <form method="post" action="/requests" class="form">
-            <label>Your message <textarea name="message" maxlength="500" required>{asked ? '' : draft}</textarea></label>
-            <div class="actions"><button class="btn" type="submit">Send message</button></div>
+      {tickets.length > 0 && (
+        <>
+          <form method="get" action="/requests" class="form find">
+            <label for="ticket">Ticket number</label>
+            <div class="row">
+              <input id="ticket" name="ticket" value={wanted} maxlength="20" inputmode="numeric" placeholder={`e.g. ${tickets[0].ticket_id}`} required autocomplete="off" />
+              <button class="btn" type="submit">Open</button>
+            </div>
           </form>
-          <p class="muted">In a hurry? <a href="/support">Call us</a>.</p>
-        </section>
-      </div>
+          <section class="yours" aria-labelledby="yours">
+            <h2 id="yours">Your tickets</h2>
+            <ol class="tickets">{tickets.map((t) => <TicketCard ticket={t} />)}</ol>
+          </section>
+        </>
+      )}
 
-      <section class="section" aria-labelledby="yours">
-        <h2 id="yours">Your requests</h2>
-        {tickets.length === 0 ? <p>Nothing yet.</p> : (
-          <ol class="tickets">
-            {tickets.map((t) => (
-              <li class="panel">
-                <div class="top">
-                  <h3>{t.kind === 'refund' ? `Refund for order ${t.order_id}` : 'Message'}</h3>
-                  <span class="muted">{date(t.created_at)}</span>
-                </div>
-                <p class="words">{t.message}</p>
-                <p><strong>{STATUS[t.status]}</strong>{t.refunded && <>, {taka(t.refunded)} is in your <a href="/wallet">wallet</a></>}</p>
-                {t.reply && <p class="words">Support: {t.reply}</p>}
-              </li>
-            ))}
-          </ol>
-        )}
+      <section class="new" aria-labelledby="new">
+        <h2 id="new">Start a new ticket</h2>
+        <div class="cols">
+          <section class="panel" aria-labelledby="refund">
+            <h3 id="refund">Ask for a refund</h3>
+            {refundable.length === 0 ? (
+              <p>You have no delivered orders to ask about. An order that hasn’t been sent can be cancelled on <a href="/account">your account</a>.</p>
+            ) : (
+              <form method="post" action="/requests" enctype="multipart/form-data" class="form">
+                <label>Order
+                  <select name="order_id" required>
+                    {refundable.map((o) => (
+                      <option value={o.order_id} selected={o === order}>Order {o.order_id}, {date(o.order_date)}, {taka(o.amount! - o.delivery_charge)} for parts</option>
+                    ))}
+                  </select>
+                </label>
+                <label>What is wrong? <textarea name="message" maxlength="500" required>{asked ? draft : ''}</textarea></label>
+                <AttachFiles />
+                <p class="hint">A photo of the problem helps us to decide faster. The money goes to your wallet. Delivery isn’t refunded, and the points the order earned are taken back.</p>
+                <div class="actions"><button class="btn" type="submit">Ask for a refund</button></div>
+              </form>
+            )}
+          </section>
+
+          <section class="panel" aria-labelledby="help">
+            <h3 id="help">Message support</h3>
+            <form method="post" action="/requests" enctype="multipart/form-data" class="form">
+              <label>Your message <textarea name="message" maxlength="500" required>{asked ? '' : draft}</textarea></label>
+              <AttachFiles />
+              <div class="actions"><button class="btn" type="submit">Send message</button></div>
+            </form>
+            <p class="muted">In a hurry? <a href="/support">Call us</a>.</p>
+          </section>
+        </div>
       </section>
 
       <SqlNote statements={[
-        { label: 'Your requests, newest first', sql: SQL_TICKETS },
+        { label: 'Your tickets, the last one somebody wrote in first', sql: SQL_TICKETS },
         { label: 'Send a message', sql: SQL_TICKET_HELP },
+        { label: 'Save each file that comes with it', sql: SQL_TICKET_FILE_ADD },
         { label: 'Asking for a refund is one transaction: lock the order, check that it is yours and delivered', sql: SQL_ORDER_LOCK },
         { label: 'Check that you haven’t asked before', sql: SQL_TICKET_OF_ORDER },
         { label: 'Save the request', sql: SQL_TICKET_REFUND },
@@ -117,18 +136,19 @@ const STATUS = { open: 'Waiting for an answer', approved: 'Approved', rejected: 
 </Base>
 
 <script>
-  // A double click must not send a message twice.
-  const buttons = document.querySelectorAll<HTMLButtonElement>('main form button[type="submit"]');
-  document.querySelectorAll('main form').forEach((form) =>
-    form.addEventListener('submit', () => { buttons.forEach((b) => { b.disabled = true; }); }));
-  addEventListener('pageshow', () => { buttons.forEach((b) => { b.disabled = false; }); });
+  import { send_once } from '../lib/send-once';
+  send_once();
 </script>
 
 <style>
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; align-items: start; margin-top: 1.5rem; }
-  .panel { display: grid; gap: 0.8rem; }
-  .panel h2, .panel h3 { font-size: var(--fs-h3); }
-  .tickets { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
-  .top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; }
-  .words { white-space: pre-line; overflow-wrap: anywhere; max-width: 44rem; }
+  .find { margin-top: 1.5rem; gap: 0.25rem; }
+  .row { display: flex; gap: 0.5rem; }
+  .row input { min-width: 0; }
+  .yours, .new { margin-top: 2rem; }
+  h2 { margin-bottom: 1rem; }
+  h3 { font-size: var(--fs-h3); }
+  .tickets { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 1rem; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; align-items: start; }
+  .panel { display: grid; gap: 0.8rem; min-width: 0; }
+  .panel .form, .panel .form > :global(*) { min-width: 0; }
 </style>

@@ -44,7 +44,10 @@ export const SQL_KEYWORDS = new Set([
 
   // access and transactions
   'GRANT', 'REVOKE', 'TO', 'ROLE', 'OPTION',
-  'START', 'TRANSACTION', 'COMMIT', 'ROLLBACK',
+  'START', 'TRANSACTION', 'COMMIT', 'ROLLBACK', 'SAVEPOINT',
+
+  // looking around
+  'SHOW', 'TABLES', 'COLUMNS', 'DATABASES', 'DESCRIBE', 'TRUNCATE',
 ]);
 
 export const SQL_FUNCTIONS = new Set([
@@ -69,28 +72,32 @@ export function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function kindOf(groups: Record<string, string | undefined>): SqlTokenKind {
+// Lowercase words that are more often a column than a keyword here, like users.name or tutorial.text.
+const COLUMN_WORDS = new Set(['date', 'day', 'first', 'key', 'new', 'old', 'option', 'plan', 'role', 'row', 'rows', 'text', 'value', 'year']);
+
+function kindOf(groups: Record<string, string | undefined>, anyCase: boolean): SqlTokenKind {
   if (groups.comment) return 'comment';
   if (groups.string) return 'string';
   if (groups.quoted) return 'quoted';
   if (groups.param) return 'param';
   if (groups.number) return 'number';
 
-  const word = groups.word!;
-  if (SQL_FUNCTIONS.has(word)) return 'function';
+  const word = anyCase && !COLUMN_WORDS.has(groups.word!) ? groups.word!.toUpperCase() : groups.word!;
+  if (SQL_FUNCTIONS.has(word) && (!anyCase || groups.call)) return 'function';
   if (SQL_KEYWORDS.has(word)) return 'keyword';
   if (groups.call && /^[A-Z_]+$/.test(word)) return 'function'; // an unknown UPPERCASE word before "("
   return 'text';
 }
 
-export function tokenizeSql(text: string): SqlToken[] {
+/** anyCase also colours "select": for SQL that somebody types. The project's own SQL has its keywords in capitals. */
+export function tokenizeSql(text: string, anyCase = false): SqlToken[] {
   const tokens: SqlToken[] = [];
   let last = 0;
 
   for (const match of text.matchAll(TOKEN)) {
     const start = match.index!;
     if (start > last) tokens.push({ kind: 'text', text: text.slice(last, start) });
-    tokens.push({ kind: kindOf(match.groups!), text: match[0] });
+    tokens.push({ kind: kindOf(match.groups!, anyCase), text: match[0] });
     last = start + match[0].length;
   }
   if (last < text.length) tokens.push({ kind: 'text', text: text.slice(last) });
@@ -98,8 +105,8 @@ export function tokenizeSql(text: string): SqlToken[] {
   return tokens;
 }
 
-export function sqlToHtml(text: string, classes: SqlClasses): string {
-  return tokenizeSql(text)
+export function sqlToHtml(text: string, classes: SqlClasses, anyCase = false): string {
+  return tokenizeSql(text, anyCase)
     .map(({ kind, text }) => {
       const html = escapeHtml(text);
       const cls = kind === 'text' ? undefined : classes[kind];

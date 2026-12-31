@@ -2,11 +2,11 @@
 // The parts of a tutorial, two ways, with a switch (the browser remembers which):
 // a parts tray, with a compartment for each part (never an empty one: the last ones grow to fill the row), or a table, one part under the other.
 // Both are the same list, only its styles change. Under 560px there is room for one way only, so no switch.
-import type { PartRow } from '../lib/queries';
+import type { DB_TPartRow } from '../queries';
 import { keySpec, stock, taka } from '../lib/format';
 
 interface Props {
-  parts: PartRow[];
+  parts: DB_TPartRow[];
   /** How many of each part are needed, by component_id. The button adds that many. */
   quantities: Map<number, number>;
   /** Where “Add all to cart” is sent. */
@@ -18,9 +18,9 @@ const actor = Astro.locals.actor;
 const canBuy = !actor || actor.is_customer;
 const here = Astro.url.pathname + Astro.url.search;
 // “100nF ceramic capacitor, 50 V”: the part after the comma is in the specs already, except for the power of a resistor.
-const nameOf = (p: PartRow) => p.name.replace(/,.*$/, '');
-const specs = (p: PartRow) => [keySpec(p), p.kind === 'Resistor' && p.name.match(/, (.+)$/)?.[1], p.package].filter(Boolean);
-const need = (p: PartRow) => quantities.get(p.component_id) ?? 1;
+const nameOf = (p: DB_TPartRow) => p.name.replace(/,.*$/, '');
+const specs = (p: DB_TPartRow) => [keySpec(p), p.kind === 'Resistor' && p.name.match(/, (.+)$/)?.[1], p.package].filter(Boolean);
+const need = (p: DB_TPartRow) => quantities.get(p.component_id) ?? 1;
 // “Add all” leaves out the parts without enough stock, and so do its numbers.
 const ready = parts.filter((p) => p.stock_qty >= need(p));
 const pieces = ready.reduce((n, p) => n + need(p), 0);

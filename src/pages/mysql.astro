@@ -1,0 +1,346 @@
+---
+// Type SQL, press Run, see the result: the mariadb program from the terminal, as a page.
+// Only for the computer that runs the dev server.
+//   src/sql.run/sql-console.ts     runs the SQL
+//   src/sql.run/sql-terminal.ts    prints the results like the terminal
+//   src/sql.run/sql-cheatsheet.ts  the queries below the editor, by what SQL can do
+//   src/sql.run/sql-samples.ts     more of them, by topic of the shop
+//   src/sql.run/sql-editor.ts      the code box and the prompt in the history, in the browser
+import Base from '../layouts/Base.astro';
+import { SHEET } from '../sql.run/sql-cheatsheet';
+import { sql_clean } from '../sql.run/sql-clean';
+import { can_use_console, database_show, history_clear, history_show, sql_run, transaction_end, transaction_show, type T_Answer, type T_Result } from '../sql.run/sql-console';
+import { colours_html, FONT_MAX, FONT_MIN, FONT_NORMAL, line_numbers, prompt_text } from '../sql.run/sql-editor';
+import { SAMPLES } from '../sql.run/sql-samples';
+import { sql_is_clear } from '../sql.run/sql-split';
+import { terminal_print } from '../sql.run/sql-terminal';
+import '../styles/iosevka.css';
+
+const sheets = [
+  { id: 'cheatsheet', title: 'Cheat sheet', hint: 'What SQL can do.', groups: SHEET },
+  { id: 'samples', title: 'Sample queries', hint: 'Questions about our shop, by topic.', groups: SAMPLES },
+];
+
+const allowed = can_use_console(Astro.request, Astro.clientAddress);
+if (!allowed) Astro.response.status = 403;
+
+let sql = 'SELECT name, price\nFROM component\nORDER BY price DESC\nLIMIT 5;';
+let transactionize = true;
+let answer: T_Answer | undefined;
+if (allowed && Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const session = String(form.get('session') ?? ''); // the open transaction this browser knows about
+  const action = form.get('action');
+  sql = String(form.get('sql') ?? '').replace(/\r\n/g, '\n'); // a form sends every line break as \r\n
+  transactionize = form.get('transaction') === '1';
+  answer = action === 'COMMIT' || action === 'ROLLBACK' ? await transaction_end(action, session)
+    : sql_is_clear(sql) ? await history_clear()
+    : await sql_run(sql, transactionize || session !== '', session);
+}
+const open = allowed ? transaction_show() : undefined;
+const runs = allowed ? history_show() : [];
+const rows = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'}`;
+const note = (r: T_Result) =>
+  r.skipped ?? (r.table ? (r.table.has_more ? `The first ${rows(r.table.rows.length)}. There are more.` : rows(r.table.rows.length))
+    : r.changed === undefined ? 'OK' : `OK, ${rows(r.changed)} changed`);
+---
+
+<Base title="MySQL" description="Run SQL on the Electro2077 database.">
+  <h1><span class="tape page-title">MySQL</span></h1>
+  {!allowed ? (
+    <p class="flash">This page can change the whole database, so it only opens on the computer that runs the dev server: <code>localhost:4322/mysql</code>.</p>
+  ) : (
+    <>
+      <form method="post" id="console" data-mode={open ? 'open' : transactionize ? 'on' : 'off'}>
+        <div class="window code">
+          <div class="bar">
+            <span class="file">History</span>
+            <button class="clear" type="button" id="clear" title="Empty the history, same as typing clear">Clear</button>
+            <label class="size" title="Text size">
+              <span aria-hidden="true">A</span>
+              <input type="range" id="font" min={FONT_MIN} max={FONT_MAX} value={FONT_NORMAL} aria-label="Text size of the history" autocomplete="off" />
+              <span class="big" aria-hidden="true">A</span>
+            </label>
+            <fieldset class="view">
+              <legend>Show as</legend>
+              <label><input type="radio" name="view" value="table" checked autocomplete="off" />Table</label>
+              <label><input type="radio" name="view" value="terminal" autocomplete="off" />Terminal</label>
+            </fieldset>
+          </div>
+          <div id="history" data-view="table" tabindex="0" role="region" aria-label="Past commands and their results">
+            <div id="runs">
+            {runs.length === 0 && <p class="empty">What you run shows up here, the newest at the bottom. You can also type here: end with ; and press Enter.</p>}
+            {runs.map(({ id, run }) => (
+              <div class="run-block" data-run={id}>
+                <pre class="terminal" set:html={terminal_print(run)} />
+                {run.map((r) => (
+                  <section data-ran={r.sql && !r.by_page ? `${r.sql};` : undefined}>
+                    {r.sql && <pre class="ran" set:html={colours_html(r.sql).trimEnd()} />}
+                    {r.table && r.table.rows.length > 0 && (
+                      <table>
+                        <thead><tr>{r.table.columns.map((c) => <th class:list={{ num: c.is_number }}>{c.name}</th>)}</tr></thead>
+                        <tbody>
+                          {r.table.rows.map((row) => (
+                            <tr>{row.map((value, i) => <td class:list={{ num: r.table!.columns[i].is_number }}>{value ?? <span class="note">NULL</span>}</td>)}</tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                    {r.error ? <p class="error">{r.error}</p> : <p class="note">{note(r)}</p>}
+                  </section>
+                ))}
+              </div>
+            ))}
+            </div>
+            <div id="prompt">
+              <pre id="marks" aria-hidden="true" data-database={database_show()}>{prompt_text(database_show())}</pre>
+              <div class="layers">
+                <pre id="line-colours" aria-hidden="true"></pre>
+                <textarea id="line" aria-label="Type SQL here, end with ; and press Enter" rows="1" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+              </div>
+            </div>
+          </div>
+          <div id="grip" role="separator" aria-orientation="horizontal" aria-label="Height of the history" aria-controls="history" tabindex="0" title="Drag to resize, double-click to reset"></div>
+        </div>
+
+        <div class="window editor code">
+          <div class="bar">
+            <span class="file">query.sql</span>
+            <label class="switch">
+              <input type="checkbox" role="switch" name="transaction" value="1" checked={transactionize} autocomplete="off" />
+              Transactionize
+            </label>
+          </div>
+          <div class="scroll">
+            <p class="added when-on"><span class="k">START TRANSACTION</span>; <span class="c">-- sent once, before your first statement</span></p>
+            <p class="added when-open"><span class="c">-- the transaction is open, what you run now is a part of it</span></p>
+            <div class="lines">
+              <pre id="numbers" aria-hidden="true">{line_numbers(sql)}</pre>
+              <div class="layers">
+                <pre id="colours" aria-hidden="true" set:html={colours_html(sql)} />
+                <textarea id="sql" name="sql" aria-label="SQL" rows="1" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" set:text={sql} />
+              </div>
+            </div>
+          </div>
+          <div class="bar foot">
+            <button class="run" type="submit" id="run">Run</button>
+            <span class="hint">Ctrl + Enter</span>
+            <div id="decide" data-until={open?.ends_at.getTime()}>
+              {open && <input type="hidden" name="session" value={open.id} />}
+              <button type="submit" name="action" value="ROLLBACK" disabled={!open}>ROLLBACK</button>
+              <button type="submit" name="action" value="COMMIT" class="commit" disabled={!open}>COMMIT</button>
+              {open && (
+                <p>
+                  <strong>Transaction open: {open.changed}, not saved yet.</strong>
+                  <span class="hint">Undone by itself at {open.ends_at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} if you run nothing more.</span>
+                </p>
+              )}
+            </div>
+            <span class="hint when-on">Run as much as you like, then choose ROLLBACK or COMMIT at the end.</span>
+            <span class="warn when-off">No transaction: every statement is saved right away, and there is no undo.</span>
+          </div>
+        </div>
+
+        <div id="status" aria-live="polite">
+          {answer?.message && <p class:list={['flash', { error: answer.is_error }]}>{answer.message}</p>}
+        </div>
+
+        <dialog class="code" id="ask" aria-labelledby="ask-title">
+          <h2 id="ask-title">A transaction is still open</h2>
+          <p>Choose how it ends, then the history is cleared. ROLLBACK undoes your changes, COMMIT saves them.</p>
+          <div class="choices">
+            <button type="button" value="">Cancel</button>
+            <button type="button" value="ROLLBACK">ROLLBACK</button>
+            <button type="button" value="COMMIT" class="commit">COMMIT</button>
+          </div>
+        </dialog>
+
+        {sheets.map((sheet) => (
+          <details class="window code sheet" id={sheet.id} open>
+            <summary class="bar">
+              <h2 class="file">{sheet.title}</h2>
+              <span class="hint">{sheet.hint} <span class="when-unfolded">Click one to put it in the editor.</span></span>
+            </summary>
+            <div class="groups">
+              {sheet.groups.map((group) => (
+                <section>
+                  <h3>{group.title}</h3>
+                  {group.note && <p class="note">{group.note}</p>}
+                  {group.queries.map((q) => ({ name: q.name, sql: sql_clean(q.sql) })).map((q) => (
+                    <button type="button" data-sql={q.sql}>
+                      <span class="name">{q.name}</span>
+                      <span class="sql" set:html={colours_html(q.sql).trimEnd()} />
+                    </button>
+                  ))}
+                </section>
+              ))}
+            </div>
+          </details>
+        ))}
+      </form>
+    </>
+  )}
+</Base>
+
+<script>
+  import { editor_start } from '../sql.run/sql-editor';
+  editor_start();
+</script>
+
+<style>
+  form { display: grid; gap: 0.9rem; margin-top: 1.5rem; }
+  form > * { min-width: 0; }
+
+  /* The colour theme of the history and the editor: the store's ink and label tape. */
+  .code {
+    --bg: #111a24;
+    --bar: #1a2430;
+    --line: #2c3a49;
+    --text: #dbe4ec;
+    --soft: #8c9cab;
+    background: var(--bg);
+    color: var(--text);
+    font: 400 1.0625rem/1.55 'Iosevka Term Slab Web', ui-monospace, Consolas, monospace;
+    font-variant-ligatures: none;
+    font-feature-settings: 'calt' 0, 'liga' 0;
+    border-radius: var(--radius-drawer);
+    tab-size: 4;
+  }
+  .code :global(.k) { color: #f2c230; }                     /* keywords */
+  .code :global(.f) { color: #7cc4ff; }                     /* functions */
+  .code :global(.s) { color: #9fd99b; }                     /* strings */
+  .code :global(.n) { color: #ff9d76; }                     /* numbers */
+  .code :global(.c) { color: #8c9cab; font-style: italic; } /* comments */
+  .code :global(.p), .code :global(.q) { color: #d6b3ff; }  /* ? and `names` */
+
+  .window { overflow: hidden; border: 1px solid var(--line); color-scheme: dark; }
+  .window:focus-within { border-color: var(--tape); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.5rem 0.9rem; background: var(--bar); font-family: var(--font); font-size: 0.95rem; }
+  .bar:first-child { padding-block: 0; }
+  .file { align-self: stretch; margin-left: -0.9rem; padding: 0.5rem 1rem; background: var(--bg); border-top: 2px solid var(--tape); }
+  .window :focus-visible { outline-color: var(--tape); }
+  .hint { color: var(--soft); }
+
+  /* The two layers: #colours gives the size, the textarea lies on top of it. */
+  .scroll { overflow-x: auto; padding-block: 0.6rem; }
+  .lines { display: grid; grid-template-columns: auto 1fr; width: max-content; min-width: 100%; min-height: calc(6 * 1.55em); }
+  .lines pre { margin: 0; font: inherit; }
+  #numbers { position: sticky; left: 0; z-index: 1; min-width: 3.5rem; padding-right: 1rem; background: var(--bg); color: #66788a; text-align: right; user-select: none; }
+  .layers { display: grid; }
+  .layers > * { grid-area: 1 / 1; padding: 0 1rem 0 0; white-space: pre; }
+  .layers textarea {
+    display: block; width: 100%; height: 100%; margin: 0; border: 0; outline: 0; resize: none; overflow: hidden;
+    background: none; color: inherit; caret-color: var(--tape); font: inherit; letter-spacing: inherit;
+    font-variant-ligatures: inherit; font-feature-settings: inherit; tab-size: inherit;
+  }
+  form:not(.live) #colours { visibility: hidden; }
+  .live .layers textarea { color: transparent; }
+  .layers textarea::selection { background: rgb(124 196 255 / 0.3); }
+
+  /* The lines the page adds around your SQL */
+  .added { max-width: none; padding-left: 3.5rem; white-space: pre; opacity: 0.75; user-select: none; }
+  form:not([data-mode='on']) .when-on, form:not([data-mode='open']) .when-open, form:not([data-mode='off']) .when-off { display: none; }
+  .warn { color: #ffb4a2; }
+
+  /* ROLLBACK and COMMIT. Grey as long as no transaction is open. */
+  #decide { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+  #decide p { max-width: none; }
+  #decide strong { margin-right: 0.5rem; }
+  .clear { padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: var(--radius-small); background: none; color: var(--text); font: inherit; cursor: pointer; }
+  .clear:hover { background: #35475a; }
+  .bar:first-child .clear { padding-block: 0.15rem; }
+  :is(#decide, #ask) button { font: inherit; font-weight: 700; padding: 0.35rem 1rem; border: 1px solid #8c9cab; border-radius: var(--radius-small); background: none; color: var(--text); cursor: pointer; }
+  :is(#decide, #ask) button:hover:not(:disabled) { background: #35475a; }
+  :is(#decide, #ask) .commit:not(:disabled) { background: #3f9a66; border-color: #3f9a66; color: #fff; }
+  :is(#decide, #ask) .commit:hover:not(:disabled) { background: #37875a; }
+
+  /* The question when you clear while a transaction is open */
+  #ask { max-width: min(30rem, 100vw - 2rem); margin: auto; padding: 1.2rem 1.4rem; border: 1px solid var(--line); border-top: 2px solid var(--tape); background: var(--bar); font-family: var(--font); color-scheme: dark; }
+  #ask::backdrop { background: rgb(17 26 36 / 0.55); }
+  #ask h2 { margin: 0 0 0.4rem; color: inherit; font: 700 1.2rem/1.3 var(--font); }
+  #ask p { margin: 0; color: var(--text); }
+  #ask .choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.6rem; margin-top: 1.2rem; }
+  #ask button:first-child { border-color: transparent; font-weight: 400; }
+  #ask :focus-visible { outline-color: var(--tape); }
+  #decide button:disabled { border-color: var(--line); color: #66788a; cursor: default; }
+
+  .run { font: inherit; font-weight: 700; padding: 0.4rem 1.1rem; border: 0; border-radius: var(--radius-small); background: var(--tape); color: var(--ink); cursor: pointer; }
+  .run:disabled { opacity: 0.6; cursor: wait; }
+  .switch { display: inline-flex; align-items: center; gap: 0.5rem; margin-left: auto; padding-block: 0.4rem; font-weight: 650; cursor: pointer; }
+  .switch input {
+    appearance: none; width: 2.2rem; height: 1.2rem; margin: 0; padding: 0.15rem; border-radius: 1rem;
+    background: #4a5a6a; cursor: pointer; transition: background 0.15s;
+  }
+  .switch input::before { content: ''; display: block; width: 0.9rem; height: 0.9rem; border-radius: 50%; background: #fff; transition: translate 0.15s; }
+  .switch input:checked { background: #3f9a66; }
+  .switch input:checked::before { translate: 1rem; }
+
+  fieldset { display: flex; align-items: center; margin: 0; padding: 0; border: 0; min-width: 0; }
+  legend { float: left; padding: 0 0.5rem 0 0; color: var(--soft); }
+  fieldset label { position: relative; padding: 0.3rem 0.7rem; border: 1px solid var(--line); color: var(--soft); cursor: pointer; }
+  fieldset label + label { border-left: 0; }
+  fieldset label:has(:checked) { background: #35475a; color: #fff; font-weight: 650; }
+  fieldset label:has(:focus-visible) { outline: 3px solid var(--tape); outline-offset: 1px; z-index: 1; }
+  fieldset input { position: absolute; opacity: 0; pointer-events: none; }
+  .view { margin-left: auto; }
+
+  /* The history. This box is the only thing that scrolls, in both directions. The tables in it have no scrollbar of their own. */
+  #history { position: relative; height: clamp(12rem, 38vh, 32rem); overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-color: #4a5a6a var(--bg); }
+  #history:focus-visible, #grip:focus-visible { outline-offset: -3px; }
+  #grip { display: grid; place-items: center; height: 0.9rem; background: var(--bar); cursor: ns-resize; touch-action: none; user-select: none; }
+  #grip::before { content: ''; width: 3rem; height: 3px; border-radius: 2px; background: #66788a; }
+  #grip:hover::before, #grip:active::before { background: var(--tape); }
+  .size { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; color: var(--soft); font-size: 0.85rem; }
+  .size .big { font-size: 1.25rem; }
+  .size input { width: 8rem; margin: 0; accent-color: var(--tape); cursor: pointer; }
+  .size + .view { margin-left: 0; }
+  form:not(.live) :is(#grip, .size, .clear, #prompt) { display: none; }
+
+  /* The line you type in, under the past runs. It has the two layers of the editor, and the same line height as the terminal. */
+  #prompt { display: grid; grid-template-columns: auto 1fr; width: max-content; min-width: 100%; padding: 0 1.1rem 0.8rem; line-height: 1.35; cursor: text; }
+  #prompt pre { margin: 0; font: inherit; }
+  #marks { color: #6fcf97; user-select: none; }
+  #history[data-view='table'] #prompt { padding-top: 0.8rem; border-top: 1px solid var(--line); }
+  .run-block { width: max-content; min-width: 100%; padding: 0.8rem 1.1rem; }
+  #history[data-view='table'] .run-block + .run-block { border-top: 1px solid var(--line); }
+  #history[data-view='terminal'] .run-block + .run-block { padding-top: 0; }                                  /* the runs look like one terminal */
+  #history[data-view='table'] .terminal, #history[data-view='terminal'] section { display: none; }
+  .terminal, .ran { margin: 0; font: inherit; }
+  .terminal { line-height: 1.35; padding-bottom: 0.55em; }
+  .terminal :global(.prompt) { color: #6fcf97; font-style: normal; } /* normal: an arrow can stand inside a comment */
+  .terminal :global(.soft) { color: var(--soft); }
+  .terminal :global(.failed) { color: #ffb4a2; }
+  section + section { margin-top: 1rem; }
+  table { width: auto; margin-block: 0.4rem; background: none; border-color: var(--line); font-family: var(--font); line-height: 1.4; }
+  th, td { border-color: var(--line); }
+  th { background: var(--bar); color: var(--soft); font-size: 0.9em; }
+  td { padding-block: 0.3rem; white-space: pre-wrap; max-width: 40rem; }
+  .note, .empty { color: var(--soft); font-family: var(--font); }
+  .empty { padding: 0.8rem 1.1rem; }
+  .error:not(.flash) { color: #ffb4a2; max-width: 60rem; overflow-wrap: anywhere; }
+  #status:empty { display: none; }
+  #status .flash { margin: 0; }
+
+  /* The cheat sheet and the sample queries: groups in columns, every query is a button. The bar folds them. */
+  .sheet summary { list-style: none; cursor: pointer; user-select: none; }
+  .sheet summary::-webkit-details-marker { display: none; }
+  .sheet summary::after { content: ''; width: 0.5rem; height: 0.5rem; margin: 0 0.3rem 0 auto; border: solid var(--soft); border-width: 0 2px 2px 0; rotate: 45deg; }
+  .sheet[open] summary::after { rotate: 225deg; }
+  .sheet summary:hover::after { border-color: var(--tape); }
+  .sheet summary:focus-visible { outline-offset: -3px; }
+  .sheet:not([open]) .when-unfolded { display: none; }
+  .sheet h2 { margin-block: 0; font: inherit; color: inherit; }
+  .groups { columns: 22rem; column-gap: 1.5rem; padding: 0.9rem 1.1rem 0; }
+  #samples .groups { columns: 2 22rem; } /* at most two, these queries are longer */
+  .groups section { margin: 0 0 1.2rem; }
+  .groups h3 { margin: 0 0 0.3rem; color: var(--tape); font: 700 1.05rem/1.3 var(--font); break-after: avoid; }
+  .groups .note { margin: 0 0 0.3rem; font-size: 0.95rem; }
+  .groups button {
+    display: block; width: calc(100% + 1.2rem); margin-inline: -0.6rem; padding: 0.35rem 0.6rem; border: 0; border-radius: var(--radius-small);
+    background: none; color: inherit; font: inherit; font-size: 0.85rem; line-height: 1.4; text-align: left; cursor: pointer; break-inside: avoid;
+  }
+  .groups button:hover { background: var(--bar); }
+  .groups button:focus-visible { outline-offset: -3px; }
+  .groups .name { display: block; color: var(--soft); font-family: var(--font); font-size: 0.95rem; }
+  .groups .sql { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

@@ -1,0 +1,197 @@
+---
+// One ticket: how far it is, the whole conversation with its files, and a box to write back.
+// The customer who asked and the staff see the same page. Staff also decide about a refund here.
+import Base from '../../layouts/Base.astro';
+import AttachFiles from '../../components/AttachFiles.astro';
+import SqlNote from '../../components/SqlNote.astro';
+import { paragraph, text } from '../../lib/forms';
+import { date, taka } from '../../lib/format';
+import { size_text, TOO_BIG, upload_too_big, uploads_read } from '../../lib/uploads';
+import {
+  decideRefund, replyTicket, ticketFiles, ticketFind, ticketMessages,
+  SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT, SQL_POINTS_LOCK, SQL_POINTS_TAKE, SQL_STOCK_RETURN, SQL_TICKET_CLOSE, SQL_TICKET_FILE_ADD,
+  SQL_TICKET_FILE_COUNT, SQL_TICKET_FILES, SQL_TICKET_FIND, SQL_TICKET_LOCK, SQL_TICKET_MESSAGE_ADD, SQL_TICKET_MESSAGES, SQL_TICKET_REOPEN, SQL_WALLET_REFUND,
+} from '../../queries';
+
+const actor = Astro.locals.actor;
+if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+
+const id = /^\d{1,9}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : 0;
+let ticket = await ticketFind(id, actor);
+if (!ticket) return Astro.rewrite('/404');
+const isMine = ticket.customer_id === actor.user_id; // staff who ask something are the customer in their own ticket
+
+let error = '';
+let draft = '';
+if (Astro.request.method === 'POST') {
+  Astro.response.status = 400;
+  if (upload_too_big(Astro.request)) {
+    Astro.response.status = 413;
+    error = TOO_BIG;
+  } else {
+    const form = await Astro.request.formData();
+    const to = text(form, 'to', 10);
+    const uploads = await uploads_read(form);
+    draft = paragraph(form, 'message', 2000);
+    if (uploads.error) error = `${uploads.error} Pick your files again.`;
+    else if (to === 'approved' || to === 'rejected') {
+      if (to === 'rejected' && !draft) error = 'Write why you reject it.';
+      else {
+        const result = await decideRefund(id, actor, { status: to, reply: draft, files: uploads.files, restock: form.get('restock') === 'on' });
+        if (result === 'ok') return Astro.redirect(`/requests/${id}#last`, 303);
+        Astro.response.status = 409;
+        error = result === 'full' ? 'This ticket is full of files. Send your message without one.'
+          : 'Nothing was changed. This refund is already decided, or it isn’t yours to decide.';
+      }
+    } else if (!draft && uploads.files.length === 0) error = 'Write something or pick a file.';
+    else {
+      const result = await replyTicket(id, actor, draft, uploads.files);
+      if (result === 'ok') return Astro.redirect(`/requests/${id}#last`, 303);
+      Astro.response.status = 409;
+      error = result === 'full' ? 'This ticket is full of files. Send your message without one.' : 'That didn’t work. Load the page again.';
+    }
+    ticket = (await ticketFind(id, actor)) ?? ticket;
+  }
+}
+
+const [replies, files] = await Promise.all([ticketMessages(id), ticketFiles(id)]);
+const customer = [ticket.first_name, ticket.last_name].filter(Boolean).join(' ');
+const messages = [
+  { message_id: null, user_id: ticket.customer_id, first_name: ticket.first_name, body: ticket.message, sent_at: ticket.created_at },
+  ...replies,
+].map((m) => {
+  const fromCustomer = m.user_id === ticket.customer_id;
+  return {
+    ...m,
+    // Your side is on the right. Every staff member is on the same side, also in a colleague's ticket.
+    mine: fromCustomer === isMine,
+    who: m.user_id === actor.user_id ? 'You' : fromCustomer ? customer : isMine ? 'Support' : `${m.first_name} (staff)`,
+    files: files.filter((f) => f.message_id === m.message_id),
+  };
+});
+
+const isRefund = ticket.kind === 'refund';
+const isDecided = isRefund && ticket.status !== 'open';
+const steps = ['Sent', isDecided ? (ticket.status === 'approved' ? 'Approved' : 'Rejected') : isRefund ? 'Decision' : 'Answered'];
+const at = ticket.status === 'open' ? 0 : 1;
+const turn = ticket.waits_for_staff ? (isMine ? 'Waiting for support.' : 'The customer is waiting for you.')
+  : isDecided || !isRefund ? (isMine ? 'Something else? Write back below.' : 'The customer has your answer.')
+  : isMine ? 'Support asked you something.' : 'Waiting for the customer.';
+const when = (s: string) => `${date(s)}, ${s.slice(11, 16)}`;
+const title = isRefund ? `Refund for order ${ticket.order_id}` : 'Support message';
+---
+
+<Base title={`Ticket ${id}`}>
+  <p class="back"><a href={isMine ? '/requests' : '/staff/requests'}>{isMine ? 'All your tickets' : 'All tickets'}</a></p>
+  <h1 class="tape page-title">Ticket {id}</h1>
+
+  <section class="panel state" aria-label="How far it is">
+    <h2>{title}</h2>
+    {!isMine && <p class="words"><strong>{customer}</strong>, {ticket.email}</p>}
+    <ol class="steps">
+      {steps.map((step, i) => (
+        <li class:list={{ done: i <= at, no: i <= at && step === 'Rejected' }} aria-current={i === at ? 'step' : undefined}>
+          {step}{i > at && <span class="visually-hidden"> (not yet)</span>}
+        </li>
+      ))}
+    </ol>
+    <p>
+      {turn}
+      {ticket.refunded && (isMine ? <> {taka(ticket.refunded)} is in your <a href="/wallet">wallet</a>.</> : ` ${taka(ticket.refunded)} was refunded.`)}
+    </p>
+  </section>
+
+  <ol class="talk" aria-label="Conversation">
+    {messages.map((m, i) => (
+      <li class:list={['panel', { mine: m.mine }]} id={i === messages.length - 1 ? 'last' : undefined}>
+        <p class="by"><strong>{m.who}</strong> <time datetime={m.sent_at.replace(' ', 'T')}>{when(m.sent_at)}</time></p>
+        {m.body && <p class="words">{m.body}</p>}
+        {m.files.length > 0 && (
+          <ul class="files">
+            {m.files.map((f) => f.type.startsWith('image/') ? (
+              <li><a href={`/requests/file/${f.file_id}`} target="_blank"><img src={`/requests/file/${f.file_id}`} alt={f.name} loading="lazy" /></a></li>
+            ) : (
+              <li class="doc"><a href={`/requests/file/${f.file_id}`} target="_blank">{f.name}</a> <span class="muted">{size_text(f.size)}</span></li>
+            ))}
+          </ul>
+        )}
+      </li>
+    ))}
+  </ol>
+
+  <section class="reply" aria-labelledby="write">
+    <h2 id="write">Write back</h2>
+    {error && <p class="flash error" role="alert">{error}</p>}
+    <form method="post" action={`/requests/${id}#write`} enctype="multipart/form-data" class="form">
+      <label>Your message <textarea name="message" maxlength="2000">{draft}</textarea></label>
+      <AttachFiles />
+      <div class="actions"><button class="btn" type="submit">Send</button></div>
+      {isRefund && !isDecided && !isMine && (
+        <fieldset>
+          <legend>Decide the refund</legend>
+          <p class="hint">Approving puts {taka(ticket.parts_paid ?? 0)} in the customer’s wallet and takes back the points the order earned. Points they already used come off the refund. Your message above goes with it. You need one to reject.</p>
+          <label class="check"><input type="checkbox" name="restock" /> The parts came back and can be sold again</label>
+          <div class="actions">
+            <button class="btn" type="submit" name="to" value="approved">Approve</button>
+            <button class="btn danger" type="submit" name="to" value="rejected">Reject</button>
+          </div>
+        </fieldset>
+      )}
+    </form>
+  </section>
+
+  <SqlNote statements={[
+    { label: 'The ticket. You only get it if it is yours, or if you are staff', sql: SQL_TICKET_FIND },
+    { label: 'The conversation, oldest first', sql: SQL_TICKET_MESSAGES },
+    { label: 'Its files, without what is in them', sql: SQL_TICKET_FILES },
+    { label: 'Writing back is one transaction: lock the ticket', sql: SQL_TICKET_LOCK },
+    { label: 'Count the files it has', sql: SQL_TICKET_FILE_COUNT },
+    { label: 'Save the message', sql: SQL_TICKET_MESSAGE_ADD },
+    { label: 'Save each file', sql: SQL_TICKET_FILE_ADD },
+    { label: 'A support message opens again when the customer writes back', sql: SQL_TICKET_REOPEN },
+    { label: 'It is answered when staff write back. The same command saves a refund decision', sql: SQL_TICKET_CLOSE },
+    ...(isRefund && !isMine ? [
+      { label: 'For an approved refund: lock the customer and read their points', sql: SQL_POINTS_LOCK },
+      { label: 'Lock the parts, if they go back in stock', sql: SQL_ORDER_PARTS_LOCK },
+      { label: 'What was paid, and the points it earned', sql: SQL_ORDER_PAYMENT },
+      { label: 'Take the points back', sql: SQL_POINTS_TAKE },
+      { label: 'Put the money in the wallet', sql: SQL_WALLET_REFUND },
+      { label: 'Put the parts back in stock', sql: SQL_STOCK_RETURN },
+    ] : []),
+  ]} />
+</Base>
+
+<script>
+  import { send_once } from '../../lib/send-once';
+  send_once();
+</script>
+
+<style>
+  .back { margin-bottom: 0.8rem; }
+  h2 { font-size: var(--fs-h3); }
+  .state { margin-top: 1.5rem; max-width: 44rem; display: grid; gap: 0.8rem; }
+  .words { white-space: pre-line; overflow-wrap: anywhere; }
+
+  .steps { list-style: none; margin: 0; padding: 0; position: relative; max-width: 20rem; display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.3rem; }
+  .steps li { border-top: 5px solid var(--steel-deep); padding-top: 0.3rem; font-size: var(--fs-small); color: var(--ink-soft); }
+  .steps .done { border-color: var(--ok); color: var(--ink); }
+  .steps .no { border-color: var(--out); }
+  .steps [aria-current] { font-weight: 700; }
+
+  /* Your messages stand on the right, the others on the left. */
+  .talk { list-style: none; margin: 1.5rem 0 0; padding: 0; max-width: 44rem; display: grid; gap: 0.8rem; }
+  .talk > li { justify-self: start; min-width: 0; max-width: min(34rem, 88%); padding: 0.8rem 1.1rem; display: grid; gap: 0.5rem; scroll-margin: 4rem; }
+  .talk > .mine { justify-self: end; background: #fdf3cf; border-color: #dfc877; }
+  .by { font-size: 0.9rem; }
+  .by time { margin-left: 0.4rem; color: var(--ink-soft); }
+  .files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.6rem; }
+  .files a { overflow-wrap: anywhere; }
+  .files img { display: block; max-width: 100%; height: 9rem; object-fit: cover; border: 1px solid var(--steel-deep); border-radius: var(--radius-small); }
+  .doc { padding: 0.4rem 0.7rem; border: 1px solid var(--steel-deep); border-radius: var(--radius-small); background: var(--face); }
+
+  .reply { margin-top: 2rem; }
+  .reply h2 { margin-bottom: 0.8rem; }
+  .form { max-width: 44rem; }
+  .form .check { display: flex; align-items: center; gap: 0.6rem; }
+  .form .check input { width: auto; margin: 0; }
+</style>

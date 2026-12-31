@@ -1,7 +1,7 @@
 // Every table on the "Relational Schema (8A)" page of the diagram, by area.
 // "*" marks a primary key column and "> TABLE" a foreign key.
-// Whether a table is built is read from db/schema.tables.sql, so nothing here needs updating for that.
-import { sourceFile } from '../../lib/source-files';
+// Whether a table is built is read from db.init/schema.tables.*.sql, so nothing here needs updating for that.
+import { root } from '../../lib/source-files';
 
 const diagram = {
   'Catalogue': `
@@ -47,9 +47,17 @@ const diagram = {
     FEATURES: tutorial_id* > TUTORIAL, project_id* > PROJECT`,
 };
 
-// These two are reserved words in SQL, so the database uses another name.
-const SQL_NAME: Record<string, string> = { USER: 'users', ORDER: 'orders' };
-const sql = sourceFile('db/schema.tables.sql')?.text ?? '';
+// The database uses another name for these: the first two are reserved words in SQL, the other two say more this way.
+const SQL_NAME: Record<string, string> = {
+  USER: 'users',
+  ORDER: 'orders',
+  COMPONENT_NEEDED: 'tutorial_components',
+  FEATURES: 'tutorial_featured_in',
+};
+const sql = (root.folders.find((f) => f.name === 'db.init')?.files ?? [])
+  .filter((f) => f.name.includes('schema.tables.'))
+  .map((f) => f.text)
+  .join('\n');
 const inDatabase = new Set([...sql.matchAll(/^CREATE TABLE (\w+)/gm)].map((m) => m[1]));
 
 export const areas = Object.entries(diagram).map(([name, lines]) => {

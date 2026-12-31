@@ -7,8 +7,8 @@ import { date, taka } from '../lib/format';
 import {
   convertPoints, rewardPoints, TAKA_FOR_POINT, TAKA_PER_POINT, topUp, TOP_UP_MAX, TOP_UP_MIN, TOP_UPS, walletBalance, walletEntries,
   SQL_POINTS, SQL_POINTS_LOCK, SQL_POINTS_TAKE, SQL_WALLET_ADD, SQL_WALLET_BALANCE, SQL_WALLET_ENTRIES,
-  type WalletEntry,
-} from '../lib/queries';
+  type DB_TWalletEntry,
+} from '../queries';
 
 const actor = Astro.locals.actor;
 if (!actor) return Astro.redirect('/login?next=/wallet');
@@ -46,7 +46,7 @@ const [balance, points, entries] = actor.is_customer
   ? await Promise.all([walletBalance(actor.user_id), rewardPoints(actor.user_id), walletEntries(actor.user_id)])
   : [0, 0, []];
 const message = { added: 'The money is in your wallet.', points: 'Your points are now money in your wallet.' }[Astro.url.searchParams.get('done') ?? ''];
-const label = (e: WalletEntry) =>
+const label = (e: DB_TWalletEntry) =>
   e.source === 'order' ? `Paid for order ${e.order_id}` : e.source === 'refund' ? `Refund for order ${e.order_id}` : e.source === 'points' ? 'Reward points' : `Added with ${TOP_UPS[e.source]}`;
 ---
 

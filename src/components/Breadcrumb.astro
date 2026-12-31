@@ -1,45 +1,102 @@
 ---
-import type { Crumb } from '../lib/queries';
+import type { DB_TCrumb } from '../queries';                
+    // import "type" ==> only the declarations, nothing is loaded while the code runs
 
-interface Props {
-  path: Crumb[];
-  /** Link the last crumb too (true on component pages, where the page itself is not a category). */
-  linkLast?: boolean;
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  BREADCRUMB:  All drawers / Sensors / Temperature     │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * 1. The page gives us `path`, the categories from the top one down to the current one.
+ * 2. crumb_links_make() decides which of them are links.
+ * 3. The HTML below only draws that list.
+ *
+ * On a category page, the last crumb is the page you are on, so it's plain text.
+ * On a component page, the last crumb is the category of that part, so it has to be a link too. That's what linkLast is for.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    path:      DB_TCrumb[];
+    linkLast?: boolean;                                     // not given ==> false
+};
+
+type T_CrumbLink = {
+    name: string;
+    href: null | string;                                    // null ==> the page you are on, no link
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+function crumb_links_make(path: DB_TCrumb[], link_last: boolean): T_CrumbLink[]
+{
+    const links: T_CrumbLink[] = [];
+
+    for (let i: number = 0; i < path.length; i++) {
+        const crumb:   DB_TCrumb = path[i];
+        const is_last: boolean   = (i === path.length - 1);
+
+        if (is_last && !link_last) {
+            links.push({ name: crumb.name, href: null });
+        }
+        else {
+            links.push({ name: crumb.name, href: '/category/' + crumb.category_id });
+        }
+    }
+    return links;
 }
 
-const { path, linkLast = false } = Astro.props;
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Breadcrumb
+
+const props: Props         = Astro.props;
+const links: T_CrumbLink[] = crumb_links_make(props.path, props.linkLast === true);
 ---
 
 <nav aria-label="Breadcrumb">
-  <ol>
-    <li><a href="/">All drawers</a></li>
-    {path.map((c, i) => {
-      const last = i === path.length - 1;
-      return (
-        <li>
-          {last && !linkLast
-            ? <span aria-current="page">{c.name}</span>
-            : <a href={`/category/${c.category_id}`}>{c.name}</a>}
-        </li>
-      );
-    })}
-  </ol>
+    <ol>
+        <li><a href="/">All drawers</a></li>
+        {links.map((link: T_CrumbLink) => (
+            <li>
+                {link.href === null
+                    ? <span aria-current="page">{link.name}</span>
+                    : <a href={link.href}>{link.name}</a>}
+            </li>
+        ))}
+    </ol>
 </nav>
 
 <style>
-  ol {
-    list-style: none;
-    margin: 0 0 1.25rem;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    font-size: 0.95rem;
-  }
-  li + li::before {
-    content: '/';
-    color: var(--ink-soft);
-    margin-right: 0.35rem;
-  }
-  [aria-current] { color: var(--ink-soft); }
+    ol {
+        list-style: none;
+        margin: 0 0 1.25rem;
+        padding: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        font-size: 0.95rem;
+    }
+    li + li::before {
+        content: '/';
+        color: var(--ink-soft);
+        margin-right: 0.35rem;
+    }
+    [aria-current] {
+        color: var(--ink-soft);
+    }
 </style>

@@ -9,7 +9,7 @@ import {
   educator, educatorTutorials, SQL_EDUCATOR, SQL_EDUCATOR_TUTORIALS,
   cancelOrder, courierName, customerOrders, METHODS, rewardPoints, SQL_ORDER_LINES, SQL_ORDERS, SQL_POINTS, SQL_WALLET_BALANCE, walletBalance,
   SQL_CART_LOCK, SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT, SQL_ORDER_STATUS, SQL_STOCK_RETURN, SQL_WALLET_REFUND,
-} from '../lib/queries';
+} from '../queries';
 
 const actor = Astro.locals.actor;
 if (!actor) return Astro.redirect('/login?next=/account');
@@ -74,7 +74,7 @@ const STATUS = { pending: 'Pending', shipped: 'Shipped', delivered: 'Delivered',
       <a href="/wallet">Wallet</a>
       <span>{taka(balance)}</span>
       <span>{points.toLocaleString('en-IN')} reward points</span>
-      <a href="/requests">Refunds and support requests</a>
+      <a href="/requests">Support tickets and refunds</a>
     </p>
   )}
 
@@ -157,7 +157,7 @@ const STATUS = { pending: 'Pending', shipped: 'Shipped', delivered: 'Delivered',
                 </details>
               )}
               {o.status === 'delivered' && !o.refund_status && o.method && (
-                <span class="to"><a href={`/requests?order=${o.order_id}`}>Ask for a refund<span class="visually-hidden"> for order {o.order_id}</span></a></span>
+                <span class="to"><a href={`/requests?order=${o.order_id}#refund`}>Ask for a refund<span class="visually-hidden"> for order {o.order_id}</span></a></span>
               )}
             </header>
             <table>

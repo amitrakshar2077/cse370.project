@@ -1,6 +1,6 @@
 /* SQL syntax colours, from REYNEP's GitHub Dark theme
    (BRAC/.rey/.astro.220/src/code.themes/rey.github.dark.json).
-   Class names come from src/lib/sql-highlight.ts via SqlNote.astro. */
+   Class names come from src/sql.run/sql-highlight.ts via SqlNote.astro. */
 
 .sql-code {
   display: block;

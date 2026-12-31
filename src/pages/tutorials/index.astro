@@ -5,7 +5,7 @@ import '@fontsource-variable/source-serif-4/index.css';
 import '../../styles/paper.css';
 import SqlNote from '../../components/SqlNote.astro';
 import Toc from '../../components/Toc.astro';
-import { SQL_TUTORIALS, tutorials, type TutorialRow } from '../../lib/queries';
+import { SQL_TUTORIALS, tutorials, type DB_TTutorialRow } from '../../queries';
 import { taka } from '../../lib/format';
 import { prose } from '../../lib/prose';
 import { youtubeId } from '../../lib/video';
@@ -29,7 +29,7 @@ const cards = (await tutorials()).map((t) => {
 type Card = (typeof cards)[number];
 
 // One section for each board, the fullest first, then the tutorials that need none.
-const byBoard = new Map<TutorialRow['board'], Card[]>();
+const byBoard = new Map<DB_TTutorialRow['board'], Card[]>();
 for (const c of cards) byBoard.set(c.board, [...(byBoard.get(c.board) ?? []), c]);
 const groups = [...byBoard]
   .sort(([a, x], [b, y]) => Number(a === null) - Number(b === null) || y.length - x.length)

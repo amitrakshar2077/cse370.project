@@ -1,6 +1,6 @@
 // The six COMPONENT subtypes and their own columns. One list drives both the "add a part"
 // form and the INSERT, so only these table and column names can ever reach the SQL.
-import type { Kind } from './queries';
+import type { DB_TKind } from '../queries';
 
 export interface SubField {
   name: string;
@@ -10,7 +10,7 @@ export interface SubField {
   max: number;
 }
 
-export const SUBTYPES: Record<Kind, { table: string; fields: SubField[] }> = {
+export const SUBTYPES: Record<DB_TKind, { table: string; fields: SubField[] }> = {
   Resistor: {
     table: 'resistor',
     fields: [
@@ -55,4 +55,4 @@ export const SUBTYPES: Record<Kind, { table: string; fields: SubField[] }> = {
   },
 };
 
-export const KINDS = Object.keys(SUBTYPES) as Kind[];
+export const KINDS = Object.keys(SUBTYPES) as DB_TKind[];

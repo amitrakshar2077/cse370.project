@@ -1,4 +1,4 @@
-import type { PartRow } from './queries';
+import type { DB_TPartRow } from '../queries';
 
 const trim = (n: number) => Number(n.toPrecision(4)).toString();
 
@@ -24,7 +24,7 @@ export function farads(uF: number) {
 }
 
 /** The one spec a buyer compares first, per subtype. */
-export function keySpec(p: PartRow): string {
+export function keySpec(p: DB_TPartRow): string {
   switch (p.kind) {
     case 'Resistor':
       return `${ohms(p.resistance!)}, ±${trim(p.tolerance!)}%`;
@@ -44,7 +44,7 @@ export function keySpec(p: PartRow): string {
 }
 
 /** Subtype attributes as label/value pairs, using the column names' meaning. */
-export function specRows(p: PartRow): [string, string][] {
+export function specRows(p: DB_TPartRow): [string, string][] {
   switch (p.kind) {
     case 'Resistor':
       return [['Resistance', ohms(p.resistance!)], ['Tolerance', `±${trim(p.tolerance!)}%`]];

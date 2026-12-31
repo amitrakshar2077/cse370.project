@@ -36,15 +36,17 @@ npm run dev          # http://localhost:4322, and on your Wi-Fi at http://<this 
 | `/projects`, `/projects/:id` | Every project with its cost; one project with its tools, parts, steps, cost today and a year ago, the project it is based on, and the tutorials for it. `?builds=3` multiplies the parts and costs, and “Add all to cart” adds that many. Projects are added in the database |
 | `/wallet` | Customers only. Wallet balance and history, add money (simulated), turn reward points into money |
 | `/support` | Phone number and email address, with links to tracking and requests |
-| `/requests` | Customers only. Ask for a refund of a delivered order (`?order=`), send support a message, see the answers |
+| `/requests` | Customers only. Ask for a refund of a delivered order (`?order=`), send support a message, both with files. Lists your tickets, and opens one by its number (`?ticket=`) |
+| `/requests/:id` | One ticket: the conversation, its files, and a box to write back. For the customer who asked and for staff, who also approve or reject a refund here |
+| `/requests/file/:id` | One file of a ticket, for the same people |
 | `/staff` | Staff only. Stock of every part, low-stock filter, latest restocks |
 | `/staff/orders` | Staff only. Orders to send or deliver, with the customer's phone numbers, mark them shipped, then delivered (cash is then marked paid and the customer gets reward points) |
-| `/staff/requests` | Staff only. Approve or reject refund requests, answer support messages |
+| `/staff/requests` | Staff only. The customers' tickets: the ones to answer, and the answered ones |
 | `/staff/new` | Staff only. Add a part and its one subtype row |
 | `/staff/component/:id` | Staff only. Log a restock, edit the part's details, see its restock history |
 | `/wip` | What is left to build, on one screen, with short notes under it (`src/wip/notes/*.mdx`). The list is `src/wip/todo.md` and the look is `src/wip/settings.json`. On the computer running the dev server you can tick, add, rename (double-click) and delete steps, pick what to do now, set due dates and tag who worked on an item |
 | `/wip/old` | The longer first plan: design, tables, notes and change log. Files are in `src/wip/old/` and `src/wip/log/` |
-| `/code`, `/code/:path` | Public, read-only view of the files in `db/` and `src/` as a folder tree, with copy, download and links to a line (`#L40`) |
+| `/code`, `/code/:path` | Public, read-only view of the files in `db.init/` and `src/` as a folder tree, with copy, download and links to a line (`#L40`) |
 | `/suppliers`, `/suppliers/:id` | Staff only. Suppliers, their brands and the parts they can supply, deliveries from them |
 
 `/component/:id` also shows reviews. Customers can post, change or delete their own review there.
@@ -53,8 +55,11 @@ Each page has a "SQL behind this page" section at the bottom that shows the exac
 
 ## Database
 
-- `db/schema.tables.sql`: the tables for CATEGORY, COMPONENT, COMPONENT_IMAGE, PIN, PRICE_HISTORY and the six component subtypes (RESISTOR, CAPACITOR, IC, MICROCONTROLLER, SENSOR, MODULE).
-- `db/components.sql`: the 32 COMPONENT rows. `db/data.sql`: 22 categories, subtypes, pins and price history. Prices are in taka.
+`db.init/` is only the starting point: `npm run db:reset` builds the database from it. The site saves accounts, orders and changes in MariaDB, never in these files.
+
+- `db.init/schema.tables.sql`: makes the empty database, and lists the files with the tables in the order they run: `components`, `people`, `suppliers`, `cart.orders`, `project.tutorials`, then the tables that are not in the ER diagram, in files that start with `ext.`: `people.session`, `people.wallet`, `support`, `project.tutorials`. A new file also goes in the list in `scripts/db.reset.mjs`.
+- `db.init/schema.tables.components.sql`: the tables for CATEGORY, COMPONENT, COMPONENT_IMAGE, PIN, PRICE_HISTORY and the six component subtypes (RESISTOR, CAPACITOR, IC, MICROCONTROLLER, SENSOR, MODULE).
+- `db.init/data.components.sql`: the 32 COMPONENT rows. `db.init/data.sql`: 22 categories, subtypes, pins and price history. Prices are in taka.
 - The subtypes are a disjoint, total specialization: each component has exactly one subtype row.
 - Trigger `trg_component_price_log` adds a PRICE_HISTORY row whenever a component's price changes.
 - Category pages use recursive CTEs (`WITH RECURSIVE`) to walk the category tree.
@@ -62,7 +67,7 @@ Each page has a "SQL behind this page" section at the bottom that shows the exac
 ### Phase 2 tables
 
 - USERS (the diagram's USER; `USER` is a reserved word), CUSTOMER, STAFF and EDUCATOR share `user_id` as an overlapping specialization. Registering makes a customer; staff and educators are added in the database.
-- TUTORIAL: written by one educator, who can't be deleted while they have tutorials. `video_url` is optional; YouTube videos play on the page, other sites get a link (`src/lib/video.ts`). TUTORIAL_EXTRA (not in the ER diagram) lists what this shop doesn't sell, with an estimated price. COMPONENT_NEEDED (m:n) lists the parts a tutorial uses; its `quantity` is not in the ER diagram, but the cost table needs it. The cost is derived from today’s prices, never stored. FEATURES (m:n) links a tutorial to the projects it is for.
+- TUTORIAL: written by one educator, who can't be deleted while they have tutorials. `video_url` is optional; YouTube videos play on the page, other sites get a link (`src/lib/video.ts`). TUTORIAL_COMPONENTS_EXTRA (not in the ER diagram) lists what this shop doesn't sell, with an estimated price. TUTORIAL_COMPONENTS (m:n, the diagram's COMPONENT_NEEDED) lists the parts a tutorial uses; its `quantity` is not in the ER diagram, but the cost table needs it. The cost is derived from today’s prices, never stored. TUTORIAL_FEATURED_IN (m:n, the diagram's FEATURES) links a tutorial to the projects it is for.
 - PROJECT, PROJECT_STEP and PROJECT_TOOL (multivalued attributes), REQUIRES (m:n with COMPONENT, with a quantity). `based_on` points to another project. `circuit_diagram` is a path under `public/`. `project_step.step_no` is not in the ER diagram; it keeps the steps in order. Neither are `quantity`, `est_price` and `reusable` in PROJECT_TOOL, which give an estimate for the tools and extras this shop doesn't sell. The total cost is derived. The cost a year ago comes from PRICE_HISTORY: a part's price then is the old price of the first change since. `db:reset` reports projects that require no parts.
 - USER_PHONE (multivalued attribute): one row per user and number, saved as `+` and digits.
 - SUPPLIER, SUPPLIER_BRAND (multivalued attribute), SUPPLIER_COMPONENT (m:n with COMPONENT, column `available_component` as in the diagram).
@@ -73,13 +78,13 @@ Each page has a "SQL behind this page" section at the bottom that shows the exac
 - ORDER (table `orders`) and ORDER_ITEM: `unit_price` and `ship_to` are copies from the day of the order, so later price or address changes don't touch old orders. The total is derived, so it is calculated, not stored.
 - VOUCHER: `discount` is read as a percent off the parts, not the delivery, and a code works through its expiry day. The code applied in the cart is kept in a cookie and checked again on every load; checkout saves it in `orders.voucher_code`. Order totals use the voucher's current percent, so don't edit a voucher that has been used: add a new code. Sample codes: `WELCOME10`, `LAB25`, and the expired `MONSOON15`.
 - TRANSACTION: one payment per order (`order_id` is unique). `method` is bkash, nagad, card, wallet or cash; `amount` is what was charged that day. Cash on delivery has no `paid_at` until staff mark the order delivered.
-- SHIPMENT: one per order (`order_id` is unique), made at checkout. The customer picks a courier; names and charges are in `COURIERS` in `src/lib/queries.ts`. `tracking_no` is a random number made by the site, not by the courier. Progress is `orders.status`; the diagram has no columns for the shipped and delivered dates.
+- SHIPMENT: one per order (`order_id` is unique), made at checkout. The customer picks a courier; names and charges are in `COURIERS` in `src/queries/orders.ts`. `tracking_no` is a random number made by the site, not by the courier. Progress is `orders.status`; the diagram has no columns for the shipped and delivered dates.
 - WALLET_ENTRY (not in the ER diagram): money in and out of a customer's wallet, as positive and negative amounts. The balance is their sum, never stored. A wallet payment must cover the whole order.
-- Reward points (`customer.reward_points`): 1 point per ৳100 paid for parts, not delivery, given when staff mark the order delivered. On `/wallet`, 1 point becomes ৳1. Both rates are `TAKA_PER_POINT` and `TAKA_FOR_POINT` in `src/lib/queries.ts`.
+- Reward points (`customer.reward_points`): 1 point per ৳100 paid for parts, not delivery, given when staff mark the order delivered. On `/wallet`, 1 point becomes ৳1. The rates are `TAKA_PER_POINT` in `src/queries/orders.ts` and `TAKA_FOR_POINT` in `src/queries/wallet.ts`.
 - Cancelling (`cancelOrder()`): the customer can cancel while an order is pending. The parts go back in stock and anything paid, delivery included, goes to the wallet.
-- TICKET (not in the ER diagram): refund requests (`kind = 'refund'`, one per delivered order) and support messages (`kind = 'help'`). An approved refund (`closeTicket()`) puts what was paid for the parts, not delivery, in the wallet and takes back the points the order earned; points already turned into money come off the refund. Staff say whether the parts go back in stock, and can't decide their own requests. The order stays `delivered`.
-- Checkout (`placeOrder()` in `src/lib/queries.ts`) saves the order, its items, the payment and the shipment, lowers the stock and empties the cart in one database transaction. It locks the parts first, so two people can't buy the last one, and it refuses if the total is no longer what the customer saw.
-- `db/data.user.sql` holds the sample users, suppliers, restocks, reviews, vouchers, orders, payments, shipments, educators, tutorials and projects.
+- TICKET (not in the ER diagram): refund requests (`kind = 'refund'`, one per delivered order) and support messages (`kind = 'help'`). The first message is in TICKET, the conversation after it in TICKET_MESSAGE, and the files of both in TICKET_FILE, in the database itself, because a folder under `public/` would show them to everybody. Up to 4 files of 5 MB per message and 20 per ticket: pictures, PDF and text, checked by their first bytes (`src/lib/uploads.ts`). An approved refund (`decideRefund()`) puts what was paid for the parts, not delivery, in the wallet and takes back the points the order earned; points already turned into money come off the refund. Staff say whether the parts go back in stock, and can't decide their own requests. The order stays `delivered`.
+- Checkout (`placeOrder()` in `src/queries/checkout.ts`) saves the order, its items, the payment and the shipment, lowers the stock and empties the cart in one database transaction. It locks the parts first, so two people can't buy the last one, and it refuses if the total is no longer what the customer saw.
+- `db.init/data.user.sql` holds the sample users, suppliers, restocks, reviews, vouchers, orders, payments, shipments, educators, tutorials and projects.
 
 ### Accounts
 

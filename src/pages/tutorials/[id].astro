@@ -14,7 +14,7 @@ import {
   stopFeaturing, stopNeedingPart, tutorial, tutorialCost, tutorialExtras, tutorialTotal,
   SQL_COMPONENT_OPTIONS, SQL_EXTRA_DELETE, SQL_EXTRA_SAVE, SQL_FEATURE_DELETE, SQL_FEATURE_INSERT, SQL_FEATURED_PROJECTS, SQL_NEEDED_DELETE, SQL_NEEDED_INSERT, SQL_NEEDED_PARTS, SQL_NEEDED_UPDATE, SQL_PROJECT_OPTIONS,
   SQL_TUTORIAL, SQL_TUTORIAL_COST, SQL_TUTORIAL_EXTRAS, SQL_TUTORIAL_TOTAL, SQL_VIDEO_UPDATE,
-} from '../../lib/queries';
+} from '../../queries';
 import { decimal, text, whole } from '../../lib/forms';
 import { taka } from '../../lib/format';
 import { prose } from '../../lib/prose';
@@ -320,11 +320,11 @@ const contents = (sections as string[]).map((s) => ({ id: s, letter: letter(s), 
 
   <SqlNote statements={[
     { label: 'The tutorial and its educator', sql: SQL_TUTORIAL },
-    { label: 'Components needed (COMPONENT_NEEDED)', sql: SQL_NEEDED_PARTS },
+    { label: 'Components needed (TUTORIAL_COMPONENTS)', sql: SQL_NEEDED_PARTS },
     { label: 'What each part costs, at today’s prices', sql: SQL_TUTORIAL_COST },
-    { label: 'Things not sold here, with estimated prices (TUTORIAL_EXTRA)', sql: SQL_TUTORIAL_EXTRAS },
+    { label: 'Things not sold here, with estimated prices (TUTORIAL_COMPONENTS_EXTRA)', sql: SQL_TUTORIAL_EXTRAS },
     { label: 'The total cost: parts, and estimates', sql: SQL_TUTORIAL_TOTAL },
-    { label: 'Projects it is featured in (FEATURES)', sql: SQL_FEATURED_PROJECTS },
+    { label: 'Projects it is featured in (TUTORIAL_FEATURED_IN)', sql: SQL_FEATURED_PROJECTS },
     ...(canBuy ? [
       { label: '“Add all to cart”: parts without enough stock', sql: sqlCartAllShort('tutorial') },
       { label: '“Add all to cart”: the rest, in one go', sql: sqlCartAddAll('tutorial') },

@@ -1,16 +1,16 @@
 ---
-// Read-only viewer for the project's own files: db/*.sql and src/. /code opens the MySQL schema.
+// Read-only viewer for the project's own files: db.init/*.sql and src/. /code opens the MySQL schema.
 //   /code/src/lib/db.ts#L40          links straight to line 40
 //   /code/src/lib/db.ts?as=text      the plain file (?as=download saves it)
 import { Code } from 'astro:components';
 import Base from '../../layouts/Base.astro';
 import FileTree from '../../components/FileTree.astro';
 import { codeUrl, root, sourceFile } from '../../lib/source-files';
-import { sqlToHtml } from '../../lib/sql-highlight';
+import { sqlToHtml } from '../../sql.run/sql-highlight';
 import '../../styles/sql.css';
 import '../../styles/iosevka.css';
 
-const file = sourceFile(Astro.params.file || 'db/schema.tables.sql');
+const file = sourceFile(Astro.params.file || 'db.init/schema.tables.sql');
 if (!file) return Astro.rewrite('/404');
 
 const as = Astro.url.searchParams.get('as');

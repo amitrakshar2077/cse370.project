@@ -1,0 +1,85 @@
+
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  QUERIES:  all the SQL of the website                 │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * 1. A page needs something from the database, for example the parts that are running low.
+ * 2. It calls a function from this folder, like lowStock().
+ * 3. That function gives the SQL to query(), and query() sends it to MariaDB (src/lib/db.ts).
+ * 4. The rows come back, and the page draws them.
+ *
+ * Pages import everything from '../queries', which is this file. It only passes on what the files below have.
+ *
+ *
+ * How is each file built?
+ *
+ * Every section goes: types, then the SQL, then the functions that run it.
+ * Functions that only run one SQL are a single line, stacked like a table. The long ones have their SQL right above them.
+ * The SQL is exported too, because every page shows the SQL that it ran, in "SQL behind this page".
+ *
+ *
+ * Names
+ *
+ *      SQL_LOW_STOCK           the text of one SQL command
+ *      sqlInventory()          makes that text, when it isn't always the same
+ *      lowStock()              runs it
+ *      DB_TPartRow             a type. Named like in Blender's GHOST (GHOST_TEventType): where it's from, _T, then the name
+ *
+ *
+ * How do we write the SQL?
+ *
+ *      const SQL_PINS: string = `
+ *          SELECT pin_no, label
+ *          FROM pin
+ *      `;
+ *
+ * Always 4 spaces from the edge, also inside of a function, because some of them are put together from two pieces.
+ * If it fits on one line, it stays on one line. Pages take the extra spaces off before they show it (src/sql.run/sql-clean.ts).
+ *
+ *
+ * What is the ? in the SQL?
+ *
+ * We never write what somebody typed into the SQL ourselves, or they could type SQL and we would run it.
+ * We write a ? there, and send the value next to it, in a list. The first ? gets the first value, and so on.
+ *
+ *
+ * What is transaction()?
+ *
+ * Some things need more than one command, like an order: save it, take the money, lower the stock.
+ * transaction() runs all of them together. If one fails, none of them is saved.
+ *
+ * 1. We write the commands in a function called work(), and give it to transaction().
+ * 2. work() has to use db.query(), not query(). Only db belongs to the transaction.
+ * 3. transaction() can run work() again from the start, if two customers got in each other's way.
+ *    So work() must only touch the database, and never change anything outside of itself.
+ *
+ *
+ * What is FOR UPDATE?
+ *
+ * It locks the rows that we read. Everybody else who wants them has to wait until our transaction ends.
+ * We always lock in this order: order or ticket, then customer, then the parts by their id.
+ * If two transactions locked in a different order, each could wait for the other one forever.
+ */
+
+// shared.ts isn't here, because only the files in this folder need it.
+// Two files must never import from each other, or one of them starts before the other is ready. Only "import type" can go both ways.
+
+export * from './parts';                // categories, parts, the lists on the home page, reviews
+export * from './users';                // accounts, sessions, phone numbers, educators
+export * from './tutorials';            // tutorials, and how their educator changes them
+export * from './projects';             // projects
+
+export * from './cart';                 // the cart, "Add all to cart", vouchers
+export * from './wallet';               // the wallet and reward points
+export * from './orders';               // orders, shipments, the orders page of the staff, cancelling
+export * from './checkout';             // placeOrder(): turns the cart into an order
+export * from './tickets';              // refunds and support messages
+
+export * from './staff';                // inventory, editing parts, restocks, suppliers

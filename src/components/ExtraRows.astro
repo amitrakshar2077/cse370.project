@@ -1,10 +1,10 @@
 ---
 // The rows of a project's cost table for things this shop doesn't sell. Every price here is an estimate, marked with ~.
-import type { ExtraRow } from '../lib/queries';
+import type { DB_TExtraRow } from '../queries';
 import { taka } from '../lib/format';
 
 // The last column is the cost a year ago, which an estimate doesn't have.
-interface Props { rows: ExtraRow[] }
+interface Props { rows: DB_TExtraRow[] }
 const { rows } = Astro.props;
 ---
 

@@ -1,5 +1,5 @@
 // For people who can only look (a phone, a friend with the link): shows changes as they are made, without a reload.
-// The dev server says when the list changed (wipList in astro.config.mjs). Coming back to the tab checks too, in case the connection dropped.
+// The dev server says when the list changed (scripts/wip.loadProtect.ts). Coming back to the tab checks too, in case the connection dropped.
 import { showCompact } from './done';
 let last = 0;
 async function update() {

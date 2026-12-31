@@ -1,6 +1,7 @@
 ---
 // Shows the exact SQL a page ran, folded away under the content, with syntax colours.
-import { sqlToHtml, type SqlClasses } from '../lib/sql-highlight';
+import { sql_clean } from '../sql.run/sql-clean';
+import { sqlToHtml, type SqlClasses } from '../sql.run/sql-highlight';
 import '../styles/sql.css';
 
 interface Props {
@@ -25,7 +26,7 @@ const classes: SqlClasses = {
   {statements.map((s) => (
     <figure>
       <figcaption>{s.label}</figcaption>
-      <pre class="sql-code"><code set:html={sqlToHtml(s.sql, classes)} /></pre>
+      <pre class="sql-code"><code set:html={sqlToHtml(sql_clean(s.sql), classes)} /></pre>
     </figure>
   ))}
 </details>

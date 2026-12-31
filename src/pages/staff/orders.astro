@@ -7,7 +7,7 @@ import { date, phoneText, taka } from '../../lib/format';
 import {
   advanceOrder, courierName, METHODS, sqlStaffOrderLines, sqlStaffOrders, staffOrders,
   SQL_CART_LOCK, SQL_ORDER_LOCK, SQL_ORDER_POINTS, SQL_ORDER_STATUS, SQL_POINTS_ADD, SQL_TXN_COLLECT,
-} from '../../lib/queries';
+} from '../../queries';
 
 const actor = Astro.locals.actor;
 if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);

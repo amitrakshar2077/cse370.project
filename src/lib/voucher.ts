@@ -1,7 +1,7 @@
 // The voucher applied in the cart. The code stays in a cookie until checkout saves it on an order.
 // It is only a code: whether it is valid and what it is worth is looked up again every time.
 import type { APIContext } from 'astro';
-import { findVoucher } from './queries';
+import { findVoucher } from '../queries';
 
 type Context = Pick<APIContext, 'cookies' | 'url'>;
 const COOKIE = 'voucher';

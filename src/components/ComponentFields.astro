@@ -1,10 +1,10 @@
 ---
 // The fields every part has, shared by "add a part" and "edit a part".
-import type { CategoryOption } from '../lib/queries';
+import type { DB_TCategoryOption } from '../queries';
 
 interface Props {
   v: Record<string, string>;
-  categories: CategoryOption[];
+  categories: DB_TCategoryOption[];
   parts: { component_id: number; name: string }[];
   selfId?: number;
 }

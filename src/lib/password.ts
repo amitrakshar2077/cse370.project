@@ -1,7 +1,7 @@
 // Passwords are never stored, only their scrypt hash, as one string:
 //   scrypt$N$r$p$salt$hash     (about 100 characters, fits users.password)
 // The settings travel with the hash, so they can be raised later without breaking old accounts.
-// scripts/db-reset.mjs imports this file too, so keep it free of Astro and Vite imports.
+// scripts/db.reset.mjs imports this file too, so keep it free of Astro and Vite imports.
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
 const N = 32768;

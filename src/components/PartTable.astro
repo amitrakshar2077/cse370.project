@@ -1,9 +1,9 @@
 ---
-import type { PartRow } from '../lib/queries';
+import type { DB_TPartRow } from '../queries';
 import { keySpec, stock, taka } from '../lib/format';
 
 interface Props {
-  parts: PartRow[];
+  parts: DB_TPartRow[];
   caption: string;
   showCategory?: boolean;
   /** How many of each part are needed, by component_id. The button then adds that many. */

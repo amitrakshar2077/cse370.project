@@ -1,10 +1,12 @@
 // Rebuilds the Electro2077 tables and loads the sample data.
 // Usage: npm run db:reset   (reads the same settings as the site, from .env)
 //
-//   db/schema.tables.sql  drops and recreates the electro2077 database
-//   db/components.sql     COMPONENT rows
-//   db/data.sql           categories, subtypes, pins, price history
-//   db/data.user.sql      users, suppliers, restocks, reviews, orders, tutorials, projects
+//   db.init/schema.tables.sql    drops and recreates the electro2077 database
+//   db.init/schema.tables.*      its tables, in the order of SCHEMA below
+//   db.init/ext.schema.*         the tables that are not in the ER diagram
+//   db.init/data.components.sql  COMPONENT rows
+//   db.init/data.sql             categories, subtypes, pins, price history
+//   db.init/data.user.sql        users, suppliers, restocks, reviews, orders, tutorials, projects
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
@@ -14,6 +16,26 @@ try { process.loadEnvFile('.env'); } catch { /* no .env: use defaults */ }
 const env = (key, fallback = '') => process.env[key] || fallback;
 
 const read = (file) => readFile(file, 'utf8');
+
+// In this order: a table comes after the ones it points to.
+const SCHEMA = [
+  'db.init/schema.tables.sql',
+  'db.init/schema.tables.components.sql',
+  'db.init/schema.tables.people.sql',
+  'db.init/schema.tables.suppliers.sql',
+  'db.init/schema.tables.cart.orders.sql',
+  'db.init/schema.tables.project.tutorials.sql',
+  // ext: not in the ER diagram
+  'db.init/ext.schema.tables.people.session.sql',
+  'db.init/ext.schema.tables.people.wallet.sql',
+  'db.init/ext.schema.tables.support.sql',
+  'db.init/ext.schema.tables.project.tutorials.sql',
+];
+const DATA = [
+  'db.init/data.components.sql',
+  'db.init/data.sql',
+  'db.init/data.user.sql',
+];
 
 function tls() {
   if (env('DB_SSL') !== 'true') return undefined;
@@ -54,18 +76,20 @@ const conn = await mysql.createConnection({
   multipleStatements: true,
   ssl: tls(),
 });
-await conn.query(await read('db/schema.tables.sql'));
-console.log('ran db/schema.tables.sql');
+// All files are read before the first one runs, because that one drops the database.
+const schema = await Promise.all(SCHEMA.map(read));
+const data = await Promise.all(DATA.map(read));
+
+for (const sql of schema) await conn.query(sql);
+console.log(`ran ${SCHEMA.join(', ')}`);
 
 // data.sql holds rows on both sides of COMPONENT (categories before it, subtypes after it),
 // so foreign-key checks are paused while the data files load, then switched back on.
 await conn.query('SET FOREIGN_KEY_CHECKS = 0');
-await conn.query(await read('db/components.sql'));
-await conn.query(await read('db/data.sql'));
-await conn.query(await read('db/data.user.sql'));
+for (const sql of data) await conn.query(sql);
 await conn.query('SET FOREIGN_KEY_CHECKS = 1');
 if (demoHash) await conn.query(UNLOCK, [demoHash]);
-console.log('ran db/components.sql, db/data.sql, db/data.user.sql');
+console.log(`ran ${DATA.join(', ')}`);
 
 const [[result]] = await conn.query(CHECK);
 await conn.end();

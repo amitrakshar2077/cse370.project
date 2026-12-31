@@ -7,7 +7,7 @@ import {
   addProjectToCart, project, projectCost, projectExtraTotal, projectsBasedOn, projectSteps, projectTools, projectTotal, projectTutorials, requiredParts,
   sqlCartAddAll, sqlCartAllShort, SQL_PROJECT, SQL_PROJECT_COST, SQL_PROJECT_EXTRA_TOTAL, SQL_PROJECT_STEPS, SQL_PROJECT_TOOLS, SQL_PROJECT_TOTAL,
   SQL_PROJECT_TUTORIALS, SQL_PROJECTS_BASED_ON, SQL_REQUIRED_PARTS,
-} from '../../lib/queries';
+} from '../../queries';
 import { text, whole } from '../../lib/forms';
 import { taka } from '../../lib/format';
 
@@ -183,7 +183,7 @@ const allAdded = actor?.is_customer && params.get('done') === 'cart';
     { label: 'What each part costs, today and a year ago (from PRICE_HISTORY)', sql: SQL_PROJECT_COST },
     { label: 'The total cost, today and a year ago', sql: SQL_PROJECT_TOTAL },
     { label: 'What the things not sold here cost, estimated', sql: SQL_PROJECT_EXTRA_TOTAL },
-    { label: 'Tutorials that feature it (FEATURES), and their parts', sql: SQL_PROJECT_TUTORIALS },
+    { label: 'Tutorials that feature it (TUTORIAL_FEATURED_IN), and their parts', sql: SQL_PROJECT_TUTORIALS },
     { label: 'Projects based on this one', sql: SQL_PROJECTS_BASED_ON },
     ...(canBuy ? [
       { label: '“Add all to cart”: parts without enough stock', sql: sqlCartAllShort('project') },

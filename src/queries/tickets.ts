@@ -1,0 +1,366 @@
+
+
+
+
+
+
+
+import type { Conn }                                                  from '../lib/db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { T_FileType, T_Upload }                                  from '../lib/uploads';
+import type { DB_TOrderLock, DB_TOrderPayment, DB_TPoints }           from './shared';
+import type { DB_TActor }                                             from './users';
+import { query, transaction }                                         from '../lib/db';
+import { FILES_TICKET }                                               from '../lib/uploads';
+import { paisa, queryMaybe }                                          from './shared';
+import { SQL_POINTS_LOCK, SQL_POINTS_TAKE, TAKA_FOR_POINT }           from './wallet';
+import { SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT }    from './orders';
+import { SQL_STOCK_RETURN, SQL_WALLET_REFUND }                        from './orders';
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  TICKETS:  refunds and support messages               │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * A ticket is a conversation between a customer and the staff, and both can send files with it.
+ *
+ *      refund:  askRefund()  ==>  open  ==>  decideRefund()  ==>  approved or rejected
+ *      help:    askHelp()    ==>  open  <==>  answered             replyTicket() moves it, back and forth
+ *
+ * The first message is in ticket, everything after it is in ticket_message. The files are in ticket_file.
+ * Whose turn is it? We don't save that. If the customer wrote last, they are waiting for the staff.
+ */
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Lists
+
+export type DB_TTicketKind   = 'refund' | 'help';
+export type DB_TTicketStatus = 'open' | 'approved' | 'rejected' | 'answered';
+
+export type DB_TTicket = {
+    ticket_id:       number;
+    kind:            DB_TTicketKind;
+    message:         string;                                // the first one
+    status:          DB_TTicketStatus;
+    created_at:      string;
+    order_id:        null | number;
+    refunded:        null | number;                         // what an approved refund put in the wallet
+    replies:         number;                                // messages after the first one
+    last_at:         string;                                // when somebody wrote the last time
+    waits_for_staff: number;                                // 1 ==> the customer wrote last,  0 ==> the staff did
+};
+
+export type DB_TStaffTicket = DB_TTicket & {
+    customer_id: number;
+    first_name:  string;
+    last_name:   null | string;
+    email:       string;
+    parts_paid:  null | number;                             // what the customer paid for the parts, without delivery
+};
+
+const LAST_WRITER: string = `(SELECT m.user_id FROM ticket_message m WHERE m.ticket_id = k.ticket_id ORDER BY m.message_id DESC LIMIT 1)`;
+const WAITS:       string = `COALESCE(${LAST_WRITER}, k.customer_id) = k.customer_id`;
+
+const TICKET_COLUMNS: string = `k.ticket_id, k.kind, k.message, k.status, k.created_at, k.order_id, w.amount AS refunded,
+           (SELECT COUNT(*) FROM ticket_message m WHERE m.ticket_id = k.ticket_id) AS replies,
+           COALESCE((SELECT MAX(m.sent_at) FROM ticket_message m WHERE m.ticket_id = k.ticket_id), k.created_at) AS last_at,
+           ${WAITS} AS waits_for_staff`;
+
+const STAFF_TICKET_SELECT: string = `
+    SELECT ${TICKET_COLUMNS},
+           k.customer_id, u.first_name, u.last_name, u.email, tx.amount - s.delivery_charge AS parts_paid
+    FROM ticket k
+    JOIN users u             ON u.user_id = k.customer_id
+    LEFT JOIN transaction tx ON tx.order_id = k.order_id
+    LEFT JOIN shipment s     ON s.order_id = k.order_id
+    LEFT JOIN wallet_entry w ON w.order_id = k.order_id AND w.source = 'refund'
+`;
+
+export const SQL_TICKETS: string = `
+    SELECT ${TICKET_COLUMNS}
+    FROM ticket k
+    LEFT JOIN wallet_entry w ON w.order_id = k.order_id AND w.source = 'refund'
+    WHERE k.customer_id = ?
+    ORDER BY last_at DESC, k.ticket_id DESC
+`;
+
+/* What the staff still have to do, longest waiting first. Or the rest, newest first.
+ * An open refund stays in the first list until somebody decides, even if we asked the customer something. */
+export function sqlStaffTickets(closed: boolean): string
+{
+    return `${STAFF_TICKET_SELECT}
+    WHERE ${closed ? 'NOT ' : ''}(k.status = 'open' OR ${WAITS})
+    ORDER BY ${closed ? 'last_at DESC, k.ticket_id DESC' : 'waits_for_staff DESC, last_at, k.ticket_id'}
+    `;
+}
+
+export function customerTickets(customerId: number): Promise<DB_TTicket[]>       { return query<DB_TTicket>     (SQL_TICKETS, [customerId]); }
+export function    staffTickets(closed: boolean):    Promise<DB_TStaffTicket[]>  { return query<DB_TStaffTicket>(sqlStaffTickets(closed));   }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - One ticket
+
+export type DB_TTicketMessage = {
+    message_id: number;
+    user_id:    number;
+    first_name: string;
+    body:       string;                                     // '' ==> only files
+    sent_at:    string;
+};
+
+export type DB_TTicketFile = {
+    file_id:    number;
+    message_id: null | number;                              // null ==> it came with the first message
+    name:       string;
+    type:       T_FileType;
+    size:       number;                                     // bytes
+};
+
+export type DB_TTicketContent = {
+    name:    string;
+    type:    T_FileType;
+    content: Buffer;
+};
+
+/* The last line is the lock on the door: only your own ticket, or any ticket if you are staff. */
+export const SQL_TICKET_FIND: string = `${STAFF_TICKET_SELECT}
+    WHERE k.ticket_id = ?
+      AND (k.customer_id = ? OR ? = 1)
+`;
+export const SQL_TICKET_MESSAGES: string = `
+    SELECT m.message_id, m.user_id, u.first_name, m.body, m.sent_at
+    FROM ticket_message m
+    JOIN users u ON u.user_id = m.user_id
+    WHERE m.ticket_id = ?
+    ORDER BY m.message_id
+`;
+export const SQL_TICKET_FILES: string = `
+    SELECT file_id, message_id, name, type, size
+    FROM ticket_file
+    WHERE ticket_id = ?
+    ORDER BY file_id
+`;
+const SQL_TICKET_CONTENT: string = `
+    SELECT f.name, f.type, f.content
+    FROM ticket_file f
+    JOIN ticket k ON k.ticket_id = f.ticket_id
+    WHERE f.file_id = ?
+      AND (k.customer_id = ? OR ? = 1)
+`;
+
+export function ticketFind(ticketId: number, actor: DB_TActor): Promise<undefined | DB_TStaffTicket>    { return queryMaybe<DB_TStaffTicket>  (SQL_TICKET_FIND,    [ticketId, actor.user_id, Number(actor.is_staff)]); }
+export function ticketFile(fileId:   number, actor: DB_TActor): Promise<undefined | DB_TTicketContent>  { return queryMaybe<DB_TTicketContent>(SQL_TICKET_CONTENT, [fileId,   actor.user_id, Number(actor.is_staff)]); }
+
+export function ticketMessages(ticketId: number): Promise<DB_TTicketMessage[]>  { return query<DB_TTicketMessage>(SQL_TICKET_MESSAGES, [ticketId]); }
+export function ticketFiles   (ticketId: number): Promise<DB_TTicketFile[]>     { return query<DB_TTicketFile>   (SQL_TICKET_FILES,    [ticketId]); }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Asking
+
+export const SQL_TICKET_OF_ORDER: string = `SELECT ticket_id FROM ticket WHERE order_id = ?`;
+export const SQL_TICKET_HELP: string = `
+    INSERT INTO ticket (kind, message, customer_id)
+    VALUES ('help', ?, ?)
+`;
+export const SQL_TICKET_REFUND: string = `
+    INSERT INTO ticket (kind, message, customer_id, order_id)
+    VALUES ('refund', ?, ?, ?)
+`;
+export const SQL_TICKET_FILE_ADD: string = `
+    INSERT INTO ticket_file (ticket_id, message_id, name, type, size, content)
+    VALUES (?, ?, ?, ?, ?, ?)
+`;
+
+/* message_id = null ==> they belong to the first message */
+async function filesSave(db: Conn, ticketId: number, message_id: null | number, files: T_Upload[]): Promise<void>
+{
+    for (const file of files) {
+        await db.query(SQL_TICKET_FILE_ADD, [ticketId, message_id, file.name, file.type, file.content.length, file.content]);
+    }
+}
+
+/* Returns the number of the new ticket. */
+export function askHelp(customerId: number, message: string, files: T_Upload[]): Promise<number>
+{
+    async function work(db: Conn): Promise<number>
+    {
+        const ticket_id: number = await db.insert(SQL_TICKET_HELP, [message, customerId]);
+
+        await filesSave(db, ticket_id, null, files);
+        return ticket_id;
+    }
+    return transaction(work);
+}
+
+/* Ask for a refund, once per delivered order. Returns the number of the new ticket.
+ * null ==> it isn't their order, it wasn't delivered, or they asked before. */
+export function askRefund(customerId: number, orderId: number, message: string, files: T_Upload[]): Promise<null | number>
+{
+    async function work(db: Conn): Promise<null | number>
+    {
+        const orders: DB_TOrderLock[]           = await db.query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
+        const order:  undefined | DB_TOrderLock = orders[0];
+
+        if (order === undefined || order.customer_id !== customerId || order.status !== 'delivered') {
+            return null;
+        }
+
+        const asked_before: unknown[] = await db.query(SQL_TICKET_OF_ORDER, [orderId]);
+        if (asked_before.length > 0) {
+            return null;
+        }
+
+        const ticket_id: number = await db.insert(SQL_TICKET_REFUND, [message, customerId, orderId]);
+        await filesSave(db, ticket_id, null, files);
+        return ticket_id;
+    }
+    return transaction(work);
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Writing back
+
+type DB_TTicketLock = {
+    kind:        DB_TTicketKind;
+    status:      DB_TTicketStatus;
+    customer_id: number;
+    order_id:    number;
+};
+
+export const SQL_TICKET_LOCK:       string = `SELECT kind, status, customer_id, order_id FROM ticket WHERE ticket_id = ? FOR UPDATE`;
+export const SQL_TICKET_FILE_COUNT: string = `SELECT COUNT(*) AS files FROM ticket_file WHERE ticket_id = ? FOR UPDATE`;
+export const SQL_TICKET_MESSAGE_ADD: string = `
+    INSERT INTO ticket_message (ticket_id, user_id, body)
+    VALUES (?, ?, ?)
+`;
+export const SQL_TICKET_CLOSE: string = `
+    UPDATE ticket
+    SET status = ?, staff_id = ?, closed_at = CURRENT_TIMESTAMP
+    WHERE ticket_id = ?
+`;
+export const SQL_TICKET_REOPEN: string = `
+    UPDATE ticket
+    SET status = 'open', staff_id = NULL, closed_at = NULL
+    WHERE ticket_id = ?
+`;
+
+async function ticketLock(db: Conn, ticketId: number): Promise<undefined | DB_TTicketLock> { return (await db.query<DB_TTicketLock>(SQL_TICKET_LOCK, [ticketId]))[0]; }
+
+async function files_fit(db: Conn, ticketId: number, files: T_Upload[]): Promise<boolean>
+{
+    if (files.length === 0) {
+        return true;
+    }
+
+    const counts: { files: number }[] = await db.query<{ files: number }>(SQL_TICKET_FILE_COUNT, [ticketId]);
+    return counts[0].files + files.length <= FILES_TICKET;
+}
+
+async function messageSave(db: Conn, ticketId: number, userId: number, body: string, files: T_Upload[]): Promise<void>
+{
+    const message_id: number = await db.insert(SQL_TICKET_MESSAGE_ADD, [ticketId, userId, body]);
+    await filesSave(db, ticketId, message_id, files);
+}
+
+/*
+ * The customer or the staff write another message.
+ *
+ *      'ok'         it's sent
+ *      'none'       there is no such ticket, or it isn't theirs
+ *      'full'       the ticket would get more than FILES_TICKET files
+ */
+export function replyTicket(ticketId: number, actor: DB_TActor, body: string, files: T_Upload[]): Promise<'ok' | 'none' | 'full'>
+{
+    async function work(db: Conn): Promise<'ok' | 'none' | 'full'>
+    {
+        const ticket:  undefined | DB_TTicketLock = await ticketLock(db, ticketId);
+        const is_mine: boolean                    = (ticket?.customer_id === actor.user_id);
+
+        if (ticket === undefined || (is_mine === false && actor.is_staff === false)) return 'none';
+        if (await files_fit(db, ticketId, files) === false)                          return 'full';
+
+        await messageSave(db, ticketId, actor.user_id, body, files);
+
+        if (ticket.kind === 'help') {                       // a refund only changes in decideRefund()
+            if (is_mine) await db.query(SQL_TICKET_REOPEN, [ticketId]);
+            else         await db.query(SQL_TICKET_CLOSE,  ['answered', actor.user_id, ticketId]);
+        }
+        return 'ok';
+    }
+    return transaction(work);
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Deciding a refund
+
+export type DB_TDecision = {
+    status:  'approved' | 'rejected';
+    reply:   string;                                        // '' ==> we write one sentence ourselves
+    files:   T_Upload[];
+    restock: boolean;                                       // approved refunds only: the parts came back fit to sell
+};
+
+/*
+ * Put what was paid for the parts (not delivery) in the wallet, and take back the points the order earned.
+ * Points that the customer already turned into money come off the refund instead.
+ */
+async function refundPay(db: Conn, ticket: DB_TTicketLock, restock: boolean): Promise<void>
+{
+    const customers: DB_TPoints[]       = await db.query<DB_TPoints>      (SQL_POINTS_LOCK,      [ticket.customer_id]);
+    if (restock)                          await db.query                  (SQL_ORDER_PARTS_LOCK, [ticket.order_id]);
+    const payments:  DB_TOrderPayment[] = await db.query<DB_TOrderPayment>(SQL_ORDER_PAYMENT,    [ticket.order_id]);
+
+    const payment:        DB_TOrderPayment = payments[0];
+    const points_taken:   number           = Math.min(payment.points, customers[0].reward_points);
+    const points_missing: number           = payment.points - points_taken;
+    const refund:         number           = (paisa(payment.parts_paid) - paisa(points_missing * TAKA_FOR_POINT)) / 100;
+
+    if (points_taken > 0) await db.query(SQL_POINTS_TAKE,   [points_taken, ticket.customer_id]);
+    if (refund > 0)       await db.query(SQL_WALLET_REFUND, [ticket.customer_id, refund, ticket.order_id]);
+    if (restock)          await db.query(SQL_STOCK_RETURN,  [ticket.order_id, ticket.order_id]);
+}
+
+/*
+ * Staff approve or reject a refund. Their message goes into the conversation. There is always one,
+ * or the customer would have written last, and the ticket would keep waiting for the staff.
+ *
+ *      'ok'         it's done
+ *      'own'        it's the staff member's own ticket, somebody else has to decide
+ *      'closed'     there is nothing to decide
+ *      'full'       the ticket would get more than FILES_TICKET files
+ */
+export function decideRefund(ticketId: number, actor: DB_TActor, decision: DB_TDecision): Promise<'ok' | 'own' | 'closed' | 'full'>
+{
+    async function work(db: Conn): Promise<'ok' | 'own' | 'closed' | 'full'>
+    {
+        const ticket: undefined | DB_TTicketLock = await ticketLock(db, ticketId);
+
+        if (ticket === undefined || ticket.kind !== 'refund' || ticket.status !== 'open') return 'closed';
+        if (ticket.customer_id === actor.user_id || actor.is_staff === false)             return 'own';
+        if (await files_fit(db, ticketId, decision.files) === false)                      return 'full';
+
+        if (decision.status === 'approved') {
+            await refundPay(db, ticket, decision.restock);
+        }
+
+        const reply: string = decision.reply || (decision.status === 'approved' ? 'Your refund is approved.' : 'Your refund is rejected.');
+        await messageSave(db, ticketId, actor.user_id, reply, decision.files);
+        await db.query(SQL_TICKET_CLOSE, [decision.status, actor.user_id, ticketId]);
+        return 'ok';
+    }
+    return transaction(work);
+}

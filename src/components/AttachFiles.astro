@@ -1,0 +1,31 @@
+---
+// The file picker of a ticket form. The form needs enctype="multipart/form-data".
+// The server checks everything again in src/lib/uploads.ts.
+import { FILE_ACCEPT, FILE_BYTES, FILE_MB, FILES_MAX } from '../lib/uploads';
+---
+
+<label class="attach">Files (optional)
+  <input type="file" name="files" multiple accept={FILE_ACCEPT} data-max={FILES_MAX} data-bytes={FILE_BYTES} />
+  <span class="hint">Photos, screenshots, PDF or text files. Up to {FILES_MAX} files, {FILE_MB} MB each.</span>
+</label>
+
+<script>
+  // Say it before a big upload starts, not after it.
+  document.querySelectorAll<HTMLInputElement>('.attach input').forEach((input) => {
+    const { max, bytes } = input.dataset;
+    input.addEventListener('change', () => {
+      const files = [...(input.files ?? [])];
+      const big = files.find((f) => f.size > Number(bytes));
+      input.setCustomValidity(
+        files.length > Number(max) ? `Pick up to ${max} files.`
+          : big ? `${big.name} is bigger than ${Number(bytes) / 1024 / 1024} MB.`
+          : '');
+      input.reportValidity();
+    });
+  });
+</script>
+
+<style>
+  .attach input { padding: 0.4rem; }
+  .attach input::file-selector-button { margin-right: 0.8rem; padding: 0.25rem 0.7rem; border: 1px solid var(--ink); border-radius: var(--radius-small); background: var(--face); color: var(--ink); font: inherit; font-weight: 650; cursor: pointer; }
+</style>

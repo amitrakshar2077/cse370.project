@@ -1,4 +1,4 @@
-// The site's connection to MariaDB/MySQL. The SQL itself is in queries.ts.
+// The site's connection to MariaDB/MySQL. The SQL itself is in src/queries/.
 import { readFileSync } from 'node:fs';
 import mysql from 'mysql2/promise';
 
@@ -33,17 +33,24 @@ function tls() {
   return { rejectUnauthorized: false };
 }
 
+const server = () => ({
+  host: env('DB_HOST', '127.0.0.1'),
+  port: Number(env('DB_PORT', '3306')),
+  user: env('DB_USER', 'root'),
+  password: env('DB_PASSWORD'),
+  database: env('DB_NAME', 'electro2077'),
+  dateStrings: true,
+  ssl: tls(),
+});
+
+/** A connection of its own, outside the pool, for the SQL typed on /mysql. Whoever opens it closes it. */
+export const connectAlone = () => mysql.createConnection({ ...server(), rowsAsArray: true, supportBigNumbers: true, bigNumberStrings: true });
+
 function mysqlEngine(): Engine {
   const pool = mysql.createPool({
-    host: env('DB_HOST', '127.0.0.1'),
-    port: Number(env('DB_PORT', '3306')),
-    user: env('DB_USER', 'root'),
-    password: env('DB_PASSWORD'),
-    database: env('DB_NAME', 'electro2077'),
+    ...server(),
     connectionLimit: 5,
     decimalNumbers: true, // DECIMAL as numbers, not strings
-    dateStrings: true,
-    ssl: tls(),
   });
 
   // The pool and a single connection both answer query(sql, params) with [result, fields].

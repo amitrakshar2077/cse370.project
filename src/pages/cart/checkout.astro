@@ -9,8 +9,8 @@ import {
   SQL_ADDRESS_FILL, SQL_CART_DISCOUNT, SQL_CART_EMPTY, SQL_CART_LOCK, SQL_CART_TOTAL, SQL_CHECKOUT_LINES,
   SQL_ORDER_INSERT, SQL_ORDER_ITEMS_INSERT, SQL_SHIPMENT_INSERT, SQL_STOCK_TAKE, SQL_TXN_CASH, SQL_TXN_PAID, SQL_VOUCHER,
   SQL_WALLET_BALANCE, SQL_WALLET_PAY,
-  type Method,
-} from '../../lib/queries';
+  type DB_TMethod,
+} from '../../queries';
 import { appliedVoucher, dropVoucher } from '../../lib/voucher';
 
 const actor = Astro.locals.actor;
@@ -41,7 +41,7 @@ if (Astro.request.method === 'POST') {
 
   if (errors.length === 0) {
     const result = await placeOrder(actor.user_id, {
-      address: v, method: method as Method, courier, voucherCode: voucher?.code ?? null, expected: expected ?? -1,
+      address: v, method: method as DB_TMethod, courier, voucherCode: voucher?.code ?? null, expected: expected ?? -1,
     });
     if (result.ok) {
       dropVoucher(Astro);
