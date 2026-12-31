@@ -1,7 +1,9 @@
 # Still to build
+Team: Ahona, Amit, Shanin, Group 1, Group 2, Group 3
 Now: 18
 
 ## 1. Components
+Who: Group 1
 - [x] Component table
 - [x] Resistors
 - [x] Capacitors
@@ -18,12 +20,14 @@ Now: 18
 - [x] Manufacturer of a part [EER]
 
 ## 2. Categories
+Who: Group 1
 - [x] Category table
 - [x] Subcategories
 - [x] Category pages
 - [x] Breadcrumbs
 
 ## 3. Search and filters
+Who: Group 1
 - [x] Sort & filter
 - [x] By package & price
 - [x] Filter by specs
@@ -33,6 +37,7 @@ Now: 18
 - [x] Lowest price ever
 
 ## 4. Users and roles
+Who: Group 2, Group 3
 - [x] Users
 - [x] Customers
 - [x] Staff
@@ -50,6 +55,7 @@ Now: 18
 - [x] Log restocks
 
 ## 6. Companies and suppliers
+Who: Group 2
 - [x] Company table [EER]
 - [x] Brands [EER]
 - [x] Manufacturers [EER]
@@ -60,12 +66,14 @@ Now: 18
 - [x] Available components
 
 ## 7. Cart
+Who: Group 2
 - [x] Cart tables
 - [x] Add
 - [x] Update
 - [x] Remove
 
 ## 8. Orders and checkout
+Who: Group 2
 Waits for: 7
 - [x] Order tables
 - [x] Order status
@@ -89,10 +97,12 @@ Waits for: 7
 - [x] Ticket files [EER]
 
 ## 10. Reviews
+Who: Group 3
 - [x] Rating and comment
 - [x] Average rating
 
 ## 11. Projects
+Who: Group 3
 Waits for: 12
 - [x] Project tables
 - [x] Project steps
@@ -107,6 +117,7 @@ Waits for: 12
 - [x] Tool amounts & prices [EER]
 
 ## 12. Tutorials
+Who: Group 3
 Waits for: 7
 - [x] Educator (user)
 - [x] Bio & expertise
@@ -182,7 +193,7 @@ Waits for: 12
 - [ ] Schematics of parts [EER]
 - [ ] Missing datasheets
 - [ ] Missing pins
-- [ ] Extra tables in the EER
+- [x] Extra tables in the EER
 - [ ] Add them to the Schema too
 - [ ] Schema: supplier arrow
 
@@ -201,4 +212,4 @@ Waits for: 12
 - [ ] Price & stock history [EER]
 - [ ] Report dead/new links [EER]
 - [ ] Cheapest shop for a part
-- [ ] Cheapest shop for a whole project
+- [ ] Cheapest shop per project

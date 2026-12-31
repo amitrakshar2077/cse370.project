@@ -75,10 +75,12 @@ export * from './parts';                // categories, parts, the lists on the h
 export * from './search';               // the search page and the lists in the categories: filters, sorting
 export * from './.subtypes';           // the six kinds of parts, with the table and columns of each
 export * from './users';                // accounts, sessions, phone numbers, educators
-export * from './tutorials';            // tutorials, and how their educator changes them
-export * from './projects';             // projects
+export * from './ed.tutorials';         // tutorials, and how their educator changes them
+export * from './ed.projects';          // projects
+export * from './ed.tutorials.addToCart'; // "Add all to cart", for tutorials and projects
 
-export * from './cart';                 // the cart, "Add all to cart", vouchers
+export * from './cart';                 // the cart
+export * from './voucher';              // voucher codes, and what they take off the cart
 export * from './wallet';               // the wallet and reward points
 export * from './orders';               // orders, shipments, the orders page of the staff, cancelling
 export * from './checkout';             // placeOrder(): turns the cart into an order

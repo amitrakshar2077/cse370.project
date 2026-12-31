@@ -6,8 +6,8 @@
 
 
 import type { DB_TKind, DB_TPartRow }        from './parts';            // import "type" ==> only the declarations, nothing is loaded while the code runs
-import type { DB_TProjectLink }              from './projects';
-import type { DB_TTutorialLink }             from './tutorials';
+import type { DB_TProjectLink }              from './ed.projects';
+import type { DB_TTutorialLink }             from './ed.tutorials';
 import type { SUBTYPE_TField, SUBTYPE_THow } from './.subtypes';
 import { query }                             from './.db';
 import { PART_SELECT }                       from './shared';

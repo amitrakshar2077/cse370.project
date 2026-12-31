@@ -2,13 +2,14 @@
 // What the signs mean.
 import Mark from './Mark.astro';
 import { dashes, SAYS, type Kind, type Point } from './eer';
-interface Props { at: Point }
-const { at } = Astro.props;
+interface Props { at: Point; /** Something is marked as added: say what the purple pen means. */ marked: boolean }
+const { at, marked } = Astro.props;
 const marks = Object.entries(SAYS) as [Kind, [string, string]][];
 ---
 
 <g class="e-legend" transform={`translate(${at[0]} ${at[1]})`}>
   <text class="e-group" y="26">Legend</text>
+  {marked && <Fragment><rect x="134" y="3" width="160" height="28" rx="8" class="e-pen" /><text class="e-verb" x="214" y="23">not in EER V1</text></Fragment>}
   <path d="M0 46H900" class="e-rule" />
 
   <g transform="translate(0 72)">

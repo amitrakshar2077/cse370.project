@@ -1,13 +1,13 @@
 ---
-// A specialisation: d (disjoint) or o (overlapping) in a circle between an entity and its kinds.
+// A specialisation: d (disjoint) or o (overlapping) in a circle between an entity and its kinds. Purple when it was added after V1.
 import type { Specialisation } from './eer';
 import Line from './Line.astro';
 interface Props extends Specialisation {}
-const { id, letter, x, y, lines, near } = Astro.props;
+const { id, letter, x, y, added, lines, near } = Astro.props;
 ---
 
 <g class="e-specialisation" data-node={id} data-near={near}>
   {lines.map((line) => <Line {...line} />)}
-  <circle cx={x} cy={y} r="26" class="e-circle" />
+  <circle cx={x} cy={y} r="26" class:list={['e-circle', added && 'e-new']} />
   <text class="e-letter" x={x} y={y + 11}>{letter}</text>
 </g>

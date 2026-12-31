@@ -41,6 +41,13 @@
 .e-circle { fill: var(--card); stroke: var(--ink); stroke-width: 2; }
 .eer .e-letter { font: italic 34px 'Instrument Serif', Georgia, serif; text-anchor: middle; }
 
+/* What we added after the first version, in the pen of "not in EER V1" in the to-do list (.undrawn in open.css). */
+.eer { --new: #e6bdf3; }
+.dm .eer { --new: #69407a; }
+.e-pen { fill: var(--new); }
+.e-halo { fill: none; stroke: var(--new); stroke-width: 11; }
+.e-diamond.e-new, .e-slip.e-new, .e-circle.e-new { fill: var(--new); }
+
 .e-legend { --pen: var(--ink); }
 .e-rule { stroke: var(--line); stroke-width: 2; }
 .e-swatch { fill: none; stroke: var(--ink); stroke-width: 2; }

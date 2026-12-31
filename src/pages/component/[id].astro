@@ -3,6 +3,7 @@ import type { DB_TActor, DB_TCartAdded, DB_TCrumb, DB_TMyReview, DB_TPartDetail 
 import type { DB_TLowestPrice, DB_TPartRow, DB_TPin, DB_TPriceChange, DB_TProjectLink } from '../../sql.queries';
 import type { DB_TRating,DB_TReview, DB_TTutorialLink }                                from '../../sql.queries';
 import type { FORMAT_TSpec, FORMAT_TStock }                                             from '../../lib/format';
+import type { IMAGE_TCredit }                                                           from '../../lib/part-images';
 
 import Base                                                                             from '../../layouts/Base.astro';
 import Breadcrumb                                                                       from '../../components/Breadcrumb.astro';
@@ -20,6 +21,7 @@ import { SQL_PART_PROJECTS, SQL_PART_TUTORIALS, SQL_PINS, SQL_PRICE_HISTORY }   
 import { SQL_REVIEW_DELETE, SQL_REVIEW_INSERT, SQL_REVIEW_UPDATE }                      from '../../sql.queries';
 import { cartRefusal, date, specRows, stars, stock, taka }                              from '../../lib/format';
 import { optional, text, whole }                                                        from '../../lib/forms';
+import { image_credit, image_url }                                                      from '../../lib/part-images';
 
 
 
@@ -51,6 +53,11 @@ import { optional, text, whole }                                                
 type T_Draft = {                                            // what is in the review form
     rating:  string;                                        // '4',  '' ==> nothing is picked
     comment: string;
+};
+
+type T_Photo = {
+    url:    string;
+    credit: null | IMAGE_TCredit;                           // who made it
 };
 
 type T_PartPrice = Omit<DB_TPriceChange, 'name'>;
@@ -103,6 +110,18 @@ function lowest_text(lowest: DB_TLowestPrice, history: T_PartPrice[]): string
     if (history.length === 0)     return '';
     if (lowest.ended_at === null) return 'Lowest price ever';
     return                               `Lowest price ever: ${taka(lowest.price)}, until ${date(lowest.ended_at)}`;
+}
+
+/* Leaves out the names that have no file in db.init/images/. */
+function photos_make(images: string[]): T_Photo[]
+{
+    const photos: T_Photo[] = [];
+
+    for (const image of images) {
+        const url: null | string = image_url(image);
+        if (url !== null) photos.push({ url: url, credit: image_credit(image) });
+    }
+    return photos;
 }
 
 function login_url(next: string): string { return '/login?next=' + encodeURIComponent(next); }
@@ -186,6 +205,7 @@ const [path, images, pins, history, lowest, alternatives, tutorials, projects, r
     is_customer ? myReview(actor!.user_id, id) : undefined,
 ]);
 
+const photos: T_Photo[]    = photos_make(images);
 const draft: T_Draft       = posted ?? draft_of_review(mine);
 const left:  FORMAT_TStock = stock(found.stock_qty);        // { level: 'low', text: 'Only 4 left' }
 
@@ -235,16 +255,19 @@ const statements: T_Statement[] = [
 
     <article class="part">
         <div class="photo">
-            {images.length > 0 ? (
+            {photos.length > 0 ? (
                 <>
-                    <img src={images[0]} alt={found.name} width="640" height="480" />
-                    {images.length > 1 && (
+                    <img src={photos[0].url} alt={found.name} width="640" height="480" />
+                    {photos.length > 1 && (
                         <ul class="thumbs">
-                            {images.slice(1).map((src: string) => (
-                                <li><img src={src} alt="" width="120" height="90" loading="lazy" /></li>
+                            {photos.slice(1).map((photo: T_Photo) => (
+                                <li><img src={photo.url} alt="" width="120" height="90" loading="lazy" /></li>
                             ))}
                         </ul>
                     )}
+                    {photos.map(({ credit }: T_Photo) => credit && (
+                        <p class="credit">Photo: <a href={credit.source} rel="noopener" target="_blank">{credit.author}</a>, {credit.license}, cropped and resized</p>
+                    ))}
                 </>
             ) : (
                 <div class="no-photo">
@@ -435,10 +458,11 @@ const statements: T_Statement[] = [
         height: auto;
         aspect-ratio: 4 / 3;
         object-fit: contain;
-        background: var(--face);
+        background: #fff;                                                   /* the photos are on white too */
         border: 1px solid var(--steel-deep);
         border-radius: var(--radius-drawer);
     }
+    .credit { margin-top: 0.4rem; font-size: var(--fs-small); color: var(--ink-soft); }
     .no-photo {
         aspect-ratio: 4 / 3;
         display: grid;

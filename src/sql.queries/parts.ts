@@ -136,6 +136,7 @@ export type DB_TPartRow = {
     package:       null | string;
     category_id:   number;
     category_name: string;
+    image:         null | string;                           // its first photo, 'arduino-uno-r3.jpg'. lib/part-images.ts makes an address from it
     kind:          DB_TKind;
 
     // Every kind has two columns of its own. For all the other kinds they are null.

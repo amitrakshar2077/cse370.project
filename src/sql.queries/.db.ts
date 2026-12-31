@@ -11,42 +11,39 @@ import mysql                                                          from 'mysq
 
 /*
  * ┌───────────────────────────────────────────────────────┐
- * │  DB:  our connection to MariaDB                       │
+ * │  DB:  how our SQL gets to MariaDB, and the rows back  │
  * └───────────────────────────────────────────────────────┘
  *
- * You only need these two:
+ * The SQL in the files next to this one is only text. It runs when somebody gives it to query().
+ * For example, the parts that are running low, on the home page:
  *
- *      query()           runs one SQL command, and gives back the rows
- *      transaction()     runs a few of them together. Either all of them are saved, or none
+ * 1. src/pages/index.astro calls lowStock().
+ * 2. lowStock() is in parts.ts. All it does is call query(SQL_LOW_STOCK).
+ * 3. query() is in this file. It calls pool.query(), which is from mysql2, the package that can talk to MariaDB.
+ * 4. mysql2 sends the text to MariaDB. MariaDB runs it, and sends the rows back.
+ * 5. query() returns the rows to lowStock(), and lowStock() returns them to the page.
  *
- * 1. The first page that needs the database loads this file, and engine_make() makes a pool: a few open connections that everybody shares.
- * 2. query() takes any free connection from the pool.
- * 3. transaction() keeps one connection for itself until the end, because START TRANSACTION only counts for the connection that said it.
+ *      index.astro  ──>  lowStock()  ──>  query()  ──>  pool.query()  ──>  MariaDB
+ *                        parts.ts         .db.ts        mysql2                │
+ *      index.astro  <────────────────────  rows  <────────────────────────────┘
  *
- * The SQL itself is in the files next to this one.
+ * What is in this file?
+ *
+ *      query()             runs one SQL command, and gives back the rows
+ *      transaction()       runs a few of them together. Either all of them are saved, or none
+ *      connectAlone()      only for the page /mysql
  */
 
 
 // ══════════════════════════════════════════════
 // MARK: - Types
 
-/* Something that can run SQL: the whole pool, or the one connection of a transaction. */
-export type DB_TConn = {
-    query <T = unknown>(sql: string, params?: unknown[]): Promise<T[]>;
-    insert             (sql: string, params:  unknown[]): Promise<number>;  // for an INSERT, gives back the id of the new row
-};
+type DB_TWork<T>  = (db: DB_TConn) => Promise<T>;           // the function that we give to transaction(). DB_TConn is further down
 
-type DB_TWork<T> = (db: DB_TConn) => Promise<T>;            // what the caller wants to do inside of a transaction
-
-type DB_TEngine = DB_TConn & {
-    transaction<T>(work: DB_TWork<T>): Promise<T>;
-};
-
-/* What mysql2 has: the pool and a single connection both answer with [result, fields]. */
-type DB_TRunner   = { query(sql: string, params: unknown[]): Promise<[unknown, unknown]> };
-type DB_TInserted = { insertId: number };
-type DB_TErrno    = { errno?: number };
-type DB_TCache    = { __electroEngine?: DB_TEngine };
+type DB_TAnswer   = [unknown, unknown];                     // what mysql2 gives back: [the result, a description of the columns]
+type DB_TInserted = { insertId: number };                   // the result of an INSERT. A SELECT has the rows there
+type DB_TErrno    = { errno?: number };                     // the number of an error from MariaDB
+type DB_TCache    = { __electroPool?: Pool };
 
 
 
@@ -104,66 +101,108 @@ function server_options(): ConnectionOptions
 
 
 // ══════════════════════════════════════════════
-// MARK: - Engine
+// MARK: - Pool
 
-/* Wrap the pool or a connection, so that both look the same to the queries. */
-function conn_make(runner: DB_TRunner): DB_TConn
+/*
+ * A pool is a few open connections to MariaDB that everybody shares, because opening a new one for every SQL command is slow.
+ * Each command borrows a free connection, and gives it back when it's done.
+ */
+function pool_make(): Pool
 {
-    async function query<T>(sql: string, params: unknown[] = []): Promise<T[]>
-    {
-        const [rows]: [unknown, unknown] = await runner.query(sql, params);
-        return rows as T[];
-    }
-    async function insert(sql: string, params: unknown[]): Promise<number>
-    {
-        const [inserted]: [unknown, unknown] = await runner.query(sql, params);
-        return (inserted as DB_TInserted).insertId;
-    }
-    return { query: query, insert: insert };
-}
-
-function engine_make(): DB_TEngine
-{
-    const pool: Pool = mysql.createPool({
+    return mysql.createPool({
         ...server_options(),
         connectionLimit: 5,
         decimalNumbers:  true,                              // DECIMAL as a number, not as text
     });
-    const conn: DB_TConn = conn_make(pool as unknown as DB_TRunner);
-
-    /* COMMIT if the work finishes, ROLLBACK if it throws an error. */
-    async function transaction<T>(work: DB_TWork<T>): Promise<T>
-    {
-        const connection: PoolConnection = await pool.getConnection();
-
-        try {
-            await connection.beginTransaction();
-            const result: T = await work(conn_make(connection as unknown as DB_TRunner));
-            await connection.commit();
-            return result;
-        }
-        catch (error: unknown) {
-            await connection.rollback();
-            throw error;
-        }
-        finally {
-            connection.release();                           // always give it back, otherwise the pool is empty after 5 errors
-        }
-    }
-    return { query: conn.query, insert: conn.insert, transaction: transaction };
 }
 
-/* Vite loads this file again after every edit. We keep the engine in globalThis, otherwise every edit would open a new pool. */
-const cache:  DB_TCache  = globalThis as unknown as DB_TCache;
-const engine: DB_TEngine = cache.__electroEngine ?? engine_make();
+/* Vite loads this file again after every edit. We keep the pool in globalThis, otherwise every edit would open a new one. */
+const cache: DB_TCache = globalThis as unknown as DB_TCache;
+const pool:  Pool      = cache.__electroPool ?? pool_make();
 
-cache.__electroEngine = engine;
+cache.__electroPool = pool;
 
 
 
 
 // ══════════════════════════════════════════════
-// MARK: - For the queries
+// MARK: - query()
+
+/*
+ * Every SQL command outside of a transaction runs here.
+ *
+ *      sql         the text, like 'SELECT name FROM component WHERE component_id = ?'
+ *      params      the values for each ? in it, like [7]. mysql2 puts them in safely, so nobody can type SQL into a form and have it run
+ *      <T>         what one row looks like, like DB_TPartRow. It's only for TypeScript, nobody checks if the rows really look like that
+ *
+ * await waits until MariaDB has answered. Meanwhile the server can work on other pages.
+ */
+export async function query<T>(sql: string, params: unknown[] = []): Promise<T[]>
+{
+    const answer: DB_TAnswer = await pool.query(sql, params);
+    return answer[0] as T[];
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - transaction()
+
+/*
+ * 1. A function like addToCart() writes its commands in work(db), and calls transaction(work).
+ * 2. transaction_once() borrows one connection from the pool, and says START TRANSACTION on it.
+ * 3. It makes db from that connection, and calls work(db). So this is where the db in work() comes from.
+ * 4. work() runs its commands with db.query() and db.insert().
+ * 5. If work() finishes, COMMIT saves everything. If it throws an error, ROLLBACK undoes everything.
+ *
+ * All of it has to be on the same connection, because START TRANSACTION only counts for the connection that said it.
+ * That's why work() uses db.query(). The query() above would borrow another connection, outside of the transaction.
+ */
+
+/* The one connection of a transaction. query() is the same as the one above, only on this connection. */
+export class DB_TConn
+{
+    private readonly connection: PoolConnection;
+
+    constructor(connection: PoolConnection)
+    {
+        this.connection = connection;
+    }
+
+    public async query<T = unknown>(sql: string, params: unknown[] = []): Promise<T[]>
+    {
+        const answer: DB_TAnswer = await this.connection.query(sql, params);
+        return answer[0] as T[];
+    }
+
+    /* For an INSERT, gives back the id of the new row. */
+    public async insert(sql: string, params: unknown[]): Promise<number>
+    {
+        const answer: DB_TAnswer = await this.connection.query(sql, params);
+        return (answer[0] as DB_TInserted).insertId;
+    }
+}
+
+async function transaction_once<T>(work: DB_TWork<T>): Promise<T>
+{
+    const connection: PoolConnection = await pool.getConnection();
+    const db:         DB_TConn       = new DB_TConn(connection);
+
+    try {
+        await connection.beginTransaction();                // START TRANSACTION
+        const result: T = await work(db);
+        await connection.commit();                          // COMMIT
+        return result;
+    }
+    catch (error: unknown) {
+        await connection.rollback();                        // ROLLBACK
+        throw error;
+    }
+    finally {
+        connection.release();                               // always give it back, otherwise the pool is empty after 5 errors
+    }
+}
 
 /*
  * If two customers change the same thing at the same time, MariaDB can stop one of them and ask for it again:
@@ -176,13 +215,11 @@ cache.__electroEngine = engine;
 const RUN_AGAIN: number[] = [1020, 1213];
 const TRIES_MAX: number   = 5;
 
-export function query<T>(sql: string, params: unknown[] = []): Promise<T[]> { return engine.query<T>(sql, params); }
-
 export async function transaction<T>(work: DB_TWork<T>): Promise<T>
 {
     for (let tries: number = 1; ; tries++) {
         try {
-            return await engine.transaction<T>(work);       // keep the await, without it the catch below never sees the error
+            return await transaction_once<T>(work);         // keep the await, without it the catch below never sees the error
         }
         catch (error: unknown) {
             const errno: number = (error as DB_TErrno).errno ?? 0;
@@ -192,6 +229,12 @@ export async function transaction<T>(work: DB_TWork<T>): Promise<T>
         }
     }
 }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - connectAlone()
 
 /* A connection of its own, not from the pool, for the SQL that is typed on /mysql. Whoever opens it has to close it. */
 export function connectAlone(): Promise<Connection>

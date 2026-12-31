@@ -13,6 +13,7 @@
 //   });
 //
 // You only say where things are; the lines find their own way. A wrong entity name is a type error, and an error on the page.
+// What we added after the first version is marked with a purple pen: added('username'), or `added: true` on an entity, a relationship or a specialisation.
 
 export type Side = 'left' | 'right' | 'top' | 'bottom';
 /** The colours, set in eer.css. */
@@ -21,7 +22,7 @@ export type Pen = 'orchid' | 'orange' | 'blue' | 'lime' | 'pink' | 'teal' | 'gol
 export type Point = [x: number, y: number];
 
 export type Kind = 'simple' | 'key' | 'partial' | 'multi' | 'derived' | 'composite';
-export interface Attribute { name: string; kind: Kind; parts?: string[] }
+export interface Attribute { name: string; kind: Kind; parts?: AttributeLike[]; added?: boolean }
 /** What the kinds mean, for the legend and for pointing at one. */
 export const SAYS: Record<Exclude<Kind, 'simple'>, [name: string, meaning: string]> = {
   key: ['key', 'identifies it'],
@@ -37,12 +38,16 @@ export type AttributeLike = string | Attribute;
 export const key = (name: string): Attribute => ({ name, kind: 'key' });
 /** Identifies a weak entity together with its owner: underlined with dashes. */
 export const partial = (name: string): Attribute => ({ name, kind: 'partial' });
-/** Can have several values. */
-export const multi = (name: string): Attribute => ({ name, kind: 'multi' });
+/** Can have several values. With parts, each value is made of those. */
+export const multi = (name: string, ...parts: AttributeLike[]): Attribute => ({ name, kind: 'multi', parts });
 /** Worked out from other data, not stored. */
 export const derived = (name: string): Attribute => ({ name, kind: 'derived' });
 /** Made of parts. */
-export const composite = (name: string, ...parts: string[]): Attribute => ({ name, kind: 'composite', parts });
+export const composite = (name: string, ...parts: AttributeLike[]): Attribute => ({ name, kind: 'composite', parts });
+
+const whole = (a: AttributeLike): Attribute => (typeof a === 'string' ? { name: a, kind: 'simple' } : a);
+/** Not in the first version. Works on any attribute, also on a part of one. */
+export const added = (a: AttributeLike): Attribute => ({ ...whole(a), added: true });
 
 export interface EntityDef {
   /** The middle of its top edge. */
@@ -54,6 +59,8 @@ export interface EntityDef {
   width?: number;
   /** Lay the attributes out in this many columns. */
   columns?: number;
+  /** Not in the first version. */
+  added?: boolean;
 }
 
 export interface LinkOptions {
@@ -74,13 +81,15 @@ export interface RelationshipDef<E extends string> {
   /** The middle of the diamond. */
   at: Point;
   links: LinkDef<E>[];
-  attributes?: string[];
+  attributes?: AttributeLike[];
   /** Where its attributes start, from the middle of the diamond: below, above or beside it. Without it they hang below. */
   attributesAt?: Point;
   /** Gives a weak entity its identity: a double diamond. */
   identifying?: boolean;
   /** What to write when it isn't the name, e.g. for a second "has". */
   label?: string;
+  /** Not in the first version. */
+  added?: boolean;
 }
 
 export interface SpecialisationDef<E extends string> {
@@ -92,6 +101,8 @@ export interface SpecialisationDef<E extends string> {
   kind: 'disjoint' | 'overlapping';
   /** Every one is at least one of them: a double line. */
   total?: boolean;
+  /** Not in the first version. */
+  added?: boolean;
 }
 
 export interface GroupDef { pen: Pen; box: [x: number, y: number, width: number, height: number]; label?: 'left' | 'right' }
@@ -116,22 +127,21 @@ const BEND = 14;
 export const DIAMOND = 76;
 export const SLIP = 28; // an attribute of a relationship
 
-export interface Row { name: string; kind: Kind | 'part'; last?: boolean; /** Of a part: the attribute it is a part of. */ of?: string; x: number; y: number; w: number }
-export interface Entity { id: string; name: string; x: number; y: number; w: number; h: number; pen: Pen; weak: boolean; rows: Row[]; near: string }
+export interface Row { name: string; kind: Kind | 'part'; last?: boolean; /** Of a part: the attribute it is a part of. */ of?: string; added?: boolean; x: number; y: number; w: number }
+export interface Entity { id: string; name: string; x: number; y: number; w: number; h: number; pen: Pen; weak: boolean; added?: boolean; rows: Row[]; near: string }
 export interface Line { d: string; total: boolean; badge?: { x: number; y: number; text: string } }
-export interface Slip { name: string; x: number; y: number; w: number }
-export interface Relationship { id: string; label: string; x: number; y: number; w: number; identifying: boolean; lines: Line[]; attributes: Slip[]; stem: string; near: string }
-export interface Specialisation { id: string; letter: 'd' | 'o'; x: number; y: number; lines: Line[]; near: string }
+export interface Slip { name: string; added?: boolean; x: number; y: number; w: number }
+export interface Relationship { id: string; label: string; x: number; y: number; w: number; identifying: boolean; added?: boolean; lines: Line[]; attributes: Slip[]; stem: string; near: string }
+export interface Specialisation { id: string; letter: 'd' | 'o'; x: number; y: number; added?: boolean; lines: Line[]; near: string }
 export type Eer = ReturnType<typeof eer>;
 
 const across = (side: Side) => side === 'left' || side === 'right';
 const opposite: Record<Side, Side> = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
 
 function layEntity(name: string, def: EntityDef): Omit<Entity, 'near'> {
-  const all = (def.attributes ?? []).map((a) => (typeof a === 'string' ? { name: a, kind: 'simple' as const } : a) as Attribute);
-  const rows: Omit<Row, 'x' | 'y' | 'w'>[] = all.flatMap((a) => [
-    { name: a.name, kind: a.kind },
-    ...(a.parts ?? []).map((part, i, parts) => ({ name: part, kind: 'part' as const, of: a.name, last: i === parts.length - 1 })),
+  const rows: Omit<Row, 'x' | 'y' | 'w'>[] = (def.attributes ?? []).map(whole).flatMap((a) => [
+    { name: a.name, kind: a.kind, added: a.added },
+    ...(a.parts ?? []).map(whole).map((part, i, parts) => ({ name: part.name, kind: 'part' as const, of: a.name, last: i === parts.length - 1, added: part.added })),
   ]);
   const columns = def.columns ?? 1;
   const long = Math.max(name.length * 16 + 36, ...rows.map((r) => (r.name.length * 9.6 + (r.kind === 'part' ? 82 : 60)) * columns));
@@ -140,7 +150,7 @@ function layEntity(name: string, def: EntityDef): Omit<Entity, 'near'> {
   const x = def.at[0] - w / 2;
   const y = def.at[1];
   return {
-    id: `e:${name}`, name, x, y, w, h: HEAD + (rows.length ? tall * ROW + 2 * PAD : 0), pen: def.pen ?? 'gray', weak: !!def.weak,
+    id: `e:${name}`, name, x, y, w, h: HEAD + (rows.length ? tall * ROW + 2 * PAD : 0), pen: def.pen ?? 'gray', weak: !!def.weak, added: def.added,
     rows: rows.map((r, i) => ({ ...r, x: x + 24 + Math.floor(i / tall) * ((w - 12) / columns), y: y + HEAD + PAD + (i % tall) * ROW + ROW / 2, w: (w - 12) / columns - 8 })),
   };
 }
@@ -231,16 +241,16 @@ export function eer<E extends string>(def: EerDef<E>) {
     const [x, y] = r.at;
     const label = r.label ?? name;
     const w = Math.max(116, Math.round(label.length * 8.6 + 72));
-    const attributes = (r.attributes ?? []).map((a, i, all): Slip => {
-      const wide = a.length * 9.2 + 34;
+    const attributes = (r.attributes ?? []).map(whole).map((a, i, all): Slip => {
+      const wide = a.name.length * 9.2 + 34;
       const [dx, dy] = r.attributesAt ?? [all.length > 1 ? 44 - w / 2 : -wide / 2, DIAMOND / 2 + 16];
-      return { name: a, x: x + dx, y: y + dy + i * 36, w: wide };
+      return { name: a.name, added: a.added, x: x + dx, y: y + dy + i * 36, w: wide };
     });
     const lines = r.links.map(([to, cardinality, o = {}]): Line => {
       const points = route(find(to, name), r.at, w, o);
       return { d: path(points), total: !!o.total, badge: badge(points, cardinality) };
     });
-    return { id: `r:${name}`, label, x, y, w, identifying: !!r.identifying, lines, attributes, stem: bracket(r.at, w, attributes), near: [`r:${name}`, ...r.links.map(([to]) => `e:${to}`)].join(' ') };
+    return { id: `r:${name}`, label, x, y, w, identifying: !!r.identifying, added: r.added, lines, attributes, stem: bracket(r.at, w, attributes), near: [`r:${name}`, ...r.links.map(([to]) => `e:${to}`)].join(' ') };
   });
 
   const specialisations = (def.specialisations ?? []).map((s): Specialisation => {
@@ -251,7 +261,7 @@ export function eer<E extends string>(def: EerDef<E>) {
     // Down to one level, along it, and down to each of them.
     const level = (y + 26 + Math.min(...subs.map((e) => e.y))) / 2;
     return {
-      id, letter: s.kind === 'disjoint' ? 'd' : 'o', x, y,
+      id, letter: s.kind === 'disjoint' ? 'd' : 'o', x, y, added: s.added,
       lines: [
         { d: path([[x, top.y + top.h], [x, y - 26]]), total: !!s.total },
         ...subs.map((e) => {
@@ -270,5 +280,6 @@ export function eer<E extends string>(def: EerDef<E>) {
   }));
 
   const groups = Object.entries(def.groups ?? {}).map(([name, g]) => ({ name, ...g }));
-  return { size: def.size, groups, entities, relationships, specialisations, legend: def.legend };
+  const marked = [...entities, ...relationships, ...specialisations].some((e) => e.added); // then the legend says what the pen means
+  return { size: def.size, groups, entities, relationships, specialisations, legend: def.legend, marked };
 }

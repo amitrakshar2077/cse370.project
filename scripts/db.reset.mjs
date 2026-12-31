@@ -4,7 +4,7 @@
 //   db.init/schema.tables.sql    drops and recreates the electro2077 database
 //   db.init/schema.tables.*      its tables, in the order of SCHEMA below
 //   db.init/ext.schema.*         the tables that are not in the ER diagram
-//   db.init/data.components.sql  COMPONENT rows
+//   db.init/data.components.sql  COMPONENT rows, and their photos in data.components.images.sql
 //   db.init/data.sql             categories, subtypes, pins, price history
 //   db.init/data.user.sql        users, companies, suppliers, restocks, reviews, orders, tutorials, projects
 import { readFileSync } from 'node:fs';
@@ -34,6 +34,7 @@ const SCHEMA = [
 ];
 const DATA = [
   'db.init/data.components.sql',
+  'db.init/data.components.images.sql',
   'db.init/data.sql',
   'db.init/data.user.sql',
 ];

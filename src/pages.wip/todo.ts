@@ -4,7 +4,7 @@
 //   Waits for: 1, 4               optional: items that have to be finished first
 //   Who: Rey, Nadia               optional: the tags of who worked on it
 //   - [ ] Vouchers                a step; [x] means done
-//   - [ ] Manufacturers [EER]     a step that needs something the EER and the Schema don't have yet. Take [EER] off once it is drawn
+//   - [ ] Manufacturers [EER]     a step that needs something V1 of the EER doesn't have, the one we promised. It keeps [EER], also when V2 has it
 //   Team: Rey, Nadia              under the page's title: everyone tagged so far. The place in it decides the colour of a tag
 //   Now: 4                        under the page's title: the item picked to work on. Without it, the first one that can start
 // Where an item shows on the page (now, waiting, done...) follows from its ticks.

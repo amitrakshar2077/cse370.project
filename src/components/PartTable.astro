@@ -3,6 +3,7 @@ import type { DB_TActor, DB_TPartRow }  from '../sql.queries';              // i
 import type { FILTER_TTally }           from '../lib/filters';
 import type { FORMAT_TStock }           from '../lib/format';
 import { keySpec, stock, taka }         from '../lib/format';
+import { image_url }                    from '../lib/part-images';
 
 
 
@@ -35,6 +36,7 @@ type Props = {                                              // the name Props is
 
 type T_Row = {
     part:   DB_TPartRow;
+    photo:  null | string;                                  // its address,  null ==> no photo yet
     left:   FORMAT_TStock;
     needed: number;                                         // 1, if the page didn't give any quantities
     label:  string;                                         // of the button, for screen readers
@@ -59,6 +61,7 @@ function rows_make(parts: DB_TPartRow[], quantities: undefined | Map<number, num
 
         rows.push({
             part:   part,
+            photo:  image_url(part.image),
             left:   stock(part.stock_qty),
             needed: needed,
             label:  `Add ${what} to cart`,
@@ -100,11 +103,16 @@ const here:          string  = Astro.url.pathname + Astro.url.search;       // a
             </tr>
         </thead>
         <tbody>
-            {rows.map(({ part, left, needed, label }: T_Row) => (
+            {rows.map(({ part, photo, left, needed, label }: T_Row) => (
                 <tr>
                     <td>
-                        <a class="part" href={`/component/${part.component_id}`}>{part.name}</a>
-                        <span class="kind">{part.kind}</span>
+                        <div class="name">
+                            <span class="thumb">{photo && <img src={photo} alt="" width="52" height="39" loading="lazy" />}</span>
+                            <div>
+                                <a class="part" href={`/component/${part.component_id}`}>{part.name}</a>
+                                <span class="kind">{part.kind}</span>
+                            </div>
+                        </div>
                     </td>
                     {show_quantity && <td class="num need">{needed}</td>}
                     <td>{keySpec(part)}</td>
@@ -136,6 +144,11 @@ const here:          string  = Astro.url.pathname + Astro.url.search;       // a
 
 <style>
     .part { font-weight: 650; }
+
+    /* The box stays there without a photo, so the names stay in one line. */
+    .name      { display: flex; align-items: center; gap: 0.75rem; }
+    .thumb     { flex: none; width: 52px; height: 39px; }
+    .thumb img { display: block; width: 100%; height: 100%; object-fit: contain; background: #fff; border-radius: 3px; }
     .kind {
         display: block;
         font-size: var(--fs-small);

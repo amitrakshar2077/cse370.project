@@ -79,6 +79,7 @@ export function paisa(taka: number): number { return Math.round(taka * 100); }
 export const PART_SELECT: string = `
     SELECT co.component_id, co.name, co.price, co.stock_qty, co.package,
            co.category_id, cat.name AS category_name,
+           (SELECT MIN(ci.image) FROM component_image ci WHERE ci.component_id = co.component_id) AS image,
            CASE
              WHEN r.component_id  IS NOT NULL THEN 'Resistor'
              WHEN ca.component_id IS NOT NULL THEN 'Capacitor'

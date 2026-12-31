@@ -60,6 +60,7 @@ Each page has a "SQL behind this page" section at the bottom that shows the exac
 - `db.init/schema.tables.sql`: makes the empty database, and lists the files with the tables in the order they run: `ext.…companies` (not in the ER diagram, but components and suppliers point to it), `components`, `people`, `suppliers`, `cart.orders`, `project.tutorials`, then the tables that are not in the ER diagram, in files that start with `ext.`: `people.session`, `people.wallet`, `support`, `project.tutorials`. A new file also goes in the list in `scripts/db.reset.mjs`.
 - `db.init/schema.tables.components.sql`: the tables for CATEGORY, COMPONENT, COMPONENT_IMAGE, PIN, PRICE_HISTORY and the six component subtypes (RESISTOR, CAPACITOR, IC, MICROCONTROLLER, SENSOR, MODULE).
 - `db.init/data.components.sql`: the 32 COMPONENT rows. `db.init/data.sql`: 22 categories, subtypes, pins and price history. Prices are in taka.
+- `db.init/data.components.images.sql`: one photo per part (COMPONENT_IMAGE), for 30 of the 32 parts. The files are in `db.init/images/`, and the database only has their names. `credits.json` there says who made each photo and under which license; the part's page shows it. A database that already has data can run this file on its own.
 - The subtypes are a disjoint, total specialization: each component has exactly one subtype row.
 - Trigger `trg_component_price_log` adds a PRICE_HISTORY row whenever a component's price changes.
 - Category pages use recursive CTEs (`WITH RECURSIVE`) to walk the category tree.

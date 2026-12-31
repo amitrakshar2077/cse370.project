@@ -5,7 +5,7 @@
 
 
 
-import type { DB_TCostRow, DB_TExtraRow }     from './tutorials';       // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TCostRow, DB_TExtraRow }     from './ed.tutorials';    // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TPartRow }                   from './parts';
 import { query }                              from './.db';
 import { PART_SELECT }                        from './shared';

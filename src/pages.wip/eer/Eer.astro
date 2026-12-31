@@ -12,7 +12,7 @@ interface Props {
   /** For screen readers. */
   label: string;
 }
-const { of: { size, groups, entities, relationships, specialisations, legend }, label } = Astro.props;
+const { of: { size, groups, entities, relationships, specialisations, legend, marked }, label } = Astro.props;
 ---
 
   <svg class="eer" viewBox={`0 0 ${size.join(' ')}`} role="img" aria-label={label}>
@@ -25,7 +25,7 @@ const { of: { size, groups, entities, relationships, specialisations, legend }, 
     {specialisations.map((s) => <Specialisation {...s} />)}
     {relationships.map((r) => <Relationship {...r} />)}
     {entities.map((e) => <Entity {...e} />)}
-    {legend && <Legend at={legend} />}
+    {legend && <Legend at={legend} marked={marked} />}
     <g class="e-tip"><rect height="30" rx="8" /><text x="12" y="20.5"></text></g>
   </svg>
 

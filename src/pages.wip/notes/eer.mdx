@@ -6,6 +6,7 @@ import Eer from '../eer/Eer.astro';
 import Viewport from '../eer/Viewport.astro';
 import Schema from '../eer/Schema.astro';
 import diagram from '../eer/electro2077';
+import v2 from '../eer/electro2077.v2';
 import tables from '../eer/electro2077.schema';
 import { settings } from '../todo';
 export const partial = true;
@@ -17,10 +18,12 @@ export const partial = true;
   showing={(await settings()).drawing}
   drawings={[
     { name: 'Remake', width: diagram.size[0], height: diagram.size[1], middle: [1465, 760] },
+    { name: 'V2', width: v2.size[0], height: v2.size[1], middle: [2020, 1010] },
     { name: 'OG DrawIO', width: 1685.04, height: 1657.92, middle: [842, 800] },
   ]}
 >
   <Eer of={diagram} label="EER diagram of Electro2077: the entities with their attributes, the relationships between them, and a legend." />
+  <Eer of={v2} label="Version 2 of the EER diagram of Electro2077: the same, with everything that was added later marked." />
   <img src="/370%20-%2026fa%20-%20S12%20G12%20-%20EER.svg" width="1685" height="1658" alt="The same diagram as drawn in draw.io." loading="lazy" decoding="async" draggable="false" />
 </Viewport>
 
