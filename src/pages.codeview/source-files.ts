@@ -18,6 +18,14 @@ import self   from './source-files.ts?raw';                 // this file as text
  * 2. file_add() puts every file into its folder, and `root` is the folder with all of them.
  *
  * Only those two folders are in here. So no address can ever open .env, or any other file.
+ *
+ *
+ * What belongs to /code?
+ *
+ *      pages/code/[...file].astro      finds the file for an address. It has to stay in pages/, that's where /code comes from
+ *      pages.codeview/source-files.ts  this file, it reads the files
+ *      pages.codeview/CodeView.astro   draws the page
+ *      pages.codeview/FileTree.astro   the folders on the left of it
  */
 
 
@@ -44,12 +52,15 @@ export type CODE_TFolder = {
 // ══════════════════════════════════════════════
 // MARK: - Reading the files
 
-/* Vite reads this call before the code runs. So the patterns have to be written right here, a const doesn't work. */
+/*
+ * Vite reads this call before the code runs. So the patterns have to be written right here, a const doesn't work.
+ * A * leaves out names that start with a dot, so .db.ts and .subtypes.ts need a pattern of their own.
+ */
 const sources: Record<string, string> = import.meta.glob<string>(
-    ['/db.init/*.sql', '/src/**/*.{astro,ts,tsx,js,jsx,mjs,css,json,md,mdx,html,svg,sql}'],
+    ['/db.init/*.sql', '/src/**/*.{astro,ts,tsx,js,jsx,mjs,css,json,md,mdx,html,svg,sql}', '/src/sql.queries/.*.ts'],
     { query: '?raw', import: 'default', eager: true },
 );
-sources['/src/lib/source-files.ts'] = self;
+sources['/src/pages.codeview/source-files.ts'] = self;
 
 
 

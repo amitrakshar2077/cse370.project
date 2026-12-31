@@ -6,7 +6,7 @@
 
 
 import type { DB_TOrderStatus }   from './orders';          // import "type" ==> only the declarations, nothing is loaded while the code runs
-import { query }                  from './db';
+import { query }                  from './.db';
 
 /*
  * ┌───────────────────────────────────────────────────────┐

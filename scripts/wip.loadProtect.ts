@@ -19,7 +19,7 @@ import type * as vite from 'vite';                          // import "type" ==>
  * └──────────────────────────────────────────────────────────────────┘
  *
  * Say you have /wip open on your PC, and your friend has it open on their phone.
- * There's a todo list on that page, and you can tick stuff on it. The whole list is just a text file, src/wip/todo.md
+ * There's a todo list on that page, and you can tick stuff on it. The whole list is just a text file, src/pages.wip/todo.md
  * Now you tick one todo, and boom, Astro reloads the page for both of you. For one tick!
  *
  * This file fixes that.
@@ -29,7 +29,7 @@ import type * as vite from 'vite';                          // import "type" ==>
  *
  * 1. You tick a todo.
  * 2. Your browser tells the dev server about it. (dev server = the thing that's running in your terminal after `npx astro dev`)
- * 3. The dev server writes that tick into src/wip/todo.md. Same thing for dark mode and the other switches, those go into src/wip/settings.json
+ * 3. The dev server writes that tick into src/pages.wip/todo.md. Same thing for dark mode and the other switches, those go into src/pages.wip/settings.json
  * 4. But the dev server is also watching the files in your project. That's why your page updates by itself when you save some code.
  * 5. So it sees that todo.md changed. It has no idea that it was only a tick, it thinks you were coding.
  * 6. ==> it reloads every page that's open.
@@ -52,8 +52,8 @@ import type * as vite from 'vite';                          // import "type" ==>
  * 3. Then it takes only the list out of that and swaps the old one with it. You don't see any reload, the tick just shows up.
  *
  * If you want to see that code:
- *      src/wip/edit.ts     runs on your PC, where you can tick stuff
- *      src/wip/watch.ts    runs on your friend's phone, they can only look
+ *      src/pages.wip/edit.ts     runs on your PC, where you can tick stuff
+ *      src/pages.wip/watch.ts    runs on your friend's phone, they can only look
  */
 
 
@@ -62,7 +62,7 @@ import type * as vite from 'vite';                          // import "type" ==>
 
 type T_Context = { environment: vite.DevEnvironment };      // what `this` is inside on_file_change()
 
-const WIP_SAVED_FILES: RegExp = new RegExp('/src/wip/(todo[.]md|settings[.]json)$');      // [.] ==> a real dot, $ ==> the path ends here
+const WIP_SAVED_FILES: RegExp = new RegExp('/src/pages[.]wip/(todo[.]md|settings[.]json)$');      // [.] ==> a real dot, $ ==> the path ends here
 const WIP_LIST_EVENT:  string = 'wip:list';
 
 

@@ -5,11 +5,11 @@
 
 
 
-import type { DB_TConn }                          from './db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                          from './.db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TMethod }                        from './checkout';
 import type { DB_TOrderLock, DB_TOrderPayment }   from './shared';
 import type { DB_TTicketStatus }                  from './tickets';
-import { query, transaction }                     from './db';
+import { query, transaction }                     from './.db';
 import { queryMaybe }                             from './shared';
 import { SQL_CART_LOCK }                          from './cart';
 import { SQL_POINTS_ADD }                         from './wallet';

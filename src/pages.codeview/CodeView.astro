@@ -1,0 +1,375 @@
+---
+import type { CODE_TFile }  from './source-files';          // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { SqlClasses }  from '../sql.run/sql-highlight';
+
+import { Code }             from 'astro:components';
+import Base                 from '../layouts/Base.astro';
+import FileTree             from './FileTree.astro';
+
+import { codeUrl, root }    from './source-files';
+import { sqlToHtml }        from '../sql.run/sql-highlight';
+import '../styles/sql.css';
+import '../styles/iosevka.css';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  CODE VIEW:  one file, with its line numbers          │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      ┌──────────────────────────────────────┐
+ *      │ Electro2077 [Files] src/lib/format.ts│        header    the bar
+ *      ├──────────┬───────────────────────────┤
+ *      │ db.init/ │  1  import ...            │        #files    the folders, FileTree.astro
+ *      │ src/     │  2                        │        #code     the file
+ *      └──────────┴───────────────────────────┘
+ *
+ * pages/code/[...file].astro finds the file and gives it to us.
+ *
+ * SQL gets its colours from sql_lines_make(), with the highlighter of our own site. Every other file gets them from Astro (Shiki).
+ * Both make the same HTML for a line, so the CSS and the links to a line work for both:
+ *
+ *      <span class="line" id="L1"><a href="#L1" data-n="1"></a>the code</span>
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    file: CODE_TFile;
+};
+
+type T_Transformers = NonNullable<Parameters<typeof Code>[0]['transformers']>;              // Astro doesn't export this type, so we take it from <Code>
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Line numbers
+
+const CLASSES: SqlClasses = { keyword: 'k', function: 'f', string: 's', number: 'n', comment: 'c', param: 'p', quoted: 'q' };
+
+/* We can cut the finished HTML at the line breaks, because no coloured piece goes over the end of a line. */
+function sql_lines_make(code: string): string
+{
+    const lines: string[] = sqlToHtml(code, CLASSES).split('\n');
+    let   html:  string   = '';
+
+    for (const [i, line] of lines.entries()) {
+        const n: number = i + 1;
+
+        html += `<span class="line" id="L${n}"><a href="#L${n}" data-n="${n}" aria-label="Line ${n}" tabindex="-1"></a>${line}\n</span>`;
+    }
+    return html;
+}
+
+function is_element(node: { type: string }): boolean { return node.type === 'element'; }
+
+/* The same for Shiki. It calls line() for every line, and code() once for all of them. The two names are from Shiki, Fixed Value */
+const LINE_NUMBERS: T_Transformers = [{
+    line(node, n)
+    {
+        node.properties.id = `L${n}`;
+        node.children.unshift({
+            type:       'element',
+            tagName:    'a',
+            properties: { href: `#L${n}`, 'data-n': n, 'aria-label': `Line ${n}`, tabindex: -1 },
+            children:   [],
+        });
+        node.children.push({ type: 'text', value: '\n' });
+    },
+    code(node)
+    {
+        node.children = node.children.filter(is_element);   // takes out the line breaks between the lines, they are inside of them now
+    },
+}];
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Code View
+
+const props:     Props         = Astro.props;
+const file:      CODE_TFile    = props.file;
+
+const folder:    string        = file.path.slice(0, -file.name.length);     // 'src/lib/'
+const url:       string        = codeUrl(file.path);
+const code:      string        = file.text.trimEnd();
+const ext:       string        = file.name.split('.').pop()!;               // 'ts'
+const digits:    number        = String(file.lines).length;                 // of the longest line number, that's how wide their column is
+const sql_lines: null | string = (ext === 'sql') ? sql_lines_make(code) : null;
+---
+
+<Base title={`${file.path} · Code`} description="The source code and SQL files of the Electro2077 project." bare>
+    <div class="viewer" id="viewer" style={`--digits: ${digits}`}>
+        <header>
+            <a class="wordmark" href="/">Electro2077</a>
+            <button class="btn" type="button" id="toggle" aria-controls="files" aria-expanded="true">Files</button>
+            <h1><span class="folder">{folder}</span>{file.name}</h1>
+            <span class="count">{file.lines} {file.lines === 1 ? 'line' : 'lines'}</span>
+            <div class="tools">
+                <button class="btn main" type="button" id="copy">Copy</button>
+                <a class="btn" href={`${url}?as=download`}>Download</a>
+                <a class="btn" href={`${url}?as=text`}>Raw</a>
+            </div>
+            <p class="visually-hidden" role="status" id="copy-status"></p>
+        </header>
+
+        <nav id="files" aria-label="Project files">
+            <FileTree folder={root} current={file.path} />
+        </nav>
+
+        <div id="code">
+            {sql_lines !== null
+                ? <pre class="sql-code" tabindex="0"><code set:html={sql_lines} /></pre>
+                : <Code class="sql-code" code={code} lang={ext as 'ts'} theme="github-dark" transformers={LINE_NUMBERS} />}
+        </div>
+    </div>
+    <script is:inline>
+        // Plain JavaScript, no types: is:inline goes to the browser as it is.
+        // It runs before the page is drawn: if the folders were hidden on the last file, they stay hidden (wide screens only).
+        try {
+            if (matchMedia('(min-width: 801px)').matches && sessionStorage.getItem('code-files') === 'closed') {
+                document.getElementById('viewer').dataset.files = 'closed';
+            }
+        }
+        catch {                                             // the storage is switched off. Then we show them
+        }
+    </script>
+</Base>
+
+<script>
+    // ══════════════════════════════════════════════
+    // MARK: - Elements  (browser)
+
+    function find(selector: string): HTMLElement { return document.querySelector<HTMLElement>(selector)!; }
+
+    const viewer: HTMLElement = find('#viewer');
+    const files:  HTMLElement = find('#files');
+    const toggle: HTMLElement = find('#toggle');
+    const copy:   HTMLElement = find('#copy');
+    const code:   HTMLElement = find('#code code');
+    const status: HTMLElement = find('#copy-status');       // screen readers read this out
+
+
+
+
+    // ══════════════════════════════════════════════
+    // MARK: - The Files button  (browser)
+
+    /* We ask the CSS, because on a phone the folders are hidden from the start and on a wide screen they aren't. */
+    function files_are_open(): boolean { return getComputedStyle(files).display !== 'none'; }
+
+    function toggle_update(): void { toggle.setAttribute('aria-expanded', String(files_are_open())); }
+
+    /* The list is long, so it scrolls to the open file. */
+    function current_show(): void
+    {
+        if (files_are_open()) files.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+    }
+
+    function on_toggle(): void
+    {
+        const state: string = files_are_open() ? 'closed' : 'open';
+
+        viewer.dataset.files = state;
+        try {
+            sessionStorage.setItem('code-files', state);
+        }
+        catch {                                             // the storage is switched off. Then the next file doesn't know about it
+        }
+        toggle_update();
+        current_show();
+    }
+
+
+
+
+    // ══════════════════════════════════════════════
+    // MARK: - The Copy button  (browser)
+
+    const MESSAGE_TIME: number = 2500;                      // milliseconds
+
+    function message_clear(): void
+    {
+        copy.textContent   = 'Copy';
+        status.textContent = '';
+    }
+
+    function message_show(message: string): void
+    {
+        copy.textContent   = message;
+        status.textContent = message;
+        setTimeout(message_clear, MESSAGE_TIME);
+    }
+
+    /* Browsers only allow copying on https or localhost, not on http://192.168... Then we select the code, and you press Ctrl+C yourself. */
+    async function on_copy(): Promise<void>
+    {
+        try {
+            await navigator.clipboard.writeText(code.textContent ?? '');
+            message_show('Copied');
+        }
+        catch {
+            getSelection()?.selectAllChildren(code);
+            message_show('Press Ctrl+C');
+        }
+    }
+
+
+
+
+    // ══════════════════════════════════════════════
+    // MARK: - Start  (browser)
+
+    toggle.addEventListener('click', on_toggle);
+    copy  .addEventListener('click', on_copy);
+    addEventListener('resize', toggle_update);
+
+    toggle_update();
+    current_show();
+</script>
+
+<style>
+    /* One window: a slim bar, the file tree, and the code in all the space that is left.
+       The tree and the code scroll on their own; the page itself never does. */
+    .viewer {
+        --mono: 'Iosevka Term Slab Web', ui-monospace, Consolas, monospace;
+        --code-bg: #24292e;
+        height: 100vh;
+        height: 100dvh;
+        display: grid;
+        grid-template: auto minmax(0, 1fr) / 17rem minmax(0, 1fr);
+        grid-template-areas: 'bar bar' 'files code';
+    }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - The bar                                */
+
+    header {
+        grid-area: bar;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem 1rem;
+        padding: 0.45rem 0.9rem;
+        background: var(--ink);
+        color: var(--face);
+    }
+    .wordmark {
+        color: var(--face);
+        text-decoration: none;
+        font-size: 1.15rem;
+        font-weight: 800;
+        font-stretch: var(--wide);
+        letter-spacing: -0.02em;
+    }
+    h1 {
+        min-width: 0;
+        font: 700 1.1rem/1.3 var(--mono);
+        letter-spacing: 0;
+        overflow-wrap: anywhere;
+    }
+    .folder, .count { color: #a9b6c2; font-weight: 400; }
+    .count          { font-size: var(--fs-small); white-space: nowrap; }
+    .tools          { display: flex; gap: 0.4rem; margin-left: auto; }
+
+    .btn {
+        padding: 0.25rem 0.75rem;
+        font-size: 0.95rem;
+        background: transparent;
+        border-color: #5b6a79;
+        color: var(--face);
+        white-space: nowrap;
+    }
+    .btn:hover                { border-color: var(--face); }
+    .btn.main                 { background: var(--tape); border-color: var(--tape); color: var(--ink); }
+    .btn[aria-expanded='true'] { background: #35424f; }
+    header :focus-visible     { outline-color: var(--tape); }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - The folders                            */
+
+    nav {
+        grid-area: files;
+        overflow: auto;
+        padding: 0.6rem 0.6rem 2rem;
+        background: var(--face);
+        font-family: var(--mono);
+    }
+    .viewer[data-files='closed']     { grid-template-columns: 0 minmax(0, 1fr); }
+    .viewer[data-files='closed'] nav { display: none; }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - The code                               */
+
+    #code { grid-area: code; min-height: 0; background: var(--code-bg); }
+    #code :global(pre) {
+        height: 100%;
+        padding: 0.75rem 0 3rem;
+        overflow: auto;
+        border-radius: 0;
+        font: 400 1.0625rem/1.5 var(--mono);
+    }
+    #code :global(pre:focus-visible) { outline-offset: -3px; }
+    #code :global(code)              { display: block; width: max-content; min-width: 100%; font: inherit; }
+    #code :global(.line)             { display: block; padding-right: 2rem; scroll-margin-block: 5rem; }
+
+    /* GitHub Dark's comment grey is hard to read; use the one the SQL files have. */
+    #code :global(span[style*='#6A737D']) { color: #959da5 !important; font-style: italic; }
+
+    /* Line numbers stay put when long lines scroll sideways.
+       They are drawn by CSS, so copying the code leaves them out. */
+    #code :global(.line > a) {
+        position: sticky;
+        left: 0;
+        display: inline-block;
+        box-sizing: content-box;
+        width: calc(var(--digits) * 1ch);
+        padding: 0 1.5ch 0 2ch;
+        margin-right: 0.5ch;
+        text-align: right;
+        background: var(--code-bg);
+        color: #8b949e;
+        text-decoration: none;
+        user-select: none;
+    }
+    #code :global(.line > a::before) { content: attr(data-n); }
+    #code :global(.line > a:hover)   { color: var(--tape); }
+
+    /* The line that the address points to, #L40 */
+    #code :global(.line:target), #code :global(.line:target > a) { background: #4a4526; }
+    #code :global(.line:target > a)                              { color: var(--tape); }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Phones                                 */
+
+    /* The bar takes two rows, and the tree covers the code only while it is open. */
+    @media (max-width: 800px) {
+        .viewer, .viewer[data-files='closed'] {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-areas: 'bar' 'code';
+        }
+        header    { flex-wrap: wrap; gap: 0.4rem 0.5rem; padding: 0.5rem 0.6rem; }
+        h1        { order: 1; flex: 1 1 60%; font-size: 1rem; }
+        .count    { order: 2; }
+        .btn      { padding: 0.35rem 0.45rem; font-size: 0.9rem; }
+        .tools    { gap: 0.3rem; }
+        .wordmark { font-size: 0.95rem; }
+
+        .viewer nav                    { grid-area: code; z-index: 1; display: none; }
+        .viewer[data-files='open'] nav { display: block; }
+
+        #code :global(pre)       { font-size: 0.95rem; }
+        #code :global(.line > a) { padding: 0 1ch; }
+    }
+</style>

@@ -12,7 +12,7 @@
  *
  * 1. A page needs something from the database, for example the parts that are running low.
  * 2. It calls a function from this folder, like lowStock().
- * 3. That function gives the SQL to query(), and query() sends it to MariaDB (db.ts).
+ * 3. That function gives the SQL to query(), and query() sends it to MariaDB (.db.ts).
  * 4. The rows come back, and the page draws them.
  *
  * Pages import everything from '../sql.queries', which is this file. It only passes on what the files below have.
@@ -68,10 +68,11 @@
  * If two transactions locked in a different order, each could wait for the other one forever.
  */
 
-// db.ts and shared.ts aren't here, so that pages can't run SQL of their own. db.ts is the connection, shared.ts is what the files below have in common.
+// .db.ts and shared.ts aren't here, so that pages can't run SQL of their own. .db.ts is the connection, shared.ts is what the files below have in common.
 // Two files must never import from each other, or one of them starts before the other is ready. Only "import type" can go both ways.
 
 export * from './parts';                // categories, parts, the lists on the home page, reviews
+export * from './.subtypes';            // the six kinds of parts, with the table and columns of each
 export * from './users';                // accounts, sessions, phone numbers, educators
 export * from './tutorials';            // tutorials, and how their educator changes them
 export * from './projects';             // projects

@@ -5,9 +5,9 @@
 
 
 
-import type { DB_TConn }                  from './db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                  from './.db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TMoneyOff, DB_TTotal }   from './shared';
-import { query, transaction }             from './db';
+import { query, transaction }             from './.db';
 import { queryMaybe, queryOne }           from './shared';
 
 /*

@@ -44,8 +44,8 @@ npm run dev          # http://localhost:4322, and on your Wi-Fi at http://<this 
 | `/staff/requests` | Staff only. The customers' tickets: the ones to answer, and the answered ones |
 | `/staff/new` | Staff only. Add a part and its one subtype row |
 | `/staff/component/:id` | Staff only. Log a restock, edit the part's details, see its restock history |
-| `/wip` | What is left to build, on one screen, with short notes under it (`src/wip/notes/*.mdx`). The list is `src/wip/todo.md` and the look is `src/wip/settings.json`. On the computer running the dev server you can tick, add, rename (double-click) and delete steps, pick what to do now, set due dates and tag who worked on an item |
-| `/wip/old` | The longer first plan: design, tables, notes and change log. Files are in `src/wip/old/` and `src/wip/log/` |
+| `/wip` | What is left to build, on one screen, with short notes under it (`src/pages.wip/notes/*.mdx`). The list is `src/pages.wip/todo.md` and the look is `src/pages.wip/settings.json`. On the computer running the dev server you can tick, add, rename (double-click) and delete steps, pick what to do now, set due dates and tag who worked on an item |
+| `/wip/old` | The longer first plan: design, tables, notes and change log. Files are in `src/pages.wip/old/` and `src/pages.wip/log/` |
 | `/code`, `/code/:path` | Public, read-only view of the files in `db.init/` and `src/` as a folder tree, with copy, download and links to a line (`#L40`) |
 | `/suppliers`, `/suppliers/:id` | Staff only. Suppliers, their brands and the parts they can supply, deliveries from them |
 
@@ -71,7 +71,7 @@ Each page has a "SQL behind this page" section at the bottom that shows the exac
 - PROJECT, PROJECT_STEP and PROJECT_TOOL (multivalued attributes), REQUIRES (m:n with COMPONENT, with a quantity). `based_on` points to another project. `circuit_diagram` is a path under `public/`. `project_step.step_no` is not in the ER diagram; it keeps the steps in order. Neither are `quantity`, `est_price` and `reusable` in PROJECT_TOOL, which give an estimate for the tools and extras this shop doesn't sell. The total cost is derived. The cost a year ago comes from PRICE_HISTORY: a part's price then is the old price of the first change since. `db:reset` reports projects that require no parts.
 - USER_PHONE (multivalued attribute): one row per user and number, saved as `+` and digits.
 - SUPPLIER, SUPPLIER_BRAND (multivalued attribute), SUPPLIER_COMPONENT (m:n with COMPONENT, column `available_component` as in the diagram).
-- RESTOCK: staff logs a delivery of a component from a supplier. The site inserts the row and adds the quantity to `component.stock_qty` in one transaction (`transaction()` in `src/sql.queries/db.ts`). Stock goes up through restocks, cancelled orders and returned parts, and down only through checkout.
+- RESTOCK: staff logs a delivery of a component from a supplier. The site inserts the row and adds the quantity to `component.stock_qty` in one transaction (`transaction()` in `src/sql.queries/.db.ts`). Stock goes up through restocks, cancelled orders and returned parts, and down only through checkout.
 - REVIEW: one row per customer and component, rating 1 to 5 enforced by a CHECK.
 - USER_SESSION: who is logged in on which browser. The site needs it; it is not in the ER diagram.
 - CART and CART_ITEM: one cart per customer, made when they first add a part. A quantity can't go above the stock at that moment, but the cart doesn't reserve stock.

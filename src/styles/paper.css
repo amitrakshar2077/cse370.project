@@ -32,7 +32,7 @@
   color: var(--ink);
   font-family: 'Source Serif 4 Variable', Georgia, serif;
 }
-/* Dark: the palette of /wip (html.dm in wip/todo.css), for everything but the header, which has its own few lines. Never on paper. */
+/* Dark: the palette of /wip (html.dm in pages.wip/todo.css), for everything but the header, which has its own few lines. Never on paper. */
 @media screen {
   :root.dm:has(.paper) { --desk: #131313; --desk-dot: #58595b; color-scheme: dark; }
   .dm :is(main, .paper, .site-footer) {

@@ -6,7 +6,7 @@
 
 
 import type { DB_TComponentInput, DB_TKind }   from '../sql.queries';       // import "type" ==> only the declarations, nothing is loaded while the code runs
-import { SUBTYPES }                            from './subtypes';
+import { SUBTYPES }                            from '../sql.queries';
 
 /*
  * ┌───────────────────────────────────────────────────────┐

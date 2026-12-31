@@ -6,8 +6,8 @@
 
 
 import type * as mysql          from 'mysql2/promise';      // import "type" ==> only the declarations, nothing is loaded while the code runs
-import { canEdit }              from '../wip/todo';
-import { connectAlone }         from '../sql.queries/db';
+import { canEdit }              from '../pages.wip/todo';
+import { connectAlone }         from '../sql.queries/.db';
 import { sql_split, sql_without_comments }  from './sql-split';
 
 

@@ -1,7 +1,7 @@
 // Every table on the "Relational Schema (8A)" page of the diagram, by area.
 // "*" marks a primary key column and "> TABLE" a foreign key.
 // Whether a table is built is read from db.init/schema.tables.*.sql, so nothing here needs updating for that.
-import { root } from '../../lib/source-files';
+import { root } from '../../pages.codeview/source-files';
 
 const diagram = {
   'Catalogue': `

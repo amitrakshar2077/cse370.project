@@ -1,7 +1,7 @@
 ---
-// The to-do list. Everything it needs is in src/wip/.
-import Todo from '../wip/Todo.astro';
-import { canEdit, change } from '../wip/todo';
+// The to-do list. Everything it needs is in src/pages.wip/.
+import Todo from '../pages.wip/Todo.astro';
+import { canEdit, change } from '../pages.wip/todo';
 
 const editable = canEdit(Astro.request, Astro.clientAddress);
 if (Astro.request.method === 'POST') {

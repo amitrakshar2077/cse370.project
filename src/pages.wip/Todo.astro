@@ -13,6 +13,7 @@ import ThemeSwitch from './ThemeSwitch.astro';
 import { dueText, groups, settings } from './todo';
 
 // How finished things work: notes/*.mdx, which can use Astro components. In the order of `order`.
+// Each needs `export const partial = true`: this folder's name starts with "pages", so Astro takes the notes for pages and puts a <meta> in front, which breaks the CSS.
 const notes = Object.values(import.meta.glob<MarkdownInstance<{ title: string; about?: string; order: number }>>('./notes/*.mdx', { eager: true }))
   .sort((a, b) => a.frontmatter.order - b.frontmatter.order);
 

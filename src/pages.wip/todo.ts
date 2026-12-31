@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import builtSettings from './settings.json';
 import built from './todo.md?raw';
 
-const FILE = join(process.cwd(), 'src/wip/todo.md');
+const FILE = join(process.cwd(), 'src/pages.wip/todo.md');
 const STEP = /^- \[( |x)\] (.+)$/i;
 const ITEM = /^## (\d+)\. (.+)$/;
 const WHO = /^Who: ?(.*)$/i;
@@ -104,7 +104,7 @@ export function canEdit(request: Request, address: string) {
 let queue: Promise<unknown> = Promise.resolve();
 // How the page looks (dark, paper, Compact) is kept in settings.json, so every browser on this computer shows the same.
 // Other visitors start with it; what they change stays in their own browser.
-const SETTINGS = join(process.cwd(), 'src/wip/settings.json');
+const SETTINGS = join(process.cwd(), 'src/pages.wip/settings.json');
 const papers = ['white', 'overcast', 'fog', 'cream'];
 /** `folded` has the names of the actions in the notes that show as one line, `closed` the titles of the folded sheets, `drawing` which EER shows, `schema` which schema, `compact` folds Done to its titles and `slim` Can start too. */
 type Settings = Omit<typeof builtSettings, 'folded' | 'closed'> & { folded: string[]; closed: string[]; drawing?: string; schema?: string; slim?: boolean };
