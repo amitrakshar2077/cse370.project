@@ -1,172 +1,377 @@
 ---
-// The contents of a paper page, after the navbar of 331: a card for each section, in its colour and with its letter,
-// on the desk beside the sheet. The name slides out when you point at a card. A phone has no pointer, so it shows a row of names.
-// The button under it changes to the other look, a circuit trace with the names always there: each section is a pad on the trace,
-// and the trace fills with its colour as far as you have read. The browser remembers the look; it needs 1100px.
-// Under that, the light / dark button of /wip; its colours are in styles/paper.css.
-// The sheet keeps its width and glides aside, so that the two stay centred together (styles/paper.css).
-import '@fontsource/instrument-serif/400-italic.css'; // the names; the letters are upright, as on the headings
-import ThemeSwitch from '../wip/ThemeSwitch.astro';
+import '@fontsource/instrument-serif/400-italic.css';       // for the names. The letters are upright, like on the headings
+import ThemeSwitch  from '../wip/ThemeSwitch.astro';
 
-interface Props { items: { id: string; letter: string; label: string; note?: string }[] }
-const { items } = Astro.props;
-// In the order of the --pen colours of .section in styles/paper.css.
-const PENS = ['#e291fe', '#f6852b', '#46b9d3', '#90d300', '#f2c230'];
-const pen = (letter: string) => PENS[(letter.charCodeAt(0) - 65) % PENS.length];
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  TOC:  the contents, on the desk beside the sheet     │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * After the navbar of 331. Every section has a card with its letter, in its colour. There are two looks:
+ *
+ *      cards   only the letters. The name slides out when you point at one
+ *      names   a circuit trace with the names always there. Every section is a pad,
+ *              and the trace fills with colour as far as you have read. Needs 1100px
+ *
+ * 1. The first script (is:inline) switches between the two looks, and the browser remembers which.
+ * 2. The second one follows the scrolling: which section are you in, and how much of it have you read?
+ *
+ * A phone has no pointer, so it shows a row of names.
+ * Under all that is the light / dark button of /wip. Its colours are in styles/paper.css.
+ * The sheet keeps its width and glides aside, so that the two stay centred together, also in styles/paper.css.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Item = {
+    id:     string;                                         // of the section, for the link: #parts
+    letter: string;                                         // 'A'
+    label:  string;
+    note?:  string;                                         // small text beside the name. '' ==> none
+};
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    items: T_Item[];
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const PENS: string[] = ['#e291fe', '#f6852b', '#46b9d3', '#90d300', '#f2c230'];             // in the order of the --pen colours of .section in styles/paper.css
+
+/* A ==> the first colour, B ==> the second one. After the last one it starts again. */
+function pen_colour(letter: string): string
+{
+    const index: number = letter.charCodeAt(0) - 'A'.charCodeAt(0);
+
+    return PENS[index % PENS.length];
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Contents
+
+const props: Props = Astro.props;
 ---
 
 <nav class="toc" aria-label="On this page" data-toc="cards">
-  <ul role="list">
-    {items.map((i) => (
-      <li style={`--pen:${pen(i.letter)}`}>
-        <a href={`#${i.id}`}>
-          <b class="key" aria-hidden="true">{i.letter}</b>
-          <span class="name"><span>{i.label}</span>{i.note && <small>{i.note}</small>}</span>
-        </a>
-      </li>
-    ))}
-  </ul>
-  {/* Phosphor: caret-double-right */}
-  <button type="button" aria-pressed="false" aria-label="Always show the section names" title="Show the names">
-    <svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true"><path d="M141.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L124.69,128,50.34,53.66A8,8,0,0,1,61.66,42.34l80,80A8,8,0,0,1,141.66,133.66Zm80-11.32-80-80a8,8,0,0,0-11.32,11.32L204.69,128l-74.35,74.34a8,8,0,0,0,11.32,11.32l80-80A8,8,0,0,0,221.66,122.34Z" /></svg>
-  </button>
-  <ThemeSwitch docked />
+    <ul role="list">
+        {props.items.map((item: T_Item) => (
+            <li style={`--pen:${pen_colour(item.letter)}`}>
+                <a href={`#${item.id}`}>
+                    <b class="key" aria-hidden="true">{item.letter}</b>
+                    <span class="name"><span>{item.label}</span>{item.note && <small>{item.note}</small>}</span>
+                </a>
+            </li>
+        ))}
+    </ul>
+    {/* Phosphor: caret-double-right */}
+    <button type="button" aria-pressed="false" aria-label="Always show the section names" title="Show the names">
+        <svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true"><path d="M141.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L124.69,128,50.34,53.66A8,8,0,0,1,61.66,42.34l80,80A8,8,0,0,1,141.66,133.66Zm80-11.32-80-80a8,8,0,0,0-11.32,11.32L204.69,128l-74.35,74.34a8,8,0,0,0,11.32,11.32l80-80A8,8,0,0,0,221.66,122.34Z" /></svg>
+    </button>
+    <ThemeSwitch docked />
 </nav>
 <script is:inline>
-  // Right after the contents, so the page never shows the other look first.
-  (() => {
-    const toc = document.querySelector('[data-toc]'), button = toc.querySelector('button');
-    const show = (look) => {
-      toc.dataset.toc = look;
-      button.setAttribute('aria-pressed', String(look === 'names'));
-      button.title = look === 'names' ? 'Hide the names' : 'Show the names';
-    };
-    try { if (localStorage.getItem('toc-look') === 'names') show('names'); } catch { /* storage is off */ }
-    button.addEventListener('click', () => {
-      const names = toc.dataset.toc !== 'names';
-      const movers = [...toc.querySelectorAll('.key'), button, toc.querySelector('.x-modes')];
-      const page = toc.parentElement.querySelectorAll('.sheet, .back');
-      const stood = [...page].map((p) => p.getBoundingClientRect().left);
-      const was = movers.map((m) => m.getBoundingClientRect());
-      show(names ? 'names' : 'cards');
-      // Each letter glides from where it was, one after the other; then the names come out of them.
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        page.forEach((p, i) => {
-          p.getAnimations().forEach((a) => a.cancel());
-          p.animate([{ transform: `translateX(${stood[i] - p.getBoundingClientRect().left}px)` }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(.3, 0, .1, 1)' });
-        });
-        const ease = 'cubic-bezier(.3, 1.25, .4, 1)';
-        movers.forEach((m, i) => {
-          const now = m.getBoundingClientRect();
-          const x = was[i].left + was[i].width / 2 - now.left - now.width / 2, y = was[i].top + was[i].height / 2 - now.top - now.height / 2;
-          m.getAnimations().forEach((a) => a.cancel());
-          m.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration: 480, delay: i * 28, easing: ease, fill: 'backwards' });
-        });
-        if (names) {
-          toc.querySelectorAll('.name').forEach((n, i) => n.animate([{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 190 + i * 45, easing: 'ease-out', fill: 'backwards' }));
-          toc.querySelectorAll('li').forEach((li, i) => ['::before', '::after'].forEach((pseudoElement) => li.animate([{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }], { pseudoElement, duration: 260, delay: 260 + i * 45, easing: 'ease-out', fill: 'backwards' })));
-        } else {
-          toc.querySelectorAll('a').forEach((a, i) => a.animate([{ backgroundColor: 'transparent', boxShadow: 'none' }, {}], { duration: 260, delay: 200 + i * 28, fill: 'backwards' }));
+    // Plain JavaScript, no types: is:inline goes to the browser as it is.
+    // It runs right after the contents, so the page never shows the other look first.
+    (() => {
+        const KEY    = 'toc-look';                          // the name in localStorage
+        const toc    = document.querySelector('[data-toc]');
+        const button = toc.querySelector('button');
+
+
+        // ══════════════════════════════════════════════
+        // MARK: - The look:  'cards' or 'names'
+
+        // The browser can have its storage switched off, and then these two would throw.
+        function look_load()     { try { return localStorage.getItem(KEY); } catch { return null; } }
+        function look_save(look) { try { localStorage.setItem(KEY, look);  } catch {              } }
+
+        function show(look)
+        {
+            toc.dataset.toc = look;
+            button.title    = (look === 'names') ? 'Hide the names' : 'Show the names';
+            button.setAttribute('aria-pressed', String(look === 'names'));
         }
-      }
-      try { localStorage.setItem('toc-look', toc.dataset.toc); } catch { /* storage is off */ }
-    });
-  })();
+
+
+        // ══════════════════════════════════════════════
+        // MARK: - The animations
+
+        // How they all work: remember where a thing was, change the look, then let it glide from the old place to the new one.
+
+        const GLIDE  = 'cubic-bezier(.3, 0, .1, 1)';
+        const BOUNCE = 'cubic-bezier(.3, 1.25, .4, 1)';     // goes a bit too far, and comes back
+
+        function box_of(element)     { return element.getBoundingClientRect(); }
+        function anims_stop(element) { for (const anim of element.getAnimations()) anim.cancel(); }
+
+        /* The sheet only moves sideways. Stop first and then measure, otherwise pressing the button twice makes it jump. */
+        function sheet_glide(element, old)
+        {
+            anims_stop(element);
+
+            const x = old.left - box_of(element).left;
+
+            element.animate(
+                [{ transform: `translateX(${x}px)` }, { transform: 'none' }],
+                { duration: 480, easing: GLIDE },
+            );
+        }
+
+        /* A letter glides from where its middle was. The next one starts a bit later. */
+        function key_glide(element, old, i)
+        {
+            const now = box_of(element);
+            const x   = old.left + old.width  / 2 - now.left - now.width  / 2;
+            const y   = old.top  + old.height / 2 - now.top  - now.height / 2;
+
+            anims_stop(element);
+            element.animate(
+                [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }],
+                { duration: 480, delay: i * 28, easing: BOUNCE, fill: 'backwards' },
+            );
+        }
+
+        /* The name comes out of its letter. */
+        function name_slide(element, i)
+        {
+            element.animate(
+                [{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }],
+                { duration: 320, delay: 190 + i * 45, easing: 'ease-out', fill: 'backwards' },
+            );
+        }
+
+        /* The trace grows downwards, ::before is the bare board and ::after is the copper. */
+        function trace_grow(element, i)
+        {
+            for (const pseudo of ['::before', '::after']) {
+                element.animate(
+                    [{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }],
+                    { pseudoElement: pseudo, duration: 260, delay: 260 + i * 45, easing: 'ease-out', fill: 'backwards' },
+                );
+            }
+        }
+
+        /* The card comes back behind its letter. */
+        function card_fade(element, i)
+        {
+            element.animate(
+                [{ backgroundColor: 'transparent', boxShadow: 'none' }, {}],
+                { duration: 260, delay: 200 + i * 28, fill: 'backwards' },
+            );
+        }
+
+
+        // ══════════════════════════════════════════════
+        // MARK: - The button
+
+        function on_click()
+        {
+            const look       = (toc.dataset.toc === 'names') ? 'cards' : 'names';
+            const calm       = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+            const sheets     = [...toc.parentElement.querySelectorAll('.sheet, .back')];
+            const keys       = [...toc.querySelectorAll('.key'), button, toc.querySelector('.x-modes')];
+
+            const old_sheets = sheets.map(box_of);
+            const old_keys   = keys  .map(box_of);
+
+            show(look);
+            look_save(look);
+            if (calm) return;
+
+            for (const [i, sheet] of sheets.entries()) sheet_glide(sheet, old_sheets[i]);
+            for (const [i, key]   of keys  .entries()) key_glide  (key,   old_keys[i], i);
+
+            if (look === 'names') {
+                toc.querySelectorAll('.name').forEach(name_slide);
+                toc.querySelectorAll('li').forEach(trace_grow);
+            }
+            else {
+                toc.querySelectorAll('a').forEach(card_fade);
+            }
+        }
+
+        if (look_load() === 'names') show('names');
+        button.addEventListener('click', on_click);
+    })();
 </script>
 
 <style>
-  ul { display: flex; margin: 0; padding: 0; list-style: none; }
-  a { position: relative; display: flex; align-items: center; background: var(--key); color: var(--on-key); text-decoration: none; transition: background-color .16s, border-radius .16s; }
-  a:is(:hover, :focus-visible, [aria-current]) { background: var(--pen); color: #131313; }
-  a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-  .key { font: 400 1.1875rem/1 var(--title); }
+    ul   { display: flex; margin: 0; padding: 0; list-style: none; }
+    a    { position: relative; display: flex; align-items: center; background: var(--key); color: var(--on-key); text-decoration: none; transition: background-color .16s, border-radius .16s; }
+    a:is(:hover, :focus-visible, [aria-current]) { background: var(--pen); color: #131313; }
+    a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .key { font: 400 1.1875rem/1 var(--title); }
 
-  @media (min-width: 701px) {
-    .toc { position: sticky; z-index: 5; top: 24px; align-self: start; }
-    ul { flex-direction: column; gap: 4px; }
-    /* The lettered tab of a heading; pointed at, it becomes the whole heading: the tab, and the name on its line. */
-    a { justify-content: center; width: 46px; height: 46px; border-radius: 8px; box-shadow: 0 1px 2px rgba(30, 38, 51, .1); }
-    a:is(:hover, :focus-visible) { border-radius: 8px 0 0 0; }
-    .key { font-size: 1.75rem; }
-    .name { position: absolute; inset: 0 auto 0 100%; display: flex; align-items: center; gap: 14px; padding: 0 18px 0 14px; border-bottom: 2px solid var(--pen); border-radius: 0 8px 0 0; background: var(--face); box-shadow: var(--pop); color: var(--ink); font: italic 400 1.625rem/1 var(--title); white-space: nowrap; pointer-events: none; opacity: 0; clip-path: inset(-14px 100% -20px 0); transition: clip-path .28s cubic-bezier(.22, 1, .36, 1), opacity .12s; }
-    a:is(:hover, :focus-visible) .name { opacity: 1; clip-path: inset(-14px -24px -20px 0); }
-    .toc :global(.x-modes) { width: 40px; margin: 10px 3px 0; }
-    small { padding-top: 4px; color: var(--ink-soft); font: 400 .9375rem/1.2 'Source Serif 4 Variable', Georgia, serif; }
-  }
-  button { display: none; }
-  @media (min-width: 1100px) {
-    button { display: grid; place-items: center; width: 46px; height: 28px; margin-top: 6px; border: 0; border-radius: 8px; background: none; color: var(--ink-soft); cursor: pointer; transition: background-color .16s, color .16s, scale .1s; }
-    button:active { scale: .9; }
-    button:hover { background: color-mix(in srgb, var(--raised) 70%, transparent); color: var(--ink); }
-    svg { rotate: 180deg; fill: currentColor; transition: rotate .4s cubic-bezier(.3, 1.4, .4, 1); }
 
-    /* The trace */
-    [data-toc='names'] {
-      padding-top: 26px;
-      width: 210px;
-      > button svg { rotate: 0deg; }
-      display: grid; grid-template-columns: 1fr auto; align-items: center; row-gap: 14px;
-      ul { grid-column: 1 / -1; }
-      > button { grid-area: 2 / 2; margin: 0; }
-      :global(.x-modes) { grid-area: 2 / 1; margin: 0 0 0 -2px; }
-      ul { gap: 0; }
-      li { position: relative; height: 62px; }
-      li:last-child { height: 44px; }
-      /* From pad to pad: bare board, then copper in the colour of the section */
-      li:not(:last-child)::before, li:not(:last-child)::after { content: ''; position: absolute; top: 34px; left: 15px; width: 6px; height: 30px; background: var(--trace); }
-      li:not(:last-child)::after { background: var(--pen); transform: scaleY(var(--read, 0)); transform-origin: top; }
-      a, a:is(:hover, :focus-visible) { width: auto; height: 36px; justify-content: flex-start; gap: 11px; border: 0; border-radius: 18px; background: none; box-shadow: none; color: var(--ink); transition: none; }
-      .key { position: relative; z-index: 1; display: grid; place-items: center; flex: none; box-sizing: border-box; width: 36px; height: 36px; border: 6px solid var(--trace); border-radius: 50%; background: var(--face); font: 400 1.25rem/1 var(--title); transition: border-color .25s, background-color .25s, scale .25s; }
-      a:is(.read, :hover, [aria-current]) .key { border-color: var(--pen); }
-      a[aria-current] .key { background: var(--pen); color: #131313; scale: 1.12; }
-      .name { position: static; display: block; height: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 1; clip-path: none; white-space: normal; pointer-events: auto; font: italic 400 1.3125rem/1.05 var(--title); }
-      .name > span { display: block; width: fit-content; padding: 0 5px 1px; margin-left: -5px; background: linear-gradient(var(--pen), var(--pen)) no-repeat 0 100% / 0 2px; transition: background-size .3s cubic-bezier(.22, 1, .36, 1); }
-      a:is(:hover, [aria-current]) .name > span { background-size: 100% 2px; }
-      .name small { display: block; padding: 0; font: 400 .8125rem/1.3 'Source Serif 4 Variable', Georgia, serif; }
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Cards, from 701px                      */
+
+    @media (min-width: 701px) {
+        .toc { position: sticky; z-index: 5; top: 24px; align-self: start; }
+        ul   { flex-direction: column; gap: 4px; }
+
+        /* The lettered tab of a heading. Pointed at, it becomes the whole heading: the tab, and the name on its line. */
+        a                             { justify-content: center; width: 46px; height: 46px; border-radius: 8px; box-shadow: 0 1px 2px rgba(30, 38, 51, .1); }
+        a:is(:hover, :focus-visible)  { border-radius: 8px 0 0 0; }
+        .key                          { font-size: 1.75rem; }
+        .name                         { position: absolute; inset: 0 auto 0 100%; display: flex; align-items: center; gap: 14px; padding: 0 18px 0 14px; border-bottom: 2px solid var(--pen); border-radius: 0 8px 0 0; background: var(--face); box-shadow: var(--pop); color: var(--ink); font: italic 400 1.625rem/1 var(--title); white-space: nowrap; pointer-events: none; opacity: 0; clip-path: inset(-14px 100% -20px 0); transition: clip-path .28s cubic-bezier(.22, 1, .36, 1), opacity .12s; }
+        a:is(:hover, :focus-visible) .name { opacity: 1; clip-path: inset(-14px -24px -20px 0); }
+
+        .toc :global(.x-modes)        { width: 40px; margin: 10px 3px 0; }
+        small                         { padding-top: 4px; color: var(--ink-soft); font: 400 .9375rem/1.2 'Source Serif 4 Variable', Georgia, serif; }
     }
-  }
-  @media (max-width: 700px) {
-    .toc { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-    .toc :global(.x-modes) { align-self: flex-start; margin-top: -2px; }
-    ul { flex-wrap: wrap; gap: 6px; }
-    a { gap: 7px; min-height: 36px; padding: 0 11px; border-radius: 8px; font-size: .9375rem; }
-    .name { color: var(--ink); font: italic 400 1.1875rem/1.1 var(--title); }
-    a:is(:hover, :focus-visible, [aria-current]) .name { color: #131313; }
-    small { display: none; }
-  }
-  @media (prefers-reduced-motion: reduce) { a, .key, .name, .name > span, svg { transition: none !important; } }
-  @media print { .toc { display: none; } }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Names, from 1100px                     */
+
+    button { display: none; }
+
+    @media (min-width: 1100px) {
+        button        { display: grid; place-items: center; width: 46px; height: 28px; margin-top: 6px; border: 0; border-radius: 8px; background: none; color: var(--ink-soft); cursor: pointer; transition: background-color .16s, color .16s, scale .1s; }
+        button:active { scale: .9; }
+        button:hover  { background: color-mix(in srgb, var(--raised) 70%, transparent); color: var(--ink); }
+        svg           { rotate: 180deg; fill: currentColor; transition: rotate .4s cubic-bezier(.3, 1.4, .4, 1); }
+
+        /* The trace */
+        [data-toc='names'] {
+            padding-top: 26px;
+            width: 210px;
+            > button svg { rotate: 0deg; }
+            display: grid; grid-template-columns: 1fr auto; align-items: center; row-gap: 14px;
+            ul                 { grid-column: 1 / -1; }
+            > button           { grid-area: 2 / 2; margin: 0; }
+            :global(.x-modes)  { grid-area: 2 / 1; margin: 0 0 0 -2px; }
+            ul                 { gap: 0; }
+            li                 { position: relative; height: 62px; }
+            li:last-child      { height: 44px; }
+
+            /* From pad to pad: bare board, then copper in the colour of the section */
+            li:not(:last-child)::before, li:not(:last-child)::after { content: ''; position: absolute; top: 34px; left: 15px; width: 6px; height: 30px; background: var(--trace); }
+            li:not(:last-child)::after                              { background: var(--pen); transform: scaleY(var(--read, 0)); transform-origin: top; }
+
+            /* The pad */
+            a, a:is(:hover, :focus-visible)       { width: auto; height: 36px; justify-content: flex-start; gap: 11px; border: 0; border-radius: 18px; background: none; box-shadow: none; color: var(--ink); transition: none; }
+            .key                                  { position: relative; z-index: 1; display: grid; place-items: center; flex: none; box-sizing: border-box; width: 36px; height: 36px; border: 6px solid var(--trace); border-radius: 50%; background: var(--face); font: 400 1.25rem/1 var(--title); transition: border-color .25s, background-color .25s, scale .25s; }
+            a:is(.read, :hover, [aria-current]) .key { border-color: var(--pen); }
+            a[aria-current] .key                  { background: var(--pen); color: #131313; scale: 1.12; }
+
+            /* The name */
+            .name                                 { position: static; display: block; height: auto; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; opacity: 1; clip-path: none; white-space: normal; pointer-events: auto; font: italic 400 1.3125rem/1.05 var(--title); }
+            .name > span                          { display: block; width: fit-content; padding: 0 5px 1px; margin-left: -5px; background: linear-gradient(var(--pen), var(--pen)) no-repeat 0 100% / 0 2px; transition: background-size .3s cubic-bezier(.22, 1, .36, 1); }
+            a:is(:hover, [aria-current]) .name > span { background-size: 100% 2px; }
+            .name small                           { display: block; padding: 0; font: 400 .8125rem/1.3 'Source Serif 4 Variable', Georgia, serif; }
+        }
+    }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - A phone                                */
+
+    @media (max-width: 700px) {
+        .toc                   { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+        .toc :global(.x-modes) { align-self: flex-start; margin-top: -2px; }
+        ul                     { flex-wrap: wrap; gap: 6px; }
+        a                      { gap: 7px; min-height: 36px; padding: 0 11px; border-radius: 8px; font-size: .9375rem; }
+        .name                  { color: var(--ink); font: italic 400 1.1875rem/1.1 var(--title); }
+        a:is(:hover, :focus-visible, [aria-current]) .name { color: #131313; }
+        small                  { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) { a, .key, .name, .name > span, svg { transition: none !important; } }
+    @media print { .toc { display: none; } }
 </style>
 
 <script>
-  const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc] a')];
-  const marks = links.map((a) => document.getElementById(a.hash.slice(1)));
-  // A section near the end can't reach the top, so a clicked one stays marked until the reader scrolls on.
-  let clicked = -Infinity;
+    // ══════════════════════════════════════════════
+    // MARK: - Follow the reader  (browser)
 
-  function mark(current: number) {
-    links.forEach((a, i) => (i === current ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
-  }
-  const sheet = document.querySelector('.sheet')!;
-  function follow() {
-    const { scrollHeight } = document.documentElement;
-    const line = innerHeight * 0.3;
-    const tops = marks.map((m) => m!.getBoundingClientRect().top);
-    let at = Math.max(0, tops.findLastIndex((top) => top <= line));
-    // The end of the sheet is in view: the last section is the one being read.
-    const end = scrollY > 0 && scrollY + innerHeight >= scrollHeight - 2;
-    if (end) at = links.length - 1;
-    // How much of each section is above the line, 0 to 1: the length of its copper.
-    tops.forEach((top, i) => {
-      const next = tops[i + 1] ?? sheet.getBoundingClientRect().bottom;
-      const read = end ? 1 : Math.min(1, Math.max(0, (line - top) / (next - top)));
-      links[i].parentElement!.style.setProperty('--read', read.toFixed(3));
-      links[i].classList.toggle('read', read > 0);
-    });
-    if (performance.now() - clicked >= 250) mark(at);
-  }
-  links.forEach((a, i) => a.addEventListener('click', () => { clicked = performance.now(); mark(i); }));
-  addEventListener('scroll', follow, { passive: true });
-  addEventListener('resize', follow);
-  follow();
+    // The reading line is an imaginary line across the window, 30% from the top. You are in the section that is on that line.
+
+    function section_of(link:    HTMLAnchorElement): HTMLElement { return document.getElementById(link.hash.slice(1))!; }       // '#parts'  ==>  the section with that id
+    function top_of    (section: HTMLElement):       number      { return section.getBoundingClientRect().top;          }
+
+    const links:    HTMLAnchorElement[] = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc] a')];
+    const sections: HTMLElement[]       = links.map(section_of);
+    const sheet:    Element             = document.querySelector('.sheet')!;
+
+    let clicked_at: number = -Infinity;                     // when a link was clicked the last time, in milliseconds
+
+    function mark(current: number): void
+    {
+        for (const [i, link] of links.entries()) {
+            if (i === current) link.setAttribute('aria-current', 'true');
+            else               link.removeAttribute('aria-current');
+        }
+    }
+
+    function is_page_end(): boolean
+    {
+        return scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+    }
+
+    /* How much of a section is above the line, 0 to 1. That's how long its copper is. */
+    function read_share(top: number, bottom: number, line: number): number
+    {
+        return Math.min(1, Math.max(0, (line - top) / (bottom - top)));
+    }
+
+    /* The last section that starts above the line. Above all of them ==> the first one */
+    function section_on_line(tops: number[], line: number): number
+    {
+        for (let i: number = tops.length - 1; i > 0; i--) {
+            if (tops[i] <= line) return i;
+        }
+        return 0;
+    }
+
+    function follow(): void
+    {
+        const line:   number   = innerHeight * 0.3;
+        const at_end: boolean  = is_page_end();
+        const tops:   number[] = sections.map(top_of);
+
+        for (const [i, link] of links.entries()) {
+            const bottom: number = tops[i + 1] ?? sheet.getBoundingClientRect().bottom;                     // a section ends where the next one starts
+            const read:   number = at_end ? 1 : read_share(tops[i], bottom, line);
+
+            link.parentElement!.style.setProperty('--read', read.toFixed(3));
+            link.classList.toggle('read', read > 0);
+        }
+
+        // A section near the end can't reach the line. So a clicked one stays marked, until the reader scrolls on.
+        if (performance.now() - clicked_at < 250) return;
+
+        if (at_end) mark(links.length - 1);
+        else        mark(section_on_line(tops, line));
+    }
+
+    function on_click(event: MouseEvent): void
+    {
+        clicked_at = performance.now();
+        mark(links.indexOf(event.currentTarget as HTMLAnchorElement));
+    }
+
+    for (const link of links) {
+        link.addEventListener('click', on_click);
+    }
+
+    addEventListener('scroll', follow, { passive: true });
+    addEventListener('resize', follow);
+    follow();
 </script>

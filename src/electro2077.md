@@ -129,7 +129,7 @@ Below the editor there are two lists of queries. Click a query and it goes into 
 
 **Show as: Terminal** prints the results as plain text, the same way as the program in the terminal.
 
-> The page only opens on the PC that runs the website. Your friends on the same Wi-Fi can't use it, because it can read and delete everything.
+> **For now, the page opens on every device that can open the dev server.** That is everybody on the same Wi-Fi, and everybody who has the link if you share the site through a tunnel. They can read and delete everything, and nobody has to log in. To open it only on the PC that runs the website, set `ANY_DEVICE` to `false` in `src/sql.run/sql-console.ts`.
 
 #### In the terminal
 
@@ -343,7 +343,7 @@ Open [localhost:4322](http://localhost:4322), then read these:
 | 1 | [`pages/index.astro`](pages/index.astro) | This is the home page. The part between the two `---` runs on the server and gets the data. The part below it is the HTML. `<style>` is the CSS, skip it for now. |
 | 2 | [`sql.queries/index.ts`](sql.queries/index.ts), then [`sql.queries/parts.ts`](sql.queries/parts.ts) | Almost all the SQL of the website is in this folder. `index.ts` explains how it works and lists the files. In `parts.ts`, press `Ctrl + F` and find `SQL_LOW_STOCK`. Below it is `lowStock()`, which the home page calls. **Don't read the rest yet.** |
 | 3 | [`schema.tables.components.sql`](../db.init/schema.tables.components.sql) | The tables for the parts. Read only `category` and `component` for now. The other tables are in the files next to it, and `schema.tables.sql` lists them. |
-| 4 | [`lib/db.ts`](lib/db.ts) | The connection to MariaDB. You only need to know two functions: `query()` runs one SQL command, and `transaction()` runs a few of them together, so either all of them are saved or none. |
+| 4 | [`sql.queries/db.ts`](sql.queries/db.ts) | The connection to MariaDB. You only need to know two functions: `query()` runs one SQL command, and `transaction()` runs a few of them together, so either all of them are saved or none. |
 | 5 | [`components/Drawer.astro`](components/Drawer.astro) | A component is a piece of a page that we can use again and again. This one draws one category on the home page. |
 | 6 | [`layouts/Base.astro`](layouts/Base.astro) | The header and footer around every page of the store. The page itself goes where it says `<slot />`. |
 | 7 | [`pages/category/[id].astro`](pages/category/[id].astro) | The same idea again, but one file makes the page of every category. For `/category/3`, `id` is `3`. |

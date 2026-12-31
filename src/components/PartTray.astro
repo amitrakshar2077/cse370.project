@@ -1,217 +1,389 @@
 ---
-// The parts of a tutorial, two ways, with a switch (the browser remembers which):
-// a parts tray, with a compartment for each part (never an empty one: the last ones grow to fill the row), or a table, one part under the other.
-// Both are the same list, only its styles change. Under 560px there is room for one way only, so no switch.
-import type { DB_TPartRow } from '../sql.queries';
-import { keySpec, stock, taka } from '../lib/format';
+import type { DB_TActor, DB_TPartRow }  from '../sql.queries';              // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { FORMAT_TStock }           from '../lib/format';
+import { keySpec, stock, taka }         from '../lib/format';
 
-interface Props {
-  parts: DB_TPartRow[];
-  /** How many of each part are needed, by component_id. The button adds that many. */
-  quantities: Map<number, number>;
-  /** Where “Add all to cart” is sent. */
-  action: string;
-}
-const { parts, quantities, action } = Astro.props;
-// Staff-only accounts have no cart. Visitors see the button and are asked to log in.
-const actor = Astro.locals.actor;
-const canBuy = !actor || actor.is_customer;
-const here = Astro.url.pathname + Astro.url.search;
-// “100nF ceramic capacitor, 50 V”: the part after the comma is in the specs already, except for the power of a resistor.
-const nameOf = (p: DB_TPartRow) => p.name.replace(/,.*$/, '');
-const specs = (p: DB_TPartRow) => [keySpec(p), p.kind === 'Resistor' && p.name.match(/, (.+)$/)?.[1], p.package].filter(Boolean);
-const need = (p: DB_TPartRow) => quantities.get(p.component_id) ?? 1;
-// “Add all” leaves out the parts without enough stock, and so do its numbers.
-const ready = parts.filter((p) => p.stock_qty >= need(p));
-const pieces = ready.reduce((n, p) => n + need(p), 0);
-const sum = ready.reduce((n, p) => n + Math.round(p.price * 100) * need(p), 0) / 100;
-const missing = parts.length - ready.length;
-const PLUS = 'M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z'; // Phosphor: plus-bold
-// Phosphor: squares-four, rows
-const VIEWS = [
-  { view: 'tray', name: 'Tray', icon: 'M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z' },
-  { view: 'table', name: 'Table', icon: 'M208,136H48a16,16,0,0,0-16,16v40a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V152A16,16,0,0,0,208,136Zm0,56H48V152H208v40Zm0-144H48A16,16,0,0,0,32,64v40a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V64A16,16,0,0,0,208,48Zm0,56H48V64H208v40Z' },
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  PART TRAY:  the parts of a tutorial, tray or table   │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      Tray    a compartment for every part. Never an empty one, the last ones grow to fill the row
+ *      Table   one part under the other
+ *
+ * Both are the same HTML. The switch only changes data-parts-view on the outermost <div>, and the CSS does the rest.
+ * The browser remembers which one you picked. Under 560px there is room for one way only, so there is no switch.
+ *
+ * 1. rows_make() turns the parts from the database into the text that we show.
+ * 2. everything_make() counts what "Add all to cart" is going to add. It leaves out the parts without enough stock.
+ * 3. The Add button of one part goes through src/lib/add-to-cart.ts, so that you stay on this page.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Quantities = Map<number, number>;                    // component_id ==> how many are needed
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    parts:      DB_TPartRow[];
+    quantities: T_Quantities;                               // the button adds that many
+    action:     string;                                     // where "Add all to cart" is sent
+};
+
+type T_Row = {
+    part:   DB_TPartRow;
+    name:   string;                                         // '100nF ceramic capacitor', without the ', 50 V'
+    specs:  string[];
+    left:   FORMAT_TStock;
+    needed: number;
+    cost:   string;                                         // of all the pieces together
+    label:  string;                                         // of the button, for screen readers
+};
+
+type T_Everything = {
+    parts:  number;                                         // different parts, not pieces
+    says:   string;                                         // '12 pieces, without 1 that is short of stock'
+    cost:   string;
+};
+
+type T_View = {
+    view: 'tray' | 'table';
+    name: string;
+    icon: string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Icons
+
+// All of them are from Phosphor: plus-bold, squares-four, rows
+
+const PLUS:  string   = 'M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z';
+const VIEWS: T_View[] = [
+    { view: 'tray',  name: 'Tray',  icon: 'M104,40H56A16,16,0,0,0,40,56v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,104,40Zm0,64H56V56h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,64H152V56h48v48Zm-96,32H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm0,64H56V152h48v48Zm96-64H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Zm0,64H152V152h48v48Z' },
+    { view: 'table', name: 'Table', icon: 'M208,136H48a16,16,0,0,0-16,16v40a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V152A16,16,0,0,0,208,136Zm0,56H48V152H208v40Zm0-144H48A16,16,0,0,0,32,64v40a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V64A16,16,0,0,0,208,48Zm0,56H48V64H208v40Z' },
 ];
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+/* Staff-only accounts have no cart. Visitors see the button, and are asked to log in. */
+function can_buy      (actor: null | DB_TActor):                             boolean { return actor === null || actor.is_customer;      }
+function needed_count (quantities: T_Quantities, part: DB_TPartRow):         number  { return quantities.get(part.component_id) ?? 1;   }
+
+/* "100nF ceramic capacitor, 50 V"  ==>  "100nF ceramic capacitor". What comes after the comma is in the specs already. */
+function name_short   (part: DB_TPartRow):                                   string  { return part.name.replace(/,.*$/, '');            }
+
+/* The power of a resistor is only in its name, so we take it from there: "220 Ω resistor, 1/4 W"  ==>  "1/4 W" */
+function specs_make(part: DB_TPartRow): string[]
+{
+    const power: undefined | string = (part.kind === 'Resistor') ? part.name.match(/, (.+)$/)?.[1] : undefined;
+    const specs: string[]           = [];
+
+    for (const spec of [keySpec(part), power, part.package]) {
+        if (spec) specs.push(spec);                         // leaves out undefined, null and ''
+    }
+    return specs;
+}
+
+function rows_make(parts: DB_TPartRow[], quantities: T_Quantities): T_Row[]
+{
+    const rows: T_Row[] = [];
+
+    for (const part of parts) {
+        const needed: number = needed_count(quantities, part);
+        const what:   string = (needed > 1) ? `${needed} × ${part.name}` : part.name;
+        const cost:   string = taka(part.price * needed);
+
+        rows.push({
+            part:   part,
+            name:   name_short(part),
+            specs:  specs_make(part),
+            left:   stock(part.stock_qty),
+            needed: needed,
+            cost:   cost,
+            label:  `Add ${what} to cart, ${cost}`,
+        });
+    }
+    return rows;
+}
+
+function pieces_text(parts: number, pieces: number): string
+{
+    if (pieces !== parts) return `${pieces} pieces`;
+    if (pieces === 1)     return '1 piece';
+    return                       'One of each';
+}
+
+function missing_text(missing: number): string
+{
+    if (missing === 0) return '';
+    if (missing === 1) return ', without 1 that is short of stock';
+    return                    `, without ${missing} that are short of stock`;
+}
+
+/* The last row. Money is added up in paisa: whole numbers, because adding 0.1 and 0.2 gives 0.30000000000000004 */
+function everything_make(parts: DB_TPartRow[], quantities: T_Quantities): T_Everything
+{
+    let count:  number = 0;
+    let pieces: number = 0;
+    let paisa:  number = 0;
+
+    for (const part of parts) {
+        const needed: number = needed_count(quantities, part);
+        if (part.stock_qty < needed) continue;
+
+        count  += 1;
+        pieces += needed;
+        paisa  += needed * Math.round(part.price * 100);
+    }
+
+    return {
+        parts: count,
+        says:  pieces_text(count, pieces) + missing_text(parts.length - count),
+        cost:  taka(paisa / 100),
+    };
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Tray
+
+const props:      Props        = Astro.props;
+const rows:       T_Row[]      = rows_make      (props.parts, props.quantities);
+const everything: T_Everything = everything_make(props.parts, props.quantities);
+
+const show_buy:   boolean      = can_buy(Astro.locals.actor);
+const here:       string       = Astro.url.pathname + Astro.url.search;     // after logging in, or without scripts, you come back to this page
 ---
 
 <div class="tray" data-parts-view="tray">
-  <div class="views" role="group" aria-label="Show the parts as">
-    {VIEWS.map((v) => (
-      <button type="button" data-view={v.view} aria-pressed={String(v.view === 'tray')}>
-        <svg viewBox="0 0 256 256" width="17" height="17" aria-hidden="true"><path d={v.icon} /></svg>{v.name}
-      </button>
-    ))}
-  </div>
-  <ul class:list={[`rest-${parts.length % 3}`, { few: parts.length < 3 }]} role="list">
-    {parts.map((p) => {
-      const s = stock(p.stock_qty);
-      const n = need(p);
-      return (
-        <li>
-          <p class="count"><span class="visually-hidden">Quantity: </span>{n}<span aria-hidden="true">×</span></p>
-          <div class="what">
-            <h3><a href={`/component/${p.component_id}`}>{nameOf(p)}</a></h3>
-            <p class="specs">{specs(p).map((x) => <span>{x}</span>)}</p>
-          </div>
-          <div class="get">
-            <p class="state"><span class="price"><b>{taka(p.price)}</b>{n > 1 && <span class="each"> each</span>}</span><span class="stock" data-level={s.level}>{s.text}</span></p>
-            {canBuy && p.stock_qty > 0 && (
-              <form method="post" action="/cart/add" data-add>
-                <input type="hidden" name="component_id" value={p.component_id} />
-                {n > 1 && <input type="hidden" name="quantity" value={n} />}
-                <input type="hidden" name="next" value={here} />
-                <button class="add" type="submit" aria-label={`Add ${n > 1 ? `${n} × ` : ''}${p.name} to cart, ${taka(p.price * n)}`}>
-                  <span class="face"><svg viewBox="0 0 256 256" width="13" height="13"><path d={PLUS} /></svg>Add{n > 1 && ` ${n}`}</span>
-                  <span class="face total">{taka(p.price * n)}{n > 1 && <small>for {n}</small>}</span>
-                </button>
-                <span class="note" role="status"></span>
-              </form>
-            )}
-          </div>
-        </li>
-      );
-    })}
-  </ul>
-  {canBuy && ready.length > 0 && (
-    <form method="post" action={action} class="everything">
-      <p class="count"><span class="visually-hidden">Different parts: </span>{ready.length}<span aria-hidden="true">×</span></p>
-      <p class="says"><b>Everything above</b><span>{pieces === ready.length ? (pieces === 1 ? '1 piece' : 'One of each') : `${pieces} pieces`}{missing > 0 && `, without ${missing} that ${missing === 1 ? 'is' : 'are'} short of stock`}</span></p>
-      <p class="money">{taka(sum)}</p>
-      <button type="submit" name="action" value="cart"><svg viewBox="0 0 256 256" width="15" height="15" aria-hidden="true"><path d={PLUS} /></svg>Add all to cart</button>
-    </form>
-  )}
+    <div class="views" role="group" aria-label="Show the parts as">
+        {VIEWS.map((view: T_View) => (
+            <button type="button" data-view={view.view} aria-pressed={String(view.view === 'tray')}>
+                <svg viewBox="0 0 256 256" width="17" height="17" aria-hidden="true"><path d={view.icon} /></svg>{view.name}
+            </button>
+        ))}
+    </div>
+    <ul class:list={[`rest-${rows.length % 3}`, { few: rows.length < 3 }]} role="list">
+        {rows.map(({ part, name, specs, left, needed, cost, label }: T_Row) => (
+            <li>
+                <p class="count"><span class="visually-hidden">Quantity: </span>{needed}<span aria-hidden="true">×</span></p>
+                <div class="what">
+                    <h3><a href={`/component/${part.component_id}`}>{name}</a></h3>
+                    <p class="specs">{specs.map((spec: string) => <span>{spec}</span>)}</p>
+                </div>
+                <div class="get">
+                    <p class="state"><span class="price"><b>{taka(part.price)}</b>{needed > 1 && <span class="each"> each</span>}</span><span class="stock" data-level={left.level}>{left.text}</span></p>
+                    {show_buy && part.stock_qty > 0 && (
+                        <form method="post" action="/cart/add" data-add>
+                            <input type="hidden" name="component_id" value={part.component_id} />
+                            {needed > 1 && <input type="hidden" name="quantity" value={needed} />}
+                            <input type="hidden" name="next" value={here} />
+                            <button class="add" type="submit" aria-label={label}>
+                                <span class="face"><svg viewBox="0 0 256 256" width="13" height="13"><path d={PLUS} /></svg>Add{needed > 1 && ` ${needed}`}</span>
+                                <span class="face total">{cost}{needed > 1 && <small>for {needed}</small>}</span>
+                            </button>
+                            <span class="note" role="status"></span>
+                        </form>
+                    )}
+                </div>
+            </li>
+        ))}
+    </ul>
+    {show_buy && everything.parts > 0 && (
+        <form method="post" action={props.action} class="everything">
+            <p class="count"><span class="visually-hidden">Different parts: </span>{everything.parts}<span aria-hidden="true">×</span></p>
+            <p class="says"><b>Everything above</b><span>{everything.says}</span></p>
+            <p class="money">{everything.cost}</p>
+            <button type="submit" name="action" value="cart"><svg viewBox="0 0 256 256" width="15" height="15" aria-hidden="true"><path d={PLUS} /></svg>Add all to cart</button>
+        </form>
+    )}
 </div>
 <script is:inline>
-  // Right after the parts, so the page never shows the other view first.
-  (() => {
-    const tray = document.querySelector('[data-parts-view]');
-    const show = (view) => {
-      tray.dataset.partsView = view;
-      tray.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
-    };
-    try { if (localStorage.getItem('parts-view') === 'table') show('table'); } catch { /* storage is off */ }
-    tray.addEventListener('click', (e) => {
-      const view = e.target.closest('[data-view]')?.dataset.view;
-      if (!view) return;
-      show(view);
-      try { localStorage.setItem('parts-view', view); } catch { /* storage is off */ }
-    });
-  })();
+    // Plain JavaScript, no types: is:inline goes to the browser as it is.
+    // It runs right after the parts, so the page never shows the other view first.
+    (() => {
+        const KEY  = 'parts-view';                          // the name in localStorage
+        const tray = document.querySelector('[data-parts-view]');
+
+        // The browser can have its storage switched off, and then these two would throw.
+        function view_load()     { try { return localStorage.getItem(KEY); } catch { return null; } }
+        function view_save(view) { try { localStorage.setItem(KEY, view);  } catch {              } }
+
+        function show(view)
+        {
+            tray.dataset.partsView = view;
+
+            for (const button of tray.querySelectorAll('[data-view]')) {
+                button.setAttribute('aria-pressed', String(button.dataset.view === view));
+            }
+        }
+
+        function on_click(event)
+        {
+            const button = event.target.closest('[data-view]');
+            if (button === null) return;
+
+            show(button.dataset.view);
+            view_save(button.dataset.view);
+        }
+
+        if (view_load() === 'table') show('table');
+        tray.addEventListener('click', on_click);
+    })();
 </script>
 
 <style>
-  .tray { position: relative; container-type: inline-size; }
+    .tray { position: relative; container-type: inline-size; }
 
-  /* The switch sits on the line of the heading above. */
-  .views { display: none; position: absolute; right: 0; bottom: calc(100% + 24px); gap: 2px; padding: 3px; border-radius: 10px; background: var(--well); }
-  .views button { display: flex; align-items: center; gap: 6px; padding: 4px 11px 5px 9px; border: 0; border-radius: 7px; background: none; color: var(--ink-soft); font: 500 .9375rem/1.3 'Source Serif 4 Variable', Georgia, serif; cursor: pointer; transition: background-color .16s, color .16s; }
-  .views button:hover { color: var(--ink); }
-  .views [aria-pressed='true'] { background: var(--raised); box-shadow: 0 1px 3px rgba(27, 36, 51, .2); color: var(--ink); }
-  .views svg { fill: currentColor; }
-  ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; padding: 0; list-style: none; }
-  li { display: grid; grid-template: 1fr auto / 66px minmax(0, 1fr); min-width: 0; overflow: hidden; border-radius: 9px; background: var(--wash); transition: background-color .2s; }
-  li:hover { background: color-mix(in srgb, var(--pen) 13%, var(--face)); }
 
-  /* The label: how many to take out */
-  .count { grid-row: 1 / -1; padding-top: 13px; background: color-mix(in srgb, var(--pen) 42%, var(--face)); color: var(--on-pale); font: 400 2.5rem/1 var(--title); text-align: center; white-space: nowrap; print-color-adjust: exact; }
-  .count span:last-child { margin-left: 2px; font-size: 1.5rem; }
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - The switch                             */
 
-  .what { padding: 14px 16px 0; }
-  h3 { font-weight: 400; line-height: 1.1; }
-  h3 a { color: var(--ink); font: 400 1.5625rem/1.1 var(--title); text-decoration: none; }
-  h3 a:is(:hover, :focus-visible) { text-decoration: underline 1px; text-underline-offset: .14em; }
-  .specs { margin-top: 6px; color: var(--ink-soft); font-size: .9375rem; line-height: 1.35; }
-  .specs span { display: inline-block; }
-  .specs span:not(:last-child)::after { content: '·'; margin: 0 .4em; }
+    /* It sits on the line of the heading above. */
+    .views                       { display: none; position: absolute; right: 0; bottom: calc(100% + 24px); gap: 2px; padding: 3px; border-radius: 10px; background: var(--well); }
+    .views button                { display: flex; align-items: center; gap: 6px; padding: 4px 11px 5px 9px; border: 0; border-radius: 7px; background: none; color: var(--ink-soft); font: 500 .9375rem/1.3 'Source Serif 4 Variable', Georgia, serif; cursor: pointer; transition: background-color .16s, color .16s; }
+    .views button:hover          { color: var(--ink); }
+    .views [aria-pressed='true'] { background: var(--raised); box-shadow: 0 1px 3px rgba(27, 36, 51, .2); color: var(--ink); }
+    .views svg                   { fill: currentColor; }
 
-  .get { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 14px 13px 16px; }
-  .get p { line-height: 1.3; }
-  .get b { font-size: 1.1875rem; font-weight: 650; font-variant-numeric: lining-nums tabular-nums; }
-  .each { color: var(--ink-soft); font-size: .9375rem; }
-  .price { white-space: nowrap; }
-  .stock { display: flex; align-items: center; gap: 6px; font-size: .875rem; }
-  .stock::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-  form[data-add] { flex: none; text-align: right; }
-  @container (max-width: 300px) { li, .everything { grid-template-columns: 50px minmax(0, 1fr); } .count { font-size: 2rem; } .get { padding-right: 10px; gap: 6px; } }
 
-  /* Pointing at the button rolls it over to what these pieces cost together. Both faces are in the same place, so it never changes size. */
-  .add { display: inline-grid; overflow: hidden; min-width: 84px; height: 36px; padding: 0; border: 1.5px solid var(--pen); border-radius: 8px; background: var(--face); color: var(--ink); cursor: pointer; transition: background-color .2s, scale .1s; }
-  .face { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; font: 600 1rem/1 'Source Serif 4 Variable', Georgia, serif; font-variant-numeric: lining-nums; white-space: nowrap; transition: translate .28s cubic-bezier(.3, 0, .1, 1); }
-  .face svg { fill: currentColor; }
-  .face small { font-size: .8125rem; font-weight: 400; }
-  .total { translate: 0 110%; }
-  .add:is(:hover, :focus-visible) { background: var(--pen); color: #131313; }
-  .add:is(:hover, :focus-visible) .face { translate: 0 -110%; }
-  .add:is(:hover, :focus-visible) .total { translate: 0; }
-  .add:active, .everything button:active { scale: .96; }
-  .add:disabled { opacity: .5; }
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - One part                               */
 
-  /* The last row: everything above, in one go */
-  .everything { display: grid; grid-template-columns: 66px minmax(0, 1fr) auto; align-items: center; margin-top: 10px; overflow: hidden; border-radius: 9px; background: color-mix(in srgb, var(--pen) 20%, var(--face)); }
-  .everything .count { grid-row: 1 / span 2; align-self: stretch; display: grid; grid-auto-flow: column; place-content: center; align-items: baseline; padding: 0; background: var(--pen); color: #131313; font-size: 2.125rem; }
-  .says { padding: 12px 16px 0; line-height: 1.25; }
-  .says b { display: block; font: italic 400 1.5625rem/1.1 var(--title); }
-  .says span { color: var(--ink-soft); font-size: .9375rem; }
-  .money { padding: 12px 16px 0 0; font: 400 2rem/1 var(--title); font-variant-numeric: lining-nums; white-space: nowrap; }
-  .everything button { grid-column: 2 / -1; display: flex; align-items: center; justify-content: center; gap: 9px; height: 44px; margin: 12px 14px 14px 16px; padding: 0 20px; border: 0; border-radius: 8px; background: var(--ink); color: var(--face); font: 600 1.0625rem/1 'Source Serif 4 Variable', Georgia, serif; white-space: nowrap; cursor: pointer; transition: background-color .2s, color .2s, scale .1s; }
-  .everything button:hover { background: var(--pen); color: #131313; }
-  .everything svg { fill: currentColor; }
-  .note { display: block; margin-top: 3px; color: var(--ok); font-size: .875rem; font-weight: 600; }
-  .note.bad { max-width: 9rem; color: var(--out); line-height: 1.25; }
-  .note:empty { display: none; }
+    ul       { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; padding: 0; list-style: none; }
+    li       { display: grid; grid-template: 1fr auto / 66px minmax(0, 1fr); min-width: 0; overflow: hidden; border-radius: 9px; background: var(--wash); transition: background-color .2s; }
+    li:hover { background: color-mix(in srgb, var(--pen) 13%, var(--face)); }
 
-  @container (min-width: 560px) {
-    .views { display: flex; }
-    .everything { grid-template-columns: 66px minmax(0, 1fr) auto auto; }
-    .everything .count { grid-row: 1; }
-    .says { padding-block: 11px 12px; }
-    .money { padding: 0 20px 0 0; }
-    .everything button { grid-column: 4; margin: 12px 14px 12px 0; }
+    /* The label: how many to take out */
+    .count                 { grid-row: 1 / -1; padding-top: 13px; background: color-mix(in srgb, var(--pen) 42%, var(--face)); color: var(--on-pale); font: 400 2.5rem/1 var(--title); text-align: center; white-space: nowrap; print-color-adjust: exact; }
+    .count span:last-child { margin-left: 2px; font-size: 1.5rem; }
 
-    /* The tray: two in a row, then three */
-    [data-parts-view='tray'] ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    [data-parts-view='tray'] li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .what                             { padding: 14px 16px 0; }
+    h3                                { font-weight: 400; line-height: 1.1; }
+    h3 a                              { color: var(--ink); font: 400 1.5625rem/1.1 var(--title); text-decoration: none; }
+    h3 a:is(:hover, :focus-visible)   { text-decoration: underline 1px; text-underline-offset: .14em; }
+    .specs                            { margin-top: 6px; color: var(--ink-soft); font-size: .9375rem; line-height: 1.35; }
+    .specs span                       { display: inline-block; }
+    .specs span:not(:last-child)::after { content: '·'; margin: 0 .4em; }
 
-    /* The table: one label strip down the left, and columns that line up */
-    [data-parts-view='table'] {
-      .everything { grid-template-columns: 62px minmax(0, 1fr) auto auto; margin-top: 0; border-radius: 0 0 9px 9px; }
-      ul:has(+ .everything) { border-radius: 9px 9px 0 0; }
-      ul { grid-template-columns: 62px minmax(0, 1fr) auto auto auto; gap: 0; overflow: hidden; border-radius: 9px; }
-      li { grid-column: 1 / -1; grid-template: auto / subgrid; align-items: center; border-radius: 0; background: none; }
-      li:hover { background: color-mix(in srgb, var(--pen) 13%, var(--face)); }
-      li:not(:last-child) { border-bottom: 1px solid var(--steel); }
-      li > *, .state > *, li form { grid-row: 1; }
-      .count { align-self: stretch; display: grid; grid-auto-flow: column; place-content: center; align-items: baseline; padding: 0; font-size: 1.75rem; }
-      .count span:last-child { font-size: 1.1875rem; }
-      .what { padding: 9px 20px 10px 18px; }
-      h3 a { font-size: 1.375rem; }
-      .specs { margin-top: 1px; }
-      .get, .state { display: contents; }
-      .stock { grid-column: 3; padding-right: 30px; white-space: nowrap; }
-      .price { grid-column: 4; padding-right: 22px; text-align: right; }
-      li form { grid-column: 5; padding: 6px 10px 6px 0; }
+    .get           { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 14px 13px 16px; }
+    .get p         { line-height: 1.3; }
+    .get b         { font-size: 1.1875rem; font-weight: 650; font-variant-numeric: lining-nums tabular-nums; }
+    .each          { color: var(--ink-soft); font-size: .9375rem; }
+    .price         { white-space: nowrap; }
+    .stock         { display: flex; align-items: center; gap: 6px; font-size: .875rem; }
+    .stock::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    form[data-add] { flex: none; text-align: right; }
+
+    @container (max-width: 300px) { li, .everything { grid-template-columns: 50px minmax(0, 1fr); } .count { font-size: 2rem; } .get { padding-right: 10px; gap: 6px; } }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - The Add button                         */
+
+    /* Pointing at the button rolls it over to what these pieces cost together. Both faces are in the same place, so it never changes size. */
+    .add        { display: inline-grid; overflow: hidden; min-width: 84px; height: 36px; padding: 0; border: 1.5px solid var(--pen); border-radius: 8px; background: var(--face); color: var(--ink); cursor: pointer; transition: background-color .2s, scale .1s; }
+    .face       { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; font: 600 1rem/1 'Source Serif 4 Variable', Georgia, serif; font-variant-numeric: lining-nums; white-space: nowrap; transition: translate .28s cubic-bezier(.3, 0, .1, 1); }
+    .face svg   { fill: currentColor; }
+    .face small { font-size: .8125rem; font-weight: 400; }
+    .total      { translate: 0 110%; }
+
+    .add:is(:hover, :focus-visible)             { background: var(--pen); color: #131313; }
+    .add:is(:hover, :focus-visible) .face       { translate: 0 -110%; }
+    .add:is(:hover, :focus-visible) .total      { translate: 0; }
+    .add:active, .everything button:active      { scale: .96; }
+    .add:disabled                               { opacity: .5; }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Everything above, in one go            */
+
+    .everything              { display: grid; grid-template-columns: 66px minmax(0, 1fr) auto; align-items: center; margin-top: 10px; overflow: hidden; border-radius: 9px; background: color-mix(in srgb, var(--pen) 20%, var(--face)); }
+    .everything .count       { grid-row: 1 / span 2; align-self: stretch; display: grid; grid-auto-flow: column; place-content: center; align-items: baseline; padding: 0; background: var(--pen); color: #131313; font-size: 2.125rem; }
+    .says                    { padding: 12px 16px 0; line-height: 1.25; }
+    .says b                  { display: block; font: italic 400 1.5625rem/1.1 var(--title); }
+    .says span               { color: var(--ink-soft); font-size: .9375rem; }
+    .money                   { padding: 12px 16px 0 0; font: 400 2rem/1 var(--title); font-variant-numeric: lining-nums; white-space: nowrap; }
+    .everything button       { grid-column: 2 / -1; display: flex; align-items: center; justify-content: center; gap: 9px; height: 44px; margin: 12px 14px 14px 16px; padding: 0 20px; border: 0; border-radius: 8px; background: var(--ink); color: var(--face); font: 600 1.0625rem/1 'Source Serif 4 Variable', Georgia, serif; white-space: nowrap; cursor: pointer; transition: background-color .2s, color .2s, scale .1s; }
+    .everything button:hover { background: var(--pen); color: #131313; }
+    .everything svg          { fill: currentColor; }
+
+    /* What add-to-cart.ts writes under the button of a part. */
+    .note                    { display: block; margin-top: 3px; color: var(--ok); font-size: .875rem; font-weight: 600; }
+    .note.bad                { max-width: 9rem; color: var(--out); line-height: 1.25; }
+    .note:empty              { display: none; }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - From 560px: the switch, two ways       */
+
+    @container (min-width: 560px) {
+        .views              { display: flex; }
+        .everything         { grid-template-columns: 66px minmax(0, 1fr) auto auto; }
+        .everything .count  { grid-row: 1; }
+        .says               { padding-block: 11px 12px; }
+        .money              { padding: 0 20px 0 0; }
+        .everything button  { grid-column: 4; margin: 12px 14px 12px 0; }
+
+        /* The tray: two in a row, then three */
+        [data-parts-view='tray'] ul                              { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        [data-parts-view='tray'] li:last-child:nth-child(odd)    { grid-column: 1 / -1; }
+
+        /* The table: one label strip down the left, and columns that line up */
+        [data-parts-view='table'] {
+            .everything                { grid-template-columns: 62px minmax(0, 1fr) auto auto; margin-top: 0; border-radius: 0 0 9px 9px; }
+            ul:has(+ .everything)      { border-radius: 9px 9px 0 0; }
+            ul                         { grid-template-columns: 62px minmax(0, 1fr) auto auto auto; gap: 0; overflow: hidden; border-radius: 9px; }
+            li                         { grid-column: 1 / -1; grid-template: auto / subgrid; align-items: center; border-radius: 0; background: none; }
+            li:hover                   { background: color-mix(in srgb, var(--pen) 13%, var(--face)); }
+            li:not(:last-child)        { border-bottom: 1px solid var(--steel); }
+            li > *, .state > *, li form { grid-row: 1; }
+            .count                     { align-self: stretch; display: grid; grid-auto-flow: column; place-content: center; align-items: baseline; padding: 0; font-size: 1.75rem; }
+            .count span:last-child     { font-size: 1.1875rem; }
+            .what                      { padding: 9px 20px 10px 18px; }
+            h3 a                       { font-size: 1.375rem; }
+            .specs                     { margin-top: 1px; }
+            .get, .state               { display: contents; }
+            .stock                     { grid-column: 3; padding-right: 30px; white-space: nowrap; }
+            .price                     { grid-column: 4; padding-right: 22px; text-align: right; }
+            li form                    { grid-column: 5; padding: 6px 10px 6px 0; }
+        }
     }
-  }
-  @container (min-width: 760px) {
-    [data-parts-view='table'] {
-      ul { grid-template-columns: 62px auto minmax(0, 1fr) auto auto auto; }
-      .what { display: contents; }
-      h3 { grid-row: 1; padding: 11px 30px 12px 18px; }
-      .specs { grid-row: 1; margin: 0; padding-right: 20px; }
-      .stock { grid-column: 4; }
-      .price { grid-column: 5; }
-      li form { grid-column: 6; }
+    @container (min-width: 760px) {
+        [data-parts-view='table'] {
+            ul      { grid-template-columns: 62px auto minmax(0, 1fr) auto auto auto; }
+            .what   { display: contents; }
+            h3      { grid-row: 1; padding: 11px 30px 12px 18px; }
+            .specs  { grid-row: 1; margin: 0; padding-right: 20px; }
+            .stock  { grid-column: 4; }
+            .price  { grid-column: 5; }
+            li form { grid-column: 6; }
+        }
     }
-  }
-  @container (min-width: 900px) {
-    [data-parts-view='tray'] {
-      ul:not(.few) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-      ul:not(.few) li { grid-column: span 2; }
-      .rest-2:not(.few) li:nth-last-child(-n + 2), .rest-1:not(.few) li:nth-last-child(-n + 4) { grid-column: span 3; }
+    @container (min-width: 900px) {
+        [data-parts-view='tray'] {
+            ul:not(.few)    { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+            ul:not(.few) li { grid-column: span 2; }
+            .rest-2:not(.few) li:nth-last-child(-n + 2), .rest-1:not(.few) li:nth-last-child(-n + 4) { grid-column: span 3; }
+        }
     }
-  }
 </style>
 
 <script>
-  import '../lib/add-to-cart';
+    import '../lib/add-to-cart';
 </script>

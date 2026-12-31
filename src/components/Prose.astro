@@ -1,29 +1,70 @@
 ---
-// The text of a tutorial: paragraphs, numbered steps and code. The look is in styles/paper.css.
-import { pieces, type PROSE_TBlock } from '../lib/prose';
+import type { PROSE_TBlock, PROSE_TPiece, PROSE_TStep }  from '../lib/prose';       // import "type" ==> only the declarations, nothing is loaded while the code runs
+import { pieces }                                        from '../lib/prose';
 
-interface Props { blocks: PROSE_TBlock[] }
-const { blocks } = Astro.props;
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  PROSE:  draws the text of a tutorial                 │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * src/lib/prose.ts has already cut the text into blocks. Every kind of block has its own HTML:
+ *
+ *      code   ==>  <pre>
+ *      steps  ==>  <ol>, every step can have code of its own
+ *      also   ==>  <p>,  with the "You also need:" marked
+ *      text   ==>  <p>
+ *
+ * The look is in styles/paper.css.
+ * Careful: a line break inside of a <p> is shown on the page (white-space: pre-line). So those are written in one line.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    blocks: PROSE_TBlock[];
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Text
+
+const props: Props = Astro.props;
 ---
 
 <div class="prose">
-  {blocks.map((b) => {
-    if (b.type === 'code') return <pre tabindex="0"><code>{b.text}</code></pre>;
-    if (b.type === 'steps') return (
-      <ol role="list" start={b.items[0].n}>
-        {b.items.map((s) => (
-          <li value={s.n}>
-            <span class="no">{s.n}</span>
-            <div>
-              <p>{pieces(s.text).map((p) => p.code ? <code>{p.text}</code> : p.text)}</p>
-              {s.code.map((c) => <pre tabindex="0"><code>{c}</code></pre>)}
-            </div>
-          </li>
-        ))}
-      </ol>
-    );
-    return (
-      <p class={b.type}>{b.type === 'also' && <><mark>{b.label}</mark>{' '}</>}{pieces(b.text).map((p) => p.code ? <code>{p.text}</code> : p.text)}</p>
-    );
-  })}
+    {props.blocks.map((block: PROSE_TBlock) => {
+        switch (block.type) {
+            case 'code': return (
+                <pre tabindex="0"><code>{block.text}</code></pre>
+            );
+            case 'steps': return (
+                <ol role="list" start={block.items[0].n}>
+                    {block.items.map((step: PROSE_TStep) => (
+                        <li value={step.n}>
+                            <span class="no">{step.n}</span>
+                            <div>
+                                <p>{pieces(step.text).map((piece: PROSE_TPiece) => piece.code ? <code>{piece.text}</code> : piece.text)}</p>
+                                {step.code.map((code: string) => <pre tabindex="0"><code>{code}</code></pre>)}
+                            </div>
+                        </li>
+                    ))}
+                </ol>
+            );
+            case 'also': return (
+                <p class="also"><mark>{block.label}</mark>{' '}{pieces(block.text).map((piece: PROSE_TPiece) => piece.code ? <code>{piece.text}</code> : piece.text)}</p>
+            );
+            case 'text': return (
+                <p class="text">{pieces(block.text).map((piece: PROSE_TPiece) => piece.code ? <code>{piece.text}</code> : piece.text)}</p>
+            );
+        }
+    })}
 </div>

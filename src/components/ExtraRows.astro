@@ -1,33 +1,59 @@
 ---
-// The rows of a project's cost table for things this shop doesn't sell. Every price here is an estimate, marked with ~.
-import type { DB_TExtraRow } from '../sql.queries';
-import { taka } from '../lib/format';
+import type { DB_TExtraRow }  from '../sql.queries';        // import "type" ==> only the declarations, nothing is loaded while the code runs
+import { taka }               from '../lib/format';
 
-// The last column is the cost a year ago, which an estimate doesn't have.
-interface Props { rows: DB_TExtraRow[] }
-const { rows } = Astro.props;
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  EXTRA ROWS:  things that this shop doesn't sell      │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * More rows for the cost table of a project. Every price in here is an estimate, so it gets a ~ in front.
+ * The last column of that table is the cost a year ago. An estimate doesn't have one, so it's always —
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    rows: DB_TExtraRow[];
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Rows
+
+const props: Props = Astro.props;
 ---
 
-{rows.length > 0 && (
-  <tbody>
-    <tr><th class="group" scope="rowgroup" colspan="5">Not sold here, estimated prices</th></tr>
-    {rows.map((x) => (
-      <tr>
-        <td>{x.item}</td>
-        <td class="num">{x.quantity}</td>
-        <td class="num price">~{taka(x.est_price!)}</td>
-        <td class="num">~{taka(x.est_cost!)}</td>
-        <td class="num">—</td>
-      </tr>
-    ))}
-  </tbody>
+{props.rows.length > 0 && (
+    <tbody>
+        <tr><th class="group" scope="rowgroup" colspan="5">Not sold here, estimated prices</th></tr>
+        {props.rows.map((row: DB_TExtraRow) => (
+            <tr>
+                <td>{row.item}</td>
+                <td class="num">{row.quantity}</td>
+                <td class="num price">~{taka(row.est_price!)}</td>
+                <td class="num">~{taka(row.est_cost!)}</td>
+                <td class="num">—</td>
+            </tr>
+        ))}
+    </tbody>
 )}
 
 <style>
-  .group { padding-top: 1.1rem; }
-  td { font-variant-numeric: tabular-nums; }
-  @media (max-width: 640px) {
-    .price { display: none; }
-    tbody :is(th, td) { padding-inline: 0.4rem; }
-  }
+    .group { padding-top: 1.1rem; }
+    td     { font-variant-numeric: tabular-nums; }
+
+    @media (max-width: 640px) {
+        .price             { display: none; }
+        tbody :is(th, td)  { padding-inline: 0.4rem; }
+    }
 </style>

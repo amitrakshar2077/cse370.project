@@ -1,113 +1,180 @@
 ---
-// A number box with − and + joined to it. It sends a "change" event for both clicks and typing.
-interface Props {
-  label: string;
-  max: number;
-  value?: number;
-}
 
-const { label, max, value = 1 } = Astro.props;
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  QUANTITY:  a number box,  [ − | 3 | + ]              │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * Four ways to change the number: the two buttons, typing, the arrow keys, and the mouse wheel after clicking into the box.
+ * After every one of them the box sends a "change" event, that's how /cart knows about it.
+ *
+ * The number always stays between 1 and max. on_change() takes care of that.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    label:  string;                                         // for screen readers
+    max:    number;
+    value?: number;                                         // not given ==> 1
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Box
+
+const props: Props  = Astro.props;
+const value: number = props.value ?? 1;
 ---
 
 <span class="quantity">
-  {/* Not Tab stops: in the box itself, the up and down arrow keys do the same. */}
-  <button type="button" tabindex="-1" data-step="-1" aria-label="One less" disabled={value <= 1}>−</button>
-  <input name="quantity" type="number" inputmode="numeric" min="1" max={max} value={value} required aria-label={label} />
-  <button type="button" tabindex="-1" data-step="1" aria-label="One more" disabled={value >= max}>+</button>
+    {/* Not Tab stops: in the box itself, the up and down arrow keys do the same. */}
+    <button type="button" tabindex="-1" data-step="-1" aria-label="One less" disabled={value <= 1}>−</button>
+    <input name="quantity" type="number" inputmode="numeric" min="1" max={props.max} value={value} required aria-label={props.label} />
+    <button type="button" tabindex="-1" data-step="1" aria-label="One more" disabled={value >= props.max}>+</button>
 </span>
 
 <style>
-  .quantity {
-    display: inline-flex;
-    height: 2.75rem;
-    background: var(--face);
-    border: 1px solid var(--ink);
-    border-radius: var(--radius-small);
-    overflow: hidden;
-  }
-  /* While typing: the frame itself turns blue with a soft glow, and the number sits on a light blue. */
-  .quantity:has(input:focus) {
-    border-color: var(--link);
-    box-shadow: 0 0 0 1px var(--link), 0 0 0 5px rgb(27 79 156 / 0.22);
-  }
-  .quantity input:focus { background: #e3ecf8; color: var(--link); }
-  input {
-    width: 3.6rem;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    outline: 0;
-    background: none;
-    color: var(--ink);
-    font: inherit;
-    font-weight: 700;
-    text-align: center;
-    appearance: textfield;
-  }
-  input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; margin: 0; }
-  button {
-    width: 2.75rem;
-    padding: 0;
-    border: 0;
-    background: #eef2f5;
-    color: var(--ink);
-    font: inherit;
-    font-size: 1.35rem;
-    line-height: 1;
-    cursor: pointer;
-    touch-action: manipulation; /* quick taps don't zoom a phone */
-  }
-  button:first-child { border-right: 1px solid var(--steel-deep); }
-  button:last-child { border-left: 1px solid var(--steel-deep); }
-  button:hover:not(:disabled) { background: var(--tape); }
-  button:disabled { color: var(--steel-deep); cursor: default; }
-  @media (scripting: none) { button { display: none; } }
+    .quantity {
+        display: inline-flex;
+        height: 2.75rem;
+        background: var(--face);
+        border: 1px solid var(--ink);
+        border-radius: var(--radius-small);
+        overflow: hidden;
+    }
+
+    /* While typing: the frame itself turns blue with a soft glow, and the number sits on a light blue. */
+    .quantity:has(input:focus) {
+        border-color: var(--link);
+        box-shadow: 0 0 0 1px var(--link), 0 0 0 5px rgb(27 79 156 / 0.22);
+    }
+    .quantity input:focus { background: #e3ecf8; color: var(--link); }
+
+    input {
+        width: 3.6rem;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        outline: 0;
+        background: none;
+        color: var(--ink);
+        font: inherit;
+        font-weight: 700;
+        text-align: center;
+        appearance: textfield;
+    }
+    input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+    button {
+        width: 2.75rem;
+        padding: 0;
+        border: 0;
+        background: #eef2f5;
+        color: var(--ink);
+        font: inherit;
+        font-size: 1.35rem;
+        line-height: 1;
+        cursor: pointer;
+        touch-action: manipulation;                         /* quick taps don't zoom a phone */
+    }
+    button:first-child          { border-right: 1px solid var(--steel-deep); }
+    button:last-child           { border-left: 1px solid var(--steel-deep); }
+    button:hover:not(:disabled) { background: var(--tape); }
+    button:disabled             { color: var(--steel-deep); cursor: default; }
+
+    @media (scripting: none) { button { display: none; } }
 </style>
 
 <script>
-  // Listens on the document, so it also works for boxes the cart page puts in later.
-  const boxOf = (el: Element) => el.closest('.quantity')?.querySelector('input');
-  const sync = (input: HTMLInputElement) => {
-    const n = Number(input.value);
-    const [less, more] = input.parentElement!.querySelectorAll('button');
-    less.disabled = n <= Number(input.min);
-    more.disabled = n >= Number(input.max);
-  };
+    // ══════════════════════════════════════════════
+    // MARK: - Helpers  (browser)
 
-  const step = (input: HTMLInputElement, up: boolean) => {
-    if (up) input.stepUp();
-    else input.stepDown();
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  };
+    // The events are caught on the whole document, not on every box. So it also works for boxes that /cart puts in later.
 
-  // The whole number is selected, so typing replaces it.
-  for (const event of ['focusin', 'click']) {
-    document.addEventListener(event, (e) => {
-      const input = e.target as HTMLInputElement;
-      if (input.matches?.('.quantity input')) input.select();
-    });
-  }
+    const BOX: string = '.quantity input';
 
-  document.addEventListener('click', (e) => {
-    const button = (e.target as Element).closest<HTMLButtonElement>('.quantity [data-step]');
-    const input = button && boxOf(button);
-    if (input) step(input, button.dataset.step === '1');
-  });
+    /* The box that this event is about. null ==> it happened somewhere else on the page */
+    function box_of(event: Event): null | HTMLInputElement
+    {
+        const target: HTMLInputElement = event.target as HTMLInputElement;
 
-  // Scrolling over the box changes it, but only after clicking into it, so scrolling the page never does.
-  document.addEventListener('wheel', (e) => {
-    const input = e.target as HTMLInputElement;
-    if (input !== document.activeElement || !input.matches('.quantity input') || e.deltaY === 0) return;
-    e.preventDefault();
-    step(input, e.deltaY < 0);
-  }, { passive: false });
+        if (target.matches?.(BOX)) return target;           // ?. because the target can be the document itself, and that has no matches()
+        else                       return null;
+    }
 
-  // Capturing, so the number is already within the limits when the page hears about the change.
-  document.addEventListener('change', (e) => {
-    const input = e.target as HTMLInputElement;
-    if (!input.matches?.('.quantity input')) return;
-    const n = Math.trunc(Number(input.value)) || 1;
-    input.value = String(Math.max(Number(input.min), Math.min(Number(input.max), n)));
-    sync(input);
-  }, true);
+    /* At the lowest number − is grey, at the highest one + is. */
+    function buttons_update(box: HTMLInputElement): void
+    {
+        const value:        number                        = Number(box.value);
+        const [less, more]: NodeListOf<HTMLButtonElement> = box.parentElement!.querySelectorAll('button');
+
+        less.disabled = (value <= Number(box.min));
+        more.disabled = (value >= Number(box.max));
+    }
+
+    function step(box: HTMLInputElement, up: boolean): void
+    {
+        if (up) box.stepUp();
+        else    box.stepDown();
+
+        box.dispatchEvent(new Event('change', { bubbles: true }));          // the browser only sends it for typing, so we do it here
+    }
+
+
+
+
+    // ══════════════════════════════════════════════
+    // MARK: - Events  (browser)
+
+    /* The whole number is selected, so typing replaces it. */
+    function on_enter(event: Event): void
+    {
+        box_of(event)?.select();
+    }
+
+    function on_click(event: MouseEvent): void
+    {
+        const button: null | HTMLButtonElement = (event.target as Element).closest<HTMLButtonElement>('.quantity [data-step]');
+        if (button === null) return;
+
+        const box: null | HTMLInputElement = button.closest('.quantity')!.querySelector('input');
+        if (box !== null) step(box, button.dataset.step === '1');
+    }
+
+    /* Only after clicking into the box, so scrolling the page never changes a number. */
+    function on_wheel(event: WheelEvent): void
+    {
+        const box: null | HTMLInputElement = box_of(event);
+        if (box === null || box !== document.activeElement || event.deltaY === 0) return;
+
+        event.preventDefault();                             // the page stays where it is
+        step(box, event.deltaY < 0);
+    }
+
+    function on_change(event: Event): void
+    {
+        const box: null | HTMLInputElement = box_of(event);
+        if (box === null) return;
+
+        const typed: number = Math.trunc(Number(box.value)) || 1;           // empty or not a number ==> 1
+
+        box.value = String(Math.max(Number(box.min), Math.min(Number(box.max), typed)));
+        buttons_update(box);
+    }
+
+    document.addEventListener('focusin', on_enter);
+    document.addEventListener('click',   on_enter);
+    document.addEventListener('click',   on_click);
+    document.addEventListener('wheel',   on_wheel,  { passive: false });    // passive: false ==> we are allowed to stop the scrolling
+    document.addEventListener('change',  on_change, true);                  // true ==> we come first, so the page only hears about numbers within the limits
 </script>

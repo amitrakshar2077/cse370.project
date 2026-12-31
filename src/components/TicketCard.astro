@@ -1,41 +1,125 @@
 ---
-// One ticket in a list. A click opens the conversation.
-import type { DB_TStaffTicket, DB_TTicket } from '../sql.queries';
-import { date } from '../lib/format';
+import type { DB_TStaffTicket, DB_TTicket, DB_TTicketStatus }  from '../sql.queries';       // import "type" ==> only the declarations, nothing is loaded while the code runs
+import { date }                                                from '../lib/format';
 
-interface Props {
-  ticket: DB_TTicket | DB_TStaffTicket;
-  /** In the list of the staff: also shows who asked, and says it from their side. */
-  staff?: boolean;
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  TICKET CARD:  one ticket in a list                   │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      Ticket 7                      31 Dec 2026
+ *      Refund for order 12, from Nusrat Jahan            only the staff see who it's from
+ *      The sensor doesn't answer ...                     the first message
+ *      Write back, 2 replies                             whose turn it is
+ *
+ * The customer and the staff see the same card, but turn_text() says it from their own side.
+ * If it's your turn, the card gets a yellow edge. A click anywhere on it opens the conversation.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Ticket = DB_TTicket | DB_TStaffTicket;
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    ticket: T_Ticket;
+    staff?: boolean;                                        // true ==> this is the list of the staff
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const DECIDED: Record<DB_TTicketStatus, string> = {         // '' ==> nothing is decided
+    open:     '',
+    answered: '',
+    approved: 'Approved',
+    rejected: 'Rejected',
+};
+
+/* Only the rows of the staff have a name in them. */
+function customer_name(ticket: T_Ticket): string
+{
+    if (!('first_name' in ticket))                            return '';
+    if (ticket.last_name === null || ticket.last_name === '') return ticket.first_name;
+    return                                                        `${ticket.first_name} ${ticket.last_name}`;
 }
 
-const { ticket: t, staff = false } = Astro.props;
-const from = 'first_name' in t ? [t.first_name, t.last_name].filter(Boolean).join(' ') : '';
-const decided = { open: '', answered: '', approved: 'Approved', rejected: 'Rejected' }[t.status];
-const turn = t.waits_for_staff ? (staff ? 'Write back' : 'Waiting for support')
-  : t.kind === 'refund' && t.status === 'open' ? (staff ? 'Decide, or wait for the customer' : 'Support asked you something')
-  : staff ? 'Answered' : 'Support answered';
-// Your turn: the yellow edge.
-const act = staff ? Boolean(t.waits_for_staff) : !t.waits_for_staff && !decided;
+function about_text(ticket: T_Ticket, staff: boolean): string
+{
+    const about: string = (ticket.kind === 'refund') ? `Refund for order ${ticket.order_id}` : 'Support message';
+    const name:  string = customer_name(ticket);
+
+    if (staff && name !== '') return `${about}, from ${name}`;
+    else                      return about;
+}
+
+function turn_text(ticket: T_Ticket, staff: boolean): string
+{
+    const is_open_refund: boolean = (ticket.kind === 'refund' && ticket.status === 'open');
+
+    if (ticket.waits_for_staff) return staff ? 'Write back'                       : 'Waiting for support';
+    if (is_open_refund)         return staff ? 'Decide, or wait for the customer' : 'Support asked you something';
+    return                             staff ? 'Answered'                         : 'Support answered';
+}
+
+/* After a decision, whose turn it is only matters if the customer wrote again. */
+function state_text(ticket: T_Ticket, staff: boolean): string
+{
+    const decided: string = DECIDED[ticket.status];
+    const turn:    string = turn_text(ticket, staff);
+
+    if (decided === '')         return turn;
+    if (ticket.waits_for_staff) return `${decided}. ${turn}`;
+    return                             decided;
+}
+
+function is_your_turn(ticket: T_Ticket, staff: boolean): boolean
+{
+    const waits_for_staff: boolean = Boolean(ticket.waits_for_staff);       // the database gives 0 or 1
+
+    if (staff) return waits_for_staff;
+    else       return !waits_for_staff && DECIDED[ticket.status] === '';
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Card
+
+const props:  Props    = Astro.props;
+const ticket: T_Ticket = props.ticket;
+const staff:  boolean  = (props.staff === true);            // not given ==> false
 ---
 
-<li class:list={['panel', { act }]}>
-  <div class="top">
-    <h3><a href={`/requests/${t.ticket_id}`}>Ticket {t.ticket_id}</a></h3>
-    <span class="muted">{date(t.last_at)}</span>
-  </div>
-  <p class="about">{t.kind === 'refund' ? `Refund for order ${t.order_id}` : 'Support message'}{staff && from && `, from ${from}`}</p>
-  <p class="start">{t.message}</p>
-  <p><strong>{decided && t.waits_for_staff ? `${decided}. ${turn}` : decided || turn}</strong>{t.replies > 0 && <span class="muted">, {t.replies} {t.replies === 1 ? 'reply' : 'replies'}</span>}</p>
+<li class:list={['panel', { act: is_your_turn(ticket, staff) }]}>
+    <div class="top">
+        <h3><a href={`/requests/${ticket.ticket_id}`}>Ticket {ticket.ticket_id}</a></h3>
+        <span class="muted">{date(ticket.last_at)}</span>
+    </div>
+    <p class="about">{about_text(ticket, staff)}</p>
+    <p class="start">{ticket.message}</p>
+    <p><strong>{state_text(ticket, staff)}</strong>{ticket.replies > 0 && <span class="muted">, {ticket.replies} {ticket.replies === 1 ? 'reply' : 'replies'}</span>}</p>
 </li>
 
 <style>
-  li { position: relative; display: grid; gap: 0.35rem; min-width: 0; }
-  li:hover { border-color: var(--ink-soft); }
-  .act { border-left: 5px solid var(--tape); }
-  .top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; }
-  h3 { font-size: var(--fs-h3); }
-  a::after { content: ''; position: absolute; inset: 0; } /* the whole card is the link */
-  .about { font-weight: 600; }
-  .start { color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    li       { position: relative; display: grid; gap: 0.35rem; min-width: 0; }
+    li:hover { border-color: var(--ink-soft); }
+    .act     { border-left: 5px solid var(--tape); }
+
+    .top     { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; }
+    h3       { font-size: var(--fs-h3); }
+    a::after { content: ''; position: absolute; inset: 0; }                 /* the whole card is the link */
+
+    .about   { font-weight: 600; }
+    .start   { color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 </style>

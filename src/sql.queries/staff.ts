@@ -5,9 +5,9 @@
 
 
 
-import type { DB_TConn }                from '../lib/db';   // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                from './db';   // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TKind, DB_TPartRow }   from './parts';
-import { query, transaction }           from '../lib/db';
+import { query, transaction }           from './db';
 import { SUBTYPES }                     from '../lib/subtypes';
 import { PART_SELECT }                  from './shared';
 import { queryColumn, queryMaybe }      from './shared';

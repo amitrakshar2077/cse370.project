@@ -1,102 +1,165 @@
 ---
-import type { DB_TPartRow } from '../sql.queries';
-import { keySpec, stock, taka } from '../lib/format';
+import type { DB_TActor, DB_TPartRow }  from '../sql.queries';              // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { FORMAT_TStock }           from '../lib/format';
+import { keySpec, stock, taka }         from '../lib/format';
 
-interface Props {
-  parts: DB_TPartRow[];
-  caption: string;
-  showCategory?: boolean;
-  /** How many of each part are needed, by component_id. The button then adds that many. */
-  quantities?: Map<number, number>;
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  PART TABLE:  a list of parts, with Add buttons       │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * For the category, search, component and project pages. The tutorials have PartTray.astro instead.
+ *
+ * 1. rows_make() turns the parts from the database into the text that we show.
+ * 2. The HTML below only draws them. Two columns are optional: Quantity and Category.
+ * 3. Every row has a small form. src/lib/add-to-cart.ts sends it, so that you stay on this page.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    parts:         DB_TPartRow[];
+    caption:       string;                                  // for screen readers
+    showCategory?: boolean;                                 // not given ==> false
+    quantities?:   Map<number, number>;                     // component_id ==> how many are needed. The button then adds that many
+};
+
+type T_Row = {
+    part:   DB_TPartRow;
+    left:   FORMAT_TStock;
+    needed: number;                                         // 1, if the page didn't give any quantities
+    label:  string;                                         // of the button, for screen readers
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+/* Staff-only accounts have no cart. Visitors see the button, and are asked to log in. */
+function can_buy(actor: null | DB_TActor): boolean { return actor === null || actor.is_customer; }
+
+function rows_make(parts: DB_TPartRow[], quantities: undefined | Map<number, number>): T_Row[]
+{
+    const rows: T_Row[] = [];
+
+    for (const part of parts) {
+        const needed: number = quantities?.get(part.component_id) ?? 1;
+        const what:   string = (needed > 1) ? `${needed} × ${part.name}` : part.name;
+
+        rows.push({
+            part:   part,
+            left:   stock(part.stock_qty),
+            needed: needed,
+            label:  `Add ${what} to cart`,
+        });
+    }
+    return rows;
 }
 
-// Staff-only accounts have no cart. Visitors see the button and are asked to log in.
-const actor = Astro.locals.actor;
-const canBuy = !actor || actor.is_customer;
-const here = Astro.url.pathname + Astro.url.search;
-const { parts, caption, showCategory = false, quantities } = Astro.props;
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Table
+
+const props:         Props   = Astro.props;
+const rows:          T_Row[] = rows_make(props.parts, props.quantities);
+
+const show_quantity: boolean = (props.quantities !== undefined);
+const show_category: boolean = (props.showCategory === true);
+const show_buy:      boolean = can_buy(Astro.locals.actor);
+
+const here:          string  = Astro.url.pathname + Astro.url.search;       // after logging in, or without scripts, you come back to this page
 ---
 
 <div class="table-wrap">
-  <table class:list={{ counted: quantities }}>
-    <caption class="visually-hidden">{caption}</caption>
-    <thead>
-      <tr>
-        <th scope="col">Part</th>
-        {quantities && <th scope="col" class="num">Quantity</th>}
-        <th scope="col">Key spec</th>
-        {showCategory && <th scope="col">Category</th>}
-        <th scope="col">Package</th>
-        <th scope="col">Stock</th>
-        <th scope="col" class="num">Price</th>
-        {canBuy && <th scope="col" class="buy"><span class="visually-hidden">Cart</span></th>}
-      </tr>
-    </thead>
-    <tbody>
-      {parts.map((p) => {
-        const s = stock(p.stock_qty);
-        const n = quantities?.get(p.component_id) ?? 1;
-        return (
-          <tr>
-            <td>
-              <a class="part" href={`/component/${p.component_id}`}>{p.name}</a>
-              <span class="kind">{p.kind}</span>
-            </td>
-            {quantities && <td class="num need">{n}</td>}
-            <td>{keySpec(p)}</td>
-            {showCategory && (
-              <td><a href={`/category/${p.category_id}`}>{p.category_name}</a></td>
-            )}
-            <td>{p.package ?? '—'}</td>
-            <td><span class="stock" data-level={s.level}>{s.text}</span></td>
-            <td class="num price">{taka(p.price)}</td>
-            {canBuy && (
-              <td class="buy">
-                {p.stock_qty > 0 && (
-                  <form method="post" action="/cart/add" class="inline-form" data-add>
-                    <input type="hidden" name="component_id" value={p.component_id} />
-                    {n > 1 && <input type="hidden" name="quantity" value={n} />}
-                    <input type="hidden" name="next" value={here} />
-                    <button class="btn" type="submit" aria-label={`Add ${n > 1 ? `${n} × ` : ''}${p.name} to cart`}>Add{n > 1 && ` ${n}`}<span class="long"> to cart</span></button>
-                    <span class="note" role="status"></span>
-                  </form>
-                )}
-              </td>
-            )}
-          </tr>
-        );
-      })}
-    </tbody>
-  </table>
+    <table class:list={{ counted: show_quantity }}>
+        <caption class="visually-hidden">{props.caption}</caption>
+        <thead>
+            <tr>
+                <th scope="col">Part</th>
+                {show_quantity && <th scope="col" class="num">Quantity</th>}
+                <th scope="col">Key spec</th>
+                {show_category && <th scope="col">Category</th>}
+                <th scope="col">Package</th>
+                <th scope="col">Stock</th>
+                <th scope="col" class="num">Price</th>
+                {show_buy && <th scope="col" class="buy"><span class="visually-hidden">Cart</span></th>}
+            </tr>
+        </thead>
+        <tbody>
+            {rows.map(({ part, left, needed, label }: T_Row) => (
+                <tr>
+                    <td>
+                        <a class="part" href={`/component/${part.component_id}`}>{part.name}</a>
+                        <span class="kind">{part.kind}</span>
+                    </td>
+                    {show_quantity && <td class="num need">{needed}</td>}
+                    <td>{keySpec(part)}</td>
+                    {show_category && (
+                        <td><a href={`/category/${part.category_id}`}>{part.category_name}</a></td>
+                    )}
+                    <td>{part.package ?? '—'}</td>
+                    <td><span class="stock" data-level={left.level}>{left.text}</span></td>
+                    <td class="num price">{taka(part.price)}</td>
+                    {show_buy && (
+                        <td class="buy">
+                            {part.stock_qty > 0 && (
+                                <form method="post" action="/cart/add" class="inline-form" data-add>
+                                    <input type="hidden" name="component_id" value={part.component_id} />
+                                    {needed > 1 && <input type="hidden" name="quantity" value={needed} />}
+                                    <input type="hidden" name="next" value={here} />
+                                    <button class="btn" type="submit" aria-label={label}>Add{needed > 1 && ` ${needed}`}<span class="long"> to cart</span></button>
+                                    <span class="note" role="status"></span>
+                                </form>
+                            )}
+                        </td>
+                    )}
+                </tr>
+            ))}
+        </tbody>
+    </table>
 </div>
 
 <style>
-  .part { font-weight: 650; }
-  .kind {
-    display: block;
-    font-size: var(--fs-small);
-    color: var(--ink-soft);
-  }
-  .price { font-weight: 700; white-space: nowrap; }
-  td { min-width: 6rem; }
-  td:first-child { min-width: 14rem; }
-  .need { min-width: 0; font-weight: 700; }
+    .part { font-weight: 650; }
+    .kind {
+        display: block;
+        font-size: var(--fs-small);
+        color: var(--ink-soft);
+    }
+    .price         { font-weight: 700; white-space: nowrap; }
+    td             { min-width: 6rem; }
+    td:first-child { min-width: 14rem; }
+    .need          { min-width: 0; font-weight: 700; }
 
-  /* Stays in view when a narrow screen has to scroll the table sideways. */
-  .table-wrap { position: relative; }
-  .buy { position: sticky; right: 0; min-width: 0; white-space: nowrap; text-align: right; }
-  td.buy { background: var(--face); }
-  .note { display: block; margin-top: 0.2rem; font-size: var(--fs-small); font-weight: 600; color: var(--ok); }
-  .note.bad { color: var(--out); max-width: 9rem; margin-left: auto; white-space: normal; }
-  .note:empty { display: none; }
-  @media (max-width: 640px) {
-    .long { display: none; }
-    .counted td:first-child { min-width: 9rem; }
-    .buy { padding-left: 0.5rem; }
-    .note.bad { max-width: 6rem; }
-  }
+    /* Stays in view when a narrow screen has to scroll the table sideways. */
+    .table-wrap { position: relative; }
+    .buy        { position: sticky; right: 0; min-width: 0; white-space: nowrap; text-align: right; }
+    td.buy      { background: var(--face); }
+
+    /* What add-to-cart.ts writes under the button: "2 in cart", or what went wrong. */
+    .note       { display: block; margin-top: 0.2rem; font-size: var(--fs-small); font-weight: 600; color: var(--ok); }
+    .note.bad   { color: var(--out); max-width: 9rem; margin-left: auto; white-space: normal; }
+    .note:empty { display: none; }
+
+    @media (max-width: 640px) {
+        .long                   { display: none; }
+        .counted td:first-child { min-width: 9rem; }
+        .buy                    { padding-left: 0.5rem; }
+        .note.bad               { max-width: 6rem; }
+    }
 </style>
 
 <script>
-  import '../lib/add-to-cart';
+    import '../lib/add-to-cart';
 </script>

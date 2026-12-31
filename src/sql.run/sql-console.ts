@@ -7,7 +7,7 @@
 
 import type * as mysql          from 'mysql2/promise';      // import "type" ==> only the declarations, nothing is loaded while the code runs
 import { canEdit }              from '../wip/todo';
-import { connectAlone }         from '../lib/db';
+import { connectAlone }         from '../sql.queries/db';
 import { sql_split, sql_without_comments }  from './sql-split';
 
 
@@ -126,16 +126,31 @@ global_store.__sqlConsole = store;
 // ══════════════════════════════════════════════
 // MARK: - Who may use it
 
-const TUNNEL_HEADER: RegExp = /^(forwarded|x-forwarded-.+|x-real-ip|x-original-.+|cf-.+)$/;
+const ANY_DEVICE:    boolean = true;    // false ==> only a browser on the computer that runs the dev server
+const TUNNEL_HEADER: RegExp  = /^(forwarded|x-forwarded-.+|x-real-ip|x-original-.+|cf-.+)$/;
+
+/* Does the form come from our own page? Else any website you visit could send SQL to this one. */
+function is_own_page(request: Request): boolean
+{
+    const host:   null | string = request.headers.get('host');
+    const origin: null | string = request.headers.get('origin');
+    return request.method === 'GET' || origin === `http://${host}` || origin === `https://${host}`;
+}
 
 /**
  * This page can read and delete everything, password hashes too.
- * So it only answers a browser on the computer that runs the dev server.
+ * With ANY_DEVICE, everybody who can open the dev server can do that: the whole Wi-Fi, and whoever has the link of a tunnel.
+ * A built website (npm run build) never opens it.
  *
- * A tunnel program also runs on this computer, so it can look like that browser. But it adds one of the headers above.
+ * Without ANY_DEVICE, a tunnel needs its own check. It also runs on this computer, so it can look like a browser here.
+ * But it adds one of the headers above.
  */
 export function can_use_console(request: Request, address: string): boolean
 {
+    if (ANY_DEVICE) {
+        return import.meta.env.DEV && is_own_page(request);
+    }
+
     for (const name of request.headers.keys()) {
         if (TUNNEL_HEADER.test(name)) {
             return false;

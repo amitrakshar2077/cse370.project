@@ -5,11 +5,11 @@
 
 
 
-import type { DB_TConn }                          from '../lib/db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                          from './db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TMethod }                        from './checkout';
 import type { DB_TOrderLock, DB_TOrderPayment }   from './shared';
 import type { DB_TTicketStatus }                  from './tickets';
-import { query, transaction }                     from '../lib/db';
+import { query, transaction }                     from './db';
 import { queryMaybe }                             from './shared';
 import { SQL_CART_LOCK }                          from './cart';
 import { SQL_POINTS_ADD }                         from './wallet';
@@ -95,7 +95,8 @@ function ordersSql(where: string, sort: string, for_staff: boolean): string
 
     return `
     SELECT t.order_id, t.order_date, t.status, t.ship_to, t.voucher_code,
-           t.items_total, t.money_off, COALESCE(s.delivery_charge, 0) AS delivery_charge,
+           t.items_total, t.money_off, 
+                                         COALESCE(s.delivery_charge, 0) AS delivery_charge,
            t.items_total - t.money_off + COALESCE(s.delivery_charge, 0) AS order_total,
            tx.method, tx.amount, tx.paid_at, s.tracking_no, s.courier,
            ${POINTS_SQL} AS points, w.amount AS refunded, k.status AS refund_status${for_staff ? staff_columns : ''}

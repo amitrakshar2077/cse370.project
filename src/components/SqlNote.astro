@@ -1,48 +1,91 @@
 ---
-// Shows the exact SQL a page ran, folded away under the content, with syntax colours.
-import { sql_clean } from '../sql.run/sql-clean';
-import { sqlToHtml, type SqlClasses } from '../sql.run/sql-highlight';
+import type { SqlClasses }  from '../sql.run/sql-highlight';                // import "type" ==> only the declarations, nothing is loaded while the code runs
+
+import { sql_clean }        from '../sql.run/sql-clean';
+import { sqlToHtml }        from '../sql.run/sql-highlight';
 import '../styles/sql.css';
 
-interface Props {
-  statements: { label: string; sql: string }[];
-}
 
-const { statements } = Astro.props;
 
-const classes: SqlClasses = {
-  keyword: 'k',
-  function: 'f',
-  string: 's',
-  number: 'n',
-  comment: 'c',
-  param: 'p',
-  quoted: 'q',
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  SQL NOTE:  "SQL behind this page"                    │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * The SQL that the page ran, folded away at the bottom.
+ *
+ * 1. sql_clean() takes off the 4 spaces, that the SQL has in our code.
+ * 2. sqlToHtml() puts a <span class="k"> around SELECT, a <span class="s"> around 'text', and so on.
+ * 3. styles/sql.css gives those classes their colours.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Statement = {
+    label: string;
+    sql:   string;
 };
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    statements: T_Statement[];
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const CLASSES: SqlClasses = {
+    keyword:  'k',
+    function: 'f',
+    string:   's',
+    number:   'n',
+    comment:  'c',
+    param:    'p',
+    quoted:   'q',
+};
+
+function html_make(sql: string): string { return sqlToHtml(sql_clean(sql), CLASSES); }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Note
+
+const props: Props  = Astro.props;
+const count: number = props.statements.length;
 ---
 
 <details class="sql">
-  <summary>SQL behind this page ({statements.length} {statements.length === 1 ? 'query' : 'queries'})</summary>
-  {statements.map((s) => (
-    <figure>
-      <figcaption>{s.label}</figcaption>
-      <pre class="sql-code"><code set:html={sqlToHtml(sql_clean(s.sql), classes)} /></pre>
-    </figure>
-  ))}
+    <summary>SQL behind this page ({count} {count === 1 ? 'query' : 'queries'})</summary>
+    {props.statements.map((statement: T_Statement) => (
+        <figure>
+            <figcaption>{statement.label}</figcaption>
+            <pre class="sql-code"><code set:html={html_make(statement.sql)} /></pre>
+        </figure>
+    ))}
 </details>
 
 <style>
-  .sql {
-    margin-top: 4rem;
-    border-top: 1px solid var(--steel-deep);
-    padding-top: 1rem;
-  }
-  summary {
-    cursor: pointer;
-    font-weight: 650;
-    color: var(--link);
-    width: fit-content;
-  }
-  figure { margin: 1.25rem 0 0; }
-  figcaption { font-weight: 600; margin-bottom: 0.4rem; }
+    .sql {
+        margin-top: 4rem;
+        border-top: 1px solid var(--steel-deep);
+        padding-top: 1rem;
+    }
+    summary {
+        cursor: pointer;
+        font-weight: 650;
+        color: var(--link);
+        width: fit-content;
+    }
+
+    figure     { margin: 1.25rem 0 0; }
+    figcaption { font-weight: 600; margin-bottom: 0.4rem; }
 </style>

@@ -1,6 +1,6 @@
 ---
 // Type SQL, press Run, see the result: the mariadb program from the terminal, as a page.
-// Only for the computer that runs the dev server.
+// Only on the dev server. ANY_DEVICE in sql-console.ts says if other devices may use it too.
 //   src/sql.run/sql-console.ts     runs the SQL
 //   src/sql.run/sql-terminal.ts    prints the results like the terminal
 //   src/sql.run/sql-cheatsheet.ts  the queries below the editor, by what SQL can do
@@ -48,7 +48,7 @@ const note = (r: T_Result) =>
 <Base title="MySQL" description="Run SQL on the Electro2077 database.">
   <h1><span class="tape page-title">MySQL</span></h1>
   {!allowed ? (
-    <p class="flash">This page can change the whole database, so it only opens on the computer that runs the dev server: <code>localhost:4322/mysql</code>.</p>
+    <p class="flash">This page can change the whole database, so it isn't open here. Use it on the computer that runs the dev server: <code>localhost:4322/mysql</code>.</p>
   ) : (
     <>
       <form method="post" id="console" data-mode={open ? 'open' : transactionize ? 'on' : 'off'}>

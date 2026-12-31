@@ -5,10 +5,10 @@
 
 
 
-import type { DB_TConn }             from '../lib/db';      // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }             from './db';      // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TError }            from './shared';
 import type { DB_TTutorialLink }     from './tutorials';
-import { query, transaction }        from '../lib/db';
+import { query, transaction }        from './db';
 import { queryColumn, queryMaybe }   from './shared';
 
 /*

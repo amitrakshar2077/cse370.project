@@ -5,11 +5,11 @@
 
 
 
-import type { DB_TConn }                                              from '../lib/db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                                              from './db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { T_FileType, T_Upload }                                  from '../lib/uploads';
 import type { DB_TOrderLock, DB_TOrderPayment, DB_TPoints }           from './shared';
 import type { DB_TActor }                                             from './users';
-import { query, transaction }                                         from '../lib/db';
+import { query, transaction }                                         from './db';
 import { FILES_TICKET }                                               from '../lib/uploads';
 import { paisa, queryMaybe }                                          from './shared';
 import { SQL_POINTS_LOCK, SQL_POINTS_TAKE, TAKA_FOR_POINT }           from './wallet';

@@ -25,8 +25,8 @@ import self   from './source-files.ts?raw';                 // this file as text
 // MARK: - Types
 
 export type CODE_TFile = {
-    path:  string;                                          // from the project folder, "src/lib/db.ts"
-    name:  string;                                          // "db.ts"
+    path:  string;                                          // from the project folder, "src/lib/format.ts"
+    name:  string;                                          // "format.ts"
     text:  string;
     lines: number;
 };
@@ -94,7 +94,7 @@ function file_add(path: string, source: string): void
 }
 
 for (const key of Object.keys(sources).sort(names_compare)) {
-    file_add(key.slice(1), sources[key]);                   // the keys start with a slash, "/src/lib/db.ts"
+    file_add(key.slice(1), sources[key]);                   // the keys start with a slash, "/src/lib/format.ts"
 }
 
 

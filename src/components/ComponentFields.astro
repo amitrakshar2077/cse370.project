@@ -1,49 +1,124 @@
 ---
-// The fields every part has, shared by "add a part" and "edit a part".
-import type { DB_TCategoryOption } from '../sql.queries';
+import type { DB_TCategoryOption, DB_TComponentOption }  from '../sql.queries';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 
-interface Props {
-  v: Record<string, string>;
-  categories: DB_TCategoryOption[];
-  parts: { component_id: number; name: string }[];
-  selfId?: number;
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  COMPONENT FIELDS:  the inputs every part has         │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * "Add a part" and "Edit a part" both need the same inputs, so they are in here once.
+ * The <form> itself, and the inputs that only one kind of part has, are on those two pages.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    v:          Record<string, string>;                     // what is in the inputs,  { name: 'ESP32', price: '450' }
+    categories: DB_TCategoryOption[];
+    parts:      DB_TComponentOption[];
+    selfId?:    number;                                     // the part you are editing. It can't be an alternative to itself
+};
+
+type T_Option = {
+    value:    number;
+    text:     string;
+    selected: boolean;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+/* A subcategory also says where it is in: "Sensors › Temperature" */
+function category_text(category: DB_TCategoryOption): string
+{
+    if (category.parent_name === null || category.parent_name === '') return category.name;
+    else                                                              return `${category.parent_name} › ${category.name}`;
 }
 
-const { v, categories, parts, selfId } = Astro.props;
+/* The id is a number, but what comes back from a form is text. So we compare them as text. */
+function category_options(categories: DB_TCategoryOption[], chosen: undefined | string): T_Option[]
+{
+    const options: T_Option[] = [];
+
+    for (const category of categories) {
+        options.push({
+            value:    category.category_id,
+            text:     category_text(category),
+            selected: String(category.category_id) === chosen,
+        });
+    }
+    return options;
+}
+
+function part_options(parts: DB_TComponentOption[], chosen: undefined | string, self_id: undefined | number): T_Option[]
+{
+    const options: T_Option[] = [];
+
+    for (const part of parts) {
+        if (part.component_id === self_id) continue;
+
+        options.push({
+            value:    part.component_id,
+            text:     part.name,
+            selected: String(part.component_id) === chosen,
+        });
+    }
+    return options;
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Fields
+
+const props: Props                  = Astro.props;
+const v:     Record<string, string> = props.v;
+
+const categories:   T_Option[] = category_options(props.categories, v.category_id);
+const alternatives: T_Option[] = part_options(props.parts, v.alternative_of, props.selfId);
 ---
 
 <label>Name
-  <input name="name" value={v.name ?? ''} maxlength="120" required />
+    <input name="name" value={v.name ?? ''} maxlength="120" required />
 </label>
 <div class="form-row">
-  <label>Price (৳)
-    <input name="price" inputmode="decimal" value={v.price ?? ''} required />
-  </label>
-  <label>Package <span class="hint">optional</span>
-    <input name="package" value={v.package ?? ''} maxlength="40" />
-  </label>
+    <label>Price (৳)
+        <input name="price" inputmode="decimal" value={v.price ?? ''} required />
+    </label>
+    <label>Package <span class="hint">optional</span>
+        <input name="package" value={v.package ?? ''} maxlength="40" />
+    </label>
 </div>
 <label>Category
-  <select name="category_id" required>
-    <option value="">Choose a category</option>
-    {categories.map((c) => (
-      <option value={c.category_id} selected={String(c.category_id) === v.category_id}>
-        {c.parent_name ? `${c.parent_name} › ${c.name}` : c.name}
-      </option>
-    ))}
-  </select>
+    <select name="category_id" required>
+        <option value="">Choose a category</option>
+        {categories.map((option: T_Option) => (
+            <option value={option.value} selected={option.selected}>{option.text}</option>
+        ))}
+    </select>
 </label>
 <label>Description <span class="hint">optional</span>
-  <textarea name="description" maxlength="2000">{v.description ?? ''}</textarea>
+    <textarea name="description" maxlength="2000">{v.description ?? ''}</textarea>
 </label>
 <label>Datasheet link <span class="hint">optional, starts with http:// or https://</span>
-  <input name="datasheet" type="url" value={v.datasheet ?? ''} maxlength="255" />
+    <input name="datasheet" type="url" value={v.datasheet ?? ''} maxlength="255" />
 </label>
 <label>Alternative to <span class="hint">optional: the part this one can replace</span>
-  <select name="alternative_of">
-    <option value="">None</option>
-    {parts.filter((p) => p.component_id !== selfId).map((p) => (
-      <option value={p.component_id} selected={String(p.component_id) === v.alternative_of}>{p.name}</option>
-    ))}
-  </select>
+    <select name="alternative_of">
+        <option value="">None</option>
+        {alternatives.map((option: T_Option) => (
+            <option value={option.value} selected={option.selected}>{option.text}</option>
+        ))}
+    </select>
 </label>

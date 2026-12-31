@@ -1,31 +1,58 @@
 ---
-// The file picker of a ticket form. The form needs enctype="multipart/form-data".
-// The server checks everything again in src/lib/uploads.ts.
-import { FILE_ACCEPT, FILE_BYTES, FILE_MB, FILES_MAX } from '../lib/uploads';
+import { FILE_ACCEPT, FILE_BYTES, FILE_MB, FILES_MAX }  from '../lib/uploads';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  ATTACH FILES:  the file picker of a ticket           │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * The <form> around it needs enctype="multipart/form-data", otherwise only the names of the files are sent.
+ *
+ * The script below checks the files when you pick them, so you hear about it before a big upload and not after it.
+ * It can be switched off in the browser, so the server checks everything again: src/lib/uploads.ts
+ */
 ---
 
 <label class="attach">Files (optional)
-  <input type="file" name="files" multiple accept={FILE_ACCEPT} data-max={FILES_MAX} data-bytes={FILE_BYTES} />
-  <span class="hint">Photos, screenshots, PDF or text files. Up to {FILES_MAX} files, {FILE_MB} MB each.</span>
+    <input type="file" name="files" multiple accept={FILE_ACCEPT} data-max={FILES_MAX} data-bytes={FILE_BYTES} />
+    <span class="hint">Photos, screenshots, PDF or text files. Up to {FILES_MAX} files, {FILE_MB} MB each.</span>
 </label>
 
 <script>
-  // Say it before a big upload starts, not after it.
-  document.querySelectorAll<HTMLInputElement>('.attach input').forEach((input) => {
-    const { max, bytes } = input.dataset;
-    input.addEventListener('change', () => {
-      const files = [...(input.files ?? [])];
-      const big = files.find((f) => f.size > Number(bytes));
-      input.setCustomValidity(
-        files.length > Number(max) ? `Pick up to ${max} files.`
-          : big ? `${big.name} is bigger than ${Number(bytes) / 1024 / 1024} MB.`
-          : '');
-      input.reportValidity();
-    });
-  });
+    // ══════════════════════════════════════════════
+    // MARK: - Check the files  (browser)
+
+    /* What is wrong with them. '' ==> nothing */
+    function files_problem(files: File[], files_max: number, bytes_max: number): string
+    {
+        if (files.length > files_max) return `Pick up to ${files_max} files.`;
+
+        for (const file of files) {
+            if (file.size > bytes_max) return `${file.name} is bigger than ${bytes_max / 1024 / 1024} MB.`;
+        }
+        return '';
+    }
+
+    function on_change(event: Event): void
+    {
+        const input: HTMLInputElement = event.currentTarget as HTMLInputElement;
+        const files: File[]           = [...(input.files ?? [])];
+
+        input.setCustomValidity(files_problem(files, Number(input.dataset.max), Number(input.dataset.bytes)));      // while there is a text in it, the form can't be sent
+        input.reportValidity();
+    }
+
+    for (const input of document.querySelectorAll<HTMLInputElement>('.attach input')) {
+        input.addEventListener('change', on_change);
+    }
 </script>
 
 <style>
-  .attach input { padding: 0.4rem; }
-  .attach input::file-selector-button { margin-right: 0.8rem; padding: 0.25rem 0.7rem; border: 1px solid var(--ink); border-radius: var(--radius-small); background: var(--face); color: var(--ink); font: inherit; font-weight: 650; cursor: pointer; }
+    .attach input { padding: 0.4rem; }
+    .attach input::file-selector-button { margin-right: 0.8rem; padding: 0.25rem 0.7rem; border: 1px solid var(--ink); border-radius: var(--radius-small); background: var(--face); color: var(--ink); font: inherit; font-weight: 650; cursor: pointer; }
 </style>
