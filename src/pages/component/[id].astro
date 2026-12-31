@@ -1,363 +1,505 @@
 ---
-import Base from '../../layouts/Base.astro';
-import Breadcrumb from '../../components/Breadcrumb.astro';
-import PartTable from '../../components/PartTable.astro';
-import Quantity from '../../components/Quantity.astro';
-import SqlNote from '../../components/SqlNote.astro';
-import {
-  addToCart, categoryPath, deleteReview, myReview, part, partAlternatives, partImages, partPins, partPriceHistory,
-  partProjects, partReviews, partTutorials, SQL_PART_PROJECTS, SQL_PART_TUTORIALS, ratingSummary, saveReview,
-  SQL_ALTERNATIVES, SQL_CART_ADD, SQL_CART_INSERT, SQL_CART_UPDATE, SQL_CATEGORY_PATH, SQL_IMAGES, SQL_MY_REVIEW, SQL_PART, SQL_PINS, SQL_PRICE_HISTORY,
-  SQL_RATING, SQL_REVIEW_DELETE, SQL_REVIEW_INSERT, SQL_REVIEW_UPDATE, SQL_REVIEWS,
-} from '../../sql.queries';
-import { cartRefusal, date, specRows, stars, stock, taka } from '../../lib/format';
-import { optional, text, whole } from '../../lib/forms';
+import type { DB_TActor, DB_TCartAdded, DB_TCrumb, DB_TMyReview, DB_TPartDetail }       from '../../sql.queries';       // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TLowestPrice, DB_TPartRow, DB_TPin, DB_TPriceChange, DB_TProjectLink } from '../../sql.queries';
+import type { DB_TRating,DB_TReview, DB_TTutorialLink }                                from '../../sql.queries';
+import type { FORMAT_TSpec, FORMAT_TStock }                                             from '../../lib/format';
 
-const id = Number(Astro.params.id);
-if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
+import Base                                                                             from '../../layouts/Base.astro';
+import Breadcrumb                                                                       from '../../components/Breadcrumb.astro';
+import PartTable                                                                        from '../../components/PartTable.astro';
+import Quantity                                                                         from '../../components/Quantity.astro';
+import SqlNote                                                                          from '../../components/SqlNote.astro';
 
-const p = await part(id);
-if (!p) return Astro.rewrite('/404');
+import { addToCart, categoryPath, part, partAlternatives, partImages }                  from '../../sql.queries';
+import { partLowestPrice, partPins, partPriceHistory, partProjects, partTutorials }     from '../../sql.queries';
+import { deleteReview, myReview, partReviews, ratingSummary, saveReview }               from '../../sql.queries';
+import { SQL_ALTERNATIVES, SQL_CATEGORY_PATH, SQL_IMAGES, SQL_LOWEST_PRICE, SQL_PART }  from '../../sql.queries';
+import { SQL_CART_ADD, SQL_CART_INSERT, SQL_CART_UPDATE }                               from '../../sql.queries';
+import { SQL_MY_REVIEW, SQL_RATING, SQL_REVIEWS }                                       from '../../sql.queries';
+import { SQL_PART_PROJECTS, SQL_PART_TUTORIALS, SQL_PINS, SQL_PRICE_HISTORY }           from '../../sql.queries';
+import { SQL_REVIEW_DELETE, SQL_REVIEW_INSERT, SQL_REVIEW_UPDATE }                      from '../../sql.queries';
+import { cartRefusal, date, specRows, stars, stock, taka }                              from '../../lib/format';
+import { optional, text, whole }                                                        from '../../lib/forms';
 
-// Reviews: only customers write them, one per part, and only their own can be changed.
-const actor = Astro.locals.actor;
-let reviewError = '';
-let cartError = '';
-let posted: { rating: string; comment: string } | null = null;
 
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  const action = text(form, 'action', 20);
-  if (action === 'add_to_cart') {
-    const quantity = whole(form, 'quantity');
-    if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(`/component/${id}`)}`, 303);
-    if (!actor.is_customer) {
-      Astro.response.status = 403;
-      cartError = 'Only customer accounts have a cart.';
-    } else if (quantity === null || quantity < 1) {
-      Astro.response.status = 400;
-      cartError = 'The quantity must be a whole number, 1 or more.';
-    } else {
-      const r = await addToCart(actor.user_id, id, quantity);
-      if (r.added) return Astro.redirect(`/component/${id}?cart=added`, 303);
-      Astro.response.status = 409;
-      cartError = cartRefusal(r);
-    }
-  } else if (!actor?.is_customer) {
-    Astro.response.status = 403;
-    reviewError = 'Only customers can review parts. Log in with a customer account first.';
-  } else if (action === 'delete_review') {
-    await deleteReview(actor.user_id, id);
-    return Astro.redirect(`/component/${id}?review=removed#reviews`);
-  } else if (action === 'save_review') {
-    const rating = whole(form, 'rating');
-    const comment = optional(form, 'comment', 500);
-    if (rating === null || rating < 1 || rating > 5) {
-      Astro.response.status = 400;
-      reviewError = 'Pick a rating from 1 to 5.';
-      posted = { rating: text(form, 'rating', 3), comment: comment ?? '' };
-    } else {
-      await saveReview(actor.user_id, id, rating, comment);
-      return Astro.redirect(`/component/${id}?review=saved#reviews`);
-    }
-  }
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /component/17:  one part                             │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      Photo           Name, price, stock, "Add to cart"
+ *      Specifications, pinout, price history
+ *      Alternatives, and the tutorials and projects that use it
+ *      Reviews, and a form for your own
+ *
+ * There are three buttons that send something. "action" says which one it was:
+ *      add_to_cart
+ *      save_review         a new one, or a change to yours. One review per customer for each part
+ *      delete_review
+ *
+ * Changing the part itself is on the staff's page, src/pages/staff/component/[id].astro
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Draft = {                                            // what is in the review form
+    rating:  string;                                        // '4',  '' ==> nothing is picked
+    comment: string;
+};
+
+type T_PartPrice = Omit<DB_TPriceChange, 'name'>;
+
+type T_PartData = [
+    DB_TCrumb[],
+    string[],
+    DB_TPin[],
+    T_PartPrice[],
+    DB_TLowestPrice,
+    DB_TPartRow[],
+    DB_TTutorialLink[],
+    DB_TProjectLink[],
+    DB_TReview[],
+    DB_TRating,
+    undefined | DB_TMyReview,
+];
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const RATINGS:     number[] = [5, 4, 3, 2, 1];
+const COMMENT_MAX: number   = 500;                          // letters
+
+/* The review you already wrote, or an empty form. */
+function draft_of_review(review: undefined | DB_TMyReview): T_Draft
+{
+    if (review === undefined) return { rating: '',                    comment: '' };
+    else                      return { rating: String(review.rating), comment: review.comment ?? '' };
 }
 
-const [path, images, pins, history, alternatives, tutorials, projects, reviews, rating, mine] = await Promise.all([
-  categoryPath(p.category_id),
-  partImages(id),
-  partPins(id),
-  partPriceHistory(id),
-  partAlternatives(id),
-  partTutorials(id),
-  partProjects(id),
-  partReviews(id),
-  ratingSummary(id),
-  actor?.is_customer ? myReview(actor.user_id, id) : Promise.resolve(undefined),
-]);
-const draft = posted ?? { rating: mine ? String(mine.rating) : '', comment: mine?.comment ?? '' };
-const flash = Astro.url.searchParams.get('review');
-const inCart = Astro.url.searchParams.get('cart') === 'added';
-const added = Astro.url.searchParams.get('added') === '1';
+/* '4.5 out of 5 from 2 reviews' */
+function rating_text(rating: DB_TRating): string
+{
+    const reviews: string = (rating.review_count === 1) ? 'review' : 'reviews';
+    return `${rating.avg_rating!.toFixed(1)} out of 5 from ${rating.review_count} ${reviews}`;
+}
 
-const s = stock(p.stock_qty);
-const specs: [string, string][] = [
-  ...specRows(p),
-  ['Package', p.package ?? 'Not listed'],
-  ['Category', p.category_name],
+/* '' ==> its price never changed, then "lowest" says nothing. */
+function lowest_text(lowest: DB_TLowestPrice, history: T_PartPrice[]): string
+{
+    if (history.length === 0)     return '';
+    if (lowest.ended_at === null) return 'Lowest price ever';
+    return                               `Lowest price ever: ${taka(lowest.price)}, until ${date(lowest.ended_at)}`;
+}
+
+function login_url(next: string): string { return '/login?next=' + encodeURIComponent(next); }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Part Page
+
+const id: number = Number(Astro.params.id);
+if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
+
+const found: undefined | DB_TPartDetail = await part(id);
+if (found === undefined) return Astro.rewrite('/404');
+
+const actor:       null | DB_TActor = Astro.locals.actor;
+const is_customer: boolean          = (actor !== null && actor.is_customer);
+
+let error_cart:   string         = '';
+let error_review: string         = '';
+let posted:       null | T_Draft = null;                    // the review that was refused, so a mistake doesn't empty the form
+
+if (Astro.request.method === 'POST') {
+    const form:   FormData = await Astro.request.formData();
+    const action: string   = text(form, 'action', 20);
+
+    if (action === 'add_to_cart') {
+        const quantity: null | number = whole(form, 'quantity');
+        if (actor === null) return Astro.redirect(login_url(`/component/${id}`), 303);
+
+        if (!actor.is_customer) {
+            Astro.response.status = 403;
+            error_cart = 'Only customer accounts have a cart.';
+        }
+        else if (quantity === null || quantity < 1) {
+            Astro.response.status = 400;
+            error_cart = 'The quantity must be a whole number, 1 or more.';
+        }
+        else {
+            const result: DB_TCartAdded = await addToCart(actor.user_id, id, quantity);
+            if (result.added) return Astro.redirect(`/component/${id}?cart=added`, 303);
+
+            Astro.response.status = 409;                    // not enough in stock
+            error_cart = cartRefusal(result);
+        }
+    }
+    else if (actor === null || !actor.is_customer) {        // everything below is about reviews
+        Astro.response.status = 403;
+        error_review = 'Only customers can review parts. Log in with a customer account first.';
+    }
+    else if (action === 'delete_review') {
+        await deleteReview(actor.user_id, id);
+        return Astro.redirect(`/component/${id}?review=removed#reviews`);
+    }
+    else if (action === 'save_review') {
+        const rating:  null | number = whole(form, 'rating');
+        const comment: null | string = optional(form, 'comment', COMMENT_MAX);
+
+        if (rating !== null && rating >= 1 && rating <= 5) {
+            await saveReview(actor.user_id, id, rating, comment);
+            return Astro.redirect(`/component/${id}?review=saved#reviews`);
+        }
+        Astro.response.status = 400;
+        error_review = 'Pick a rating from 1 to 5.';
+        posted = { rating: text(form, 'rating', 3), comment: comment ?? '' };
+    }
+}
+
+const [path, images, pins, history, lowest, alternatives, tutorials, projects, reviews, rating, mine]: T_PartData = await Promise.all([
+    categoryPath(found.category_id),
+    partImages(id),
+    partPins(id),
+    partPriceHistory(id),
+    partLowestPrice(id),
+    partAlternatives(id),
+    partTutorials(id),
+    partProjects(id),
+    partReviews(id),
+    ratingSummary(id),
+    is_customer ? myReview(actor!.user_id, id) : undefined,
+]);
+
+const draft: T_Draft       = posted ?? draft_of_review(mine);
+const left:  FORMAT_TStock = stock(found.stock_qty);        // { level: 'low', text: 'Only 4 left' }
+
+const lowest_line: string  = lowest_text(lowest, history);
+const is_lowest:   boolean = lowest_line !== '' && lowest.ended_at === null;
+
+const specs: FORMAT_TSpec[] = [                            // ['Resistance', '10 kΩ'],  ['Package', 'DIP-8'] ...
+    ...specRows(found),
+    ['Package',      found.package      ?? 'Not listed'],
+    ['Brand',        found.brand        ?? 'Not listed'],
+    ['Manufacturer', found.manufacturer ?? 'Not listed'],
+    ['Category',     found.category_name],
+];
+
+/* What just happened, from the address:  ?cart=added */
+const params:      URLSearchParams = Astro.url.searchParams;
+const review_done: null | string   = params.get('review');
+const in_cart:     boolean         = params.get('cart')  === 'added' && error_cart === '';
+const is_new:      boolean         = params.get('added') === '1';                       // the staff just added this part
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'The part, with its subtype columns, brand and manufacturer',      sql: SQL_PART },
+    { label: 'Breadcrumb',                                                      sql: SQL_CATEGORY_PATH },
+    { label: 'Photos (COMPONENT_IMAGE)',                                        sql: SQL_IMAGES },
+    { label: 'Pinout (PIN)',                                                    sql: SQL_PINS },
+    { label: 'Price history (filled by trigger trg_component_price_log)',       sql: SQL_PRICE_HISTORY },
+    { label: 'Lowest price ever (today’s price and every old one)',             sql: SQL_LOWEST_PRICE },
+    { label: 'Alternatives (alternative_of, both directions)',                  sql: SQL_ALTERNATIVES },
+    { label: 'Tutorials that need this part (TUTORIAL_COMPONENTS)',             sql: SQL_PART_TUTORIALS },
+    { label: 'Projects that require this part (REQUIRES)',                      sql: SQL_PART_PROJECTS },
+    { label: 'Reviews (REVIEW joined to the customer’s name)',                  sql: SQL_REVIEWS },
+    { label: 'Average rating',                                                  sql: SQL_RATING },
+    { label: 'Your own review, if you have one',                                sql: SQL_MY_REVIEW },
+    { label: 'Post a review (first time)',                                      sql: SQL_REVIEW_INSERT },
+    { label: 'Update your review (one review per customer per part)',           sql: SQL_REVIEW_UPDATE },
+    { label: 'Add to cart: make the cart (first time only)',                    sql: SQL_CART_INSERT },
+    { label: 'Add to cart: a new part',                                         sql: SQL_CART_ADD },
+    { label: 'Add to cart: more of a part already in it',                       sql: SQL_CART_UPDATE },
+    { label: 'Delete your review',                                              sql: SQL_REVIEW_DELETE },
 ];
 ---
 
-<Base title={p.name} description={p.description ?? undefined}>
-  <Breadcrumb path={path} linkLast />
-  {added && <p class="flash" role="status">Part added with 0 in stock. Log a restock to put it on the shelf.</p>}
+<Base title={found.name} description={found.description ?? undefined}>
+    <Breadcrumb path={path} linkLast />
+    {is_new && <p class="flash" role="status">Part added with 0 in stock. Log a restock to put it on the shelf.</p>}
 
-  <article class="part">
-    <div class="photo">
-      {images.length > 0 ? (
-        <>
-          <img src={images[0]} alt={p.name} width="640" height="480" />
-          {images.length > 1 && (
-            <ul class="thumbs">
-              {images.slice(1).map((src) => (
-                <li><img src={src} alt="" width="120" height="90" loading="lazy" /></li>
-              ))}
-            </ul>
-          )}
-        </>
-      ) : (
-        <div class="no-photo">
-          <span>No photo yet</span>
+    <article class="part">
+        <div class="photo">
+            {images.length > 0 ? (
+                <>
+                    <img src={images[0]} alt={found.name} width="640" height="480" />
+                    {images.length > 1 && (
+                        <ul class="thumbs">
+                            {images.slice(1).map((src: string) => (
+                                <li><img src={src} alt="" width="120" height="90" loading="lazy" /></li>
+                            ))}
+                        </ul>
+                    )}
+                </>
+            ) : (
+                <div class="no-photo">
+                    <span>No photo yet</span>
+                </div>
+            )}
         </div>
-      )}
-    </div>
 
-    <div class="summary">
-      <span class="tape kind">{p.kind}</span>
-      <h1>{p.name}</h1>
-      <p class="price">{taka(p.price)}</p>
-      <p class="stock" data-level={s.level}>{s.text}</p>
-      {cartError && <p class="flash error" role="alert">{cartError}</p>}
-      {inCart && !cartError && <p class="flash" role="status">Added. <a href="/cart">See your cart</a>.</p>}
-      {p.stock_qty > 0 && (actor?.is_customer ? (
-        <form method="post" action={`/component/${id}`} class="actions">
-          <Quantity label="Quantity" max={p.stock_qty} />
-          <button class="btn add" type="submit" name="action" value="add_to_cart">Add to cart</button>
-        </form>
-      ) : !actor && (
-        <a class="btn" href={`/login?next=${encodeURIComponent(`/component/${id}`)}`}>Log in to buy</a>
-      ))}
-      {p.description && <p class="desc">{p.description}</p>}
-      <p class="datasheet">
-        {p.datasheet
-          ? <a href={p.datasheet} rel="noopener" target="_blank">Open the datasheet (PDF, new tab)</a>
-          : <span class="muted">No datasheet on file.</span>}
-      </p>
-      {rating.review_count > 0 && (
-        <p class="rating-line">
-          <span class="stars" aria-hidden="true">{stars(rating.avg_rating!)}</span>
-          <a href="#reviews">{rating.avg_rating!.toFixed(1)} out of 5 from {rating.review_count} {rating.review_count === 1 ? 'review' : 'reviews'}</a>
-        </p>
-      )}
-      {actor?.is_staff && <a class="btn plain" href={`/staff/component/${id}`}>Edit or restock</a>}
-    </div>
-  </article>
-
-  <section class="section" aria-labelledby="specs">
-    <h2 id="specs">Specifications</h2>
-    <dl class="specs panel">
-      {specs.map(([k, v]) => (
-        <div><dt>{k}</dt><dd>{v}</dd></div>
-      ))}
-    </dl>
-  </section>
-
-  {pins.length > 0 && (
-    <section class="section" aria-labelledby="pins">
-      <h2 id="pins">Pinout</h2>
-      <div class="table-wrap">
-        <table>
-          <caption class="visually-hidden">Pins of {p.name}</caption>
-          <thead>
-            <tr><th scope="col" class="num">Pin</th><th scope="col">Label</th><th scope="col">What it does</th></tr>
-          </thead>
-          <tbody>
-            {pins.map((pin) => (
-              <tr><td class="num">{pin.pin_no}</td><td class="pin-label">{pin.label}</td><td>{pin.function}</td></tr>
+        <div class="summary">
+            <span class="tape kind">{found.kind}</span>
+            <h1>{found.name}</h1>
+            <p class="price">{taka(found.price)}</p>
+            {lowest_line !== '' && <p class:list={['lowest', is_lowest ? 'now' : 'muted']}>{lowest_line}</p>}
+            <p class="stock" data-level={left.level}>{left.text}</p>
+            {error_cart && <p class="flash error" role="alert">{error_cart}</p>}
+            {in_cart && <p class="flash" role="status">Added. <a href="/cart">See your cart</a>.</p>}
+            {found.stock_qty > 0 && (is_customer ? (
+                <form method="post" action={`/component/${id}`} class="actions">
+                    <Quantity label="Quantity" max={found.stock_qty} />
+                    <button class="btn add" type="submit" name="action" value="add_to_cart">Add to cart</button>
+                </form>
+            ) : actor === null && (
+                <a class="btn" href={login_url(`/component/${id}`)}>Log in to buy</a>
             ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  )}
-
-  <section class="section" aria-labelledby="history">
-    <h2 id="history">Price history</h2>
-    {history.length === 0 ? (
-      <p class="muted">The price hasn’t changed since this part was listed.</p>
-    ) : (
-      <div class="table-wrap narrow">
-        <table>
-          <caption class="visually-hidden">Price changes for {p.name}</caption>
-          <thead>
-            <tr><th scope="col">Date</th><th scope="col" class="num">Was</th><th scope="col" class="num">Became</th></tr>
-          </thead>
-          <tbody>
-            {history.map((h) => (
-              <tr>
-                <td>{date(h.changed_at)}</td>
-                <td class="num muted">{taka(h.old_price)}</td>
-                <td class="num"><strong>{taka(h.new_price)}</strong></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    )}
-  </section>
-
-  {alternatives.length > 0 && (
-    <section class="section" aria-labelledby="alts">
-      <h2 id="alts">Alternatives</h2>
-      <PartTable parts={alternatives} caption={`Alternatives to ${p.name}`} />
-    </section>
-  )}
-
-  {tutorials.length > 0 && (
-    <section class="section" aria-labelledby="tutorials">
-      <h2 id="tutorials">Used in these tutorials</h2>
-      <ul class="tutorials">{tutorials.map((t) => <li><a href={`/tutorials/${t.tutorial_id}`}>{t.title}</a></li>)}</ul>
-    </section>
-  )}
-
-  {projects.length > 0 && (
-    <section class="section" aria-labelledby="projects">
-      <h2 id="projects">Used in these projects</h2>
-      <ul class="tutorials">{projects.map((p) => <li><a href={`/projects/${p.project_id}`}>{p.title}</a></li>)}</ul>
-    </section>
-  )}
-
-  <section class="section" id="reviews" aria-labelledby="reviews-title">
-    <h2 id="reviews-title">Reviews</h2>
-
-    {flash === 'saved' && <p class="flash" role="status">Your review is saved.</p>}
-    {flash === 'removed' && <p class="flash" role="status">Your review is removed.</p>}
-
-    {reviews.length === 0 ? (
-      <p class="muted">No reviews yet.</p>
-    ) : (
-      <ul class="reviews">
-        {reviews.map((r) => (
-          <li class="panel">
-            <p>
-              <span class="stars" aria-hidden="true">{stars(r.rating)}</span>
-              <span class="visually-hidden">{r.rating} out of 5 stars</span>
-              <strong>{r.first_name} {r.last_name}</strong>
+            {found.description && <p class="desc">{found.description}</p>}
+            <p class="datasheet">
+                {found.datasheet
+                    ? <a href={found.datasheet} rel="noopener" target="_blank">Open the datasheet (PDF, new tab)</a>
+                    : <span class="muted">No datasheet on file.</span>}
             </p>
-            {r.comment && <p>{r.comment}</p>}
-          </li>
-        ))}
-      </ul>
-    )}
-
-    <h3 class="write">{mine ? 'Your review' : 'Write a review'}</h3>
-    {reviewError && <p class="flash error" role="alert">{reviewError}</p>}
-    {actor?.is_customer ? (
-      <form method="post" class="form">
-        <label>Rating
-          <select name="rating" required>
-            <option value="">Choose 1 to 5</option>
-            {[5, 4, 3, 2, 1].map((n) => (
-              <option value={n} selected={draft.rating === String(n)}>{n} {n === 1 ? 'star' : 'stars'}</option>
-            ))}
-          </select>
-        </label>
-        <label>Comment <span class="hint">optional, up to 500 characters</span>
-          <textarea name="comment" maxlength="500">{draft.comment}</textarea>
-        </label>
-        <div class="actions">
-          <button class="btn" type="submit" name="action" value="save_review">{mine ? 'Update review' : 'Post review'}</button>
-          {mine && <button class="btn danger" type="submit" name="action" value="delete_review" formnovalidate>Delete my review</button>}
+            {rating.review_count > 0 && (
+                <p class="rating-line">
+                    <span class="stars" aria-hidden="true">{stars(rating.avg_rating!)}</span>
+                    <a href="#reviews">{rating_text(rating)}</a>
+                </p>
+            )}
+            {actor?.is_staff && <a class="btn plain" href={`/staff/component/${id}`}>Edit or restock</a>}
         </div>
-      </form>
-    ) : actor ? (
-      <p class="muted">Only customer accounts can write reviews.</p>
-    ) : (
-      <p class="muted"><a href={`/login?next=${encodeURIComponent(`/component/${id}#reviews`)}`}>Log in</a> to write a review.</p>
-    )}
-  </section>
+    </article>
 
-  <SqlNote statements={[
-    { label: 'The part, with its subtype columns', sql: SQL_PART },
-    { label: 'Breadcrumb', sql: SQL_CATEGORY_PATH },
-    { label: 'Photos (COMPONENT_IMAGE)', sql: SQL_IMAGES },
-    { label: 'Pinout (PIN)', sql: SQL_PINS },
-    { label: 'Price history (filled by trigger trg_component_price_log)', sql: SQL_PRICE_HISTORY },
-    { label: 'Alternatives (alternative_of, both directions)', sql: SQL_ALTERNATIVES },
-    { label: 'Tutorials that need this part (TUTORIAL_COMPONENTS)', sql: SQL_PART_TUTORIALS },
-    { label: 'Projects that require this part (REQUIRES)', sql: SQL_PART_PROJECTS },
-    { label: 'Reviews (REVIEW joined to the customer’s name)', sql: SQL_REVIEWS },
-    { label: 'Average rating', sql: SQL_RATING },
-    { label: 'Your own review, if you have one', sql: SQL_MY_REVIEW },
-    { label: 'Post a review (first time)', sql: SQL_REVIEW_INSERT },
-    { label: 'Update your review (one review per customer per part)', sql: SQL_REVIEW_UPDATE },
-    { label: 'Add to cart: make the cart (first time only)', sql: SQL_CART_INSERT },
-    { label: 'Add to cart: a new part', sql: SQL_CART_ADD },
-    { label: 'Add to cart: more of a part already in it', sql: SQL_CART_UPDATE },
-    { label: 'Delete your review', sql: SQL_REVIEW_DELETE },
-  ]} />
+    <section class="section" aria-labelledby="specs">
+        <h2 id="specs">Specifications</h2>
+        <dl class="specs panel">
+            {specs.map(([label, value]: FORMAT_TSpec) => (
+                <div><dt>{label}</dt><dd>{value}</dd></div>
+            ))}
+        </dl>
+    </section>
+
+    {pins.length > 0 && (
+        <section class="section" aria-labelledby="pins">
+            <h2 id="pins">Pinout</h2>
+            <div class="table-wrap">
+                <table>
+                    <caption class="visually-hidden">Pins of {found.name}</caption>
+                    <thead>
+                        <tr><th scope="col" class="num">Pin</th><th scope="col">Label</th><th scope="col">What it does</th></tr>
+                    </thead>
+                    <tbody>
+                        {pins.map((pin: DB_TPin) => (
+                            <tr><td class="num">{pin.pin_no}</td><td class="pin-label">{pin.label}</td><td>{pin.function}</td></tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    )}
+
+    <section class="section" aria-labelledby="history">
+        <h2 id="history">Price history</h2>
+        {history.length === 0 ? (
+            <p class="muted">The price hasn’t changed since this part was listed.</p>
+        ) : (
+            <div class="table-wrap narrow">
+                <table>
+                    <caption class="visually-hidden">Price changes for {found.name}</caption>
+                    <thead>
+                        <tr><th scope="col">Date</th><th scope="col" class="num">Was</th><th scope="col" class="num">Became</th></tr>
+                    </thead>
+                    <tbody>
+                        {history.map((change: T_PartPrice) => (
+                            <tr>
+                                <td>{date(change.changed_at)}</td>
+                                <td class="num muted">{taka(change.old_price)}</td>
+                                <td class="num"><strong>{taka(change.new_price)}</strong></td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        )}
+    </section>
+
+    {alternatives.length > 0 && (
+        <section class="section" aria-labelledby="alts">
+            <h2 id="alts">Alternatives</h2>
+            <PartTable parts={alternatives} caption={`Alternatives to ${found.name}`} />
+        </section>
+    )}
+
+    {tutorials.length > 0 && (
+        <section class="section" aria-labelledby="tutorials">
+            <h2 id="tutorials">Used in these tutorials</h2>
+            <ul class="tutorials">{tutorials.map((tutorial: DB_TTutorialLink) => <li><a href={`/tutorials/${tutorial.tutorial_id}`}>{tutorial.title}</a></li>)}</ul>
+        </section>
+    )}
+
+    {projects.length > 0 && (
+        <section class="section" aria-labelledby="projects">
+            <h2 id="projects">Used in these projects</h2>
+            <ul class="tutorials">{projects.map((project: DB_TProjectLink) => <li><a href={`/projects/${project.project_id}`}>{project.title}</a></li>)}</ul>
+        </section>
+    )}
+
+    <section class="section" id="reviews" aria-labelledby="reviews-title">
+        <h2 id="reviews-title">Reviews</h2>
+
+        {review_done === 'saved' && <p class="flash" role="status">Your review is saved.</p>}
+        {review_done === 'removed' && <p class="flash" role="status">Your review is removed.</p>}
+
+        {reviews.length === 0 ? (
+            <p class="muted">No reviews yet.</p>
+        ) : (
+            <ul class="reviews">
+                {reviews.map((review: DB_TReview) => (
+                    <li class="panel">
+                        <p>
+                            <span class="stars" aria-hidden="true">{stars(review.rating)}</span>
+                            <span class="visually-hidden">{review.rating} out of 5 stars</span>
+                            <strong>{review.first_name} {review.last_name}</strong>
+                        </p>
+                        {review.comment && <p>{review.comment}</p>}
+                    </li>
+                ))}
+            </ul>
+        )}
+
+        <h3 class="write">{mine ? 'Your review' : 'Write a review'}</h3>
+        {error_review && <p class="flash error" role="alert">{error_review}</p>}
+        {is_customer ? (
+            <form method="post" class="form">
+                <label>Rating
+                    <select name="rating" required>
+                        <option value="">Choose 1 to 5</option>
+                        {RATINGS.map((n: number) => (
+                            <option value={n} selected={draft.rating === String(n)}>{n} {n === 1 ? 'star' : 'stars'}</option>
+                        ))}
+                    </select>
+                </label>
+                <label>Comment <span class="hint">optional, up to 500 characters</span>
+                    <textarea name="comment" maxlength={COMMENT_MAX}>{draft.comment}</textarea>
+                </label>
+                <div class="actions">
+                    <button class="btn" type="submit" name="action" value="save_review">{mine ? 'Update review' : 'Post review'}</button>
+                    {mine && <button class="btn danger" type="submit" name="action" value="delete_review" formnovalidate>Delete my review</button>}
+                </div>
+            </form>
+        ) : actor ? (
+            <p class="muted">Only customer accounts can write reviews.</p>
+        ) : (
+            <p class="muted"><a href={login_url(`/component/${id}#reviews`)}>Log in</a> to write a review.</p>
+        )}
+    </section>
+
+    <SqlNote statements={statements} />
 </Base>
 
 <style>
-  .part {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    gap: 2.5rem;
-    align-items: start;
-  }
-  @media (max-width: 760px) {
-    .part { grid-template-columns: 1fr; gap: 1.5rem; }
-  }
+    .part {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+        gap: 2.5rem;
+        align-items: start;
+    }
+    @media (max-width: 760px) {
+        .part { grid-template-columns: 1fr; gap: 1.5rem; }
+    }
 
-  .tutorials { margin: 0; padding-left: 1.2rem; }
+    .tutorials { margin: 0; padding-left: 1.2rem; }
 
-  .photo img {
-    display: block;
-    width: 100%;
-    height: auto;
-    aspect-ratio: 4 / 3;
-    object-fit: contain;
-    background: var(--face);
-    border: 1px solid var(--steel-deep);
-    border-radius: var(--radius-drawer);
-  }
-  .no-photo {
-    aspect-ratio: 4 / 3;
-    display: grid;
-    place-items: center;
-    background: var(--face);
-    border: 2px dashed var(--steel-deep);
-    border-radius: var(--radius-drawer);
-    color: var(--ink-soft);
-    font-weight: 600;
-  }
-  .thumbs {
-    list-style: none;
-    margin: 0.6rem 0 0;
-    padding: 0;
-    display: flex;
-    gap: 0.5rem;
-  }
-  .thumbs img { width: 5.5rem; }
 
-  .summary { display: flex; flex-direction: column; gap: 0.75rem; align-items: flex-start; }
-  .kind { font-size: 1rem; }
-  .price {
-    font-size: var(--fs-price);
-    font-weight: 800;
-    font-stretch: 110%;
-    line-height: 1;
-    margin-top: 0.25rem;
-  }
-  .summary .flash { margin: 0; }
-  .add { height: 2.75rem; padding: 0 1.4rem; } /* as tall as the quantity box */
-  .desc { max-width: 52ch; }
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Photo */
 
-  .specs {
-    margin: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
-    gap: 1rem 2rem;
-  }
-  .specs dt { font-size: var(--fs-small); color: var(--ink-soft); font-weight: 600; }
-  .specs dd { margin: 0.1rem 0 0; font-weight: 650; }
+    .photo img {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 4 / 3;
+        object-fit: contain;
+        background: var(--face);
+        border: 1px solid var(--steel-deep);
+        border-radius: var(--radius-drawer);
+    }
+    .no-photo {
+        aspect-ratio: 4 / 3;
+        display: grid;
+        place-items: center;
+        background: var(--face);
+        border: 2px dashed var(--steel-deep);
+        border-radius: var(--radius-drawer);
+        color: var(--ink-soft);
+        font-weight: 600;
+    }
+    .thumbs {
+        list-style: none;
+        margin: 0.6rem 0 0;
+        padding: 0;
+        display: flex;
+        gap: 0.5rem;
+    }
+    .thumbs img { width: 5.5rem; }
 
-  .rating-line { display: flex; gap: 0.6rem; align-items: baseline; }
-  .stars { color: var(--low); letter-spacing: 0.08em; margin-right: 0.5rem; }
-  .reviews { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; max-width: 44rem; }
-  .reviews .panel { display: grid; gap: 0.3rem; }
-  .write { margin: 2rem 0 0.75rem; }
 
-  .pin-label { font-weight: 700; font-stretch: var(--narrow); }
-  .narrow { max-width: 34rem; }
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Name, price and button */
+
+    .summary { display: flex; flex-direction: column; gap: 0.75rem; align-items: flex-start; }
+    .kind    { font-size: 1rem; }
+    .price {
+        font-size: var(--fs-price);
+        font-weight: 800;
+        font-stretch: 110%;
+        line-height: 1;
+        margin-top: 0.25rem;
+    }
+    .lowest         { font-size: 0.95rem; }
+    .lowest.now     { font-weight: 700; color: var(--ok); }
+    .summary .flash { margin: 0; }
+    .add            { height: 2.75rem; padding: 0 1.4rem; }                 /* as tall as the quantity box */
+    .desc           { max-width: 52ch; }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Specifications */
+
+    .specs {
+        margin: 0;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+        gap: 1rem 2rem;
+    }
+    .specs dt { font-size: var(--fs-small); color: var(--ink-soft); font-weight: 600; }
+    .specs dd { margin: 0.1rem 0 0; font-weight: 650; }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Reviews and tables */
+
+    .rating-line    { display: flex; gap: 0.6rem; align-items: baseline; }
+    .stars          { color: var(--low); letter-spacing: 0.08em; margin-right: 0.5rem; }
+    .reviews        { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; max-width: 44rem; }
+    .reviews .panel { display: grid; gap: 0.3rem; }
+    .write          { margin: 2rem 0 0.75rem; }
+
+    .pin-label { font-weight: 700; font-stretch: var(--narrow); }
+    .narrow    { max-width: 34rem; }
 </style>

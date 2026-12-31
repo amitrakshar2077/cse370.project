@@ -1,7 +1,38 @@
 # Still to build
-Now: 9
+Now: 18
 
-## 1. Users and roles
+## 1. Components
+- [x] Component table
+- [x] Resistors
+- [x] Capacitors
+- [x] ICs
+- [x] Microcontrollers
+- [x] Sensors
+- [x] Modules
+- [x] Pins
+- [x] Price history
+- [x] Alternatives
+- [x] Datasheet links
+- [x] Image table
+- [x] Brand of a part [EER]
+- [x] Manufacturer of a part [EER]
+
+## 2. Categories
+- [x] Category table
+- [x] Subcategories
+- [x] Category pages
+- [x] Breadcrumbs
+
+## 3. Search and filters
+- [x] Sort & filter
+- [x] By package & price
+- [x] Filter by specs
+- [x] By tutorials & projects
+- [x] Best sellers
+- [x] Most used parts
+- [x] Lowest price ever
+
+## 4. Users and roles
 - [x] Users
 - [x] Customers
 - [x] Staff
@@ -10,61 +41,86 @@ Now: 9
 - [x] Login
 - [x] Logout
 - [x] user.phoneNums
+- [x] Customer address
+- [x] Usernames [EER]
+- [x] Login sessions [EER]
 
-## 2. Staff inventory
+## 5. Staff inventory
 - [x] Add and edit parts
 - [x] Log restocks
 
-## 3. Suppliers
+## 6. Companies and suppliers
+- [x] Company table [EER]
+- [x] Brands [EER]
+- [x] Manufacturers [EER]
 - [x] Supplier tables
+- [x] Supplier is a company [EER]
 - [x] Supplier pages
+- [x] Supplier brands
+- [x] Available components
 
-## 4. Cart
+## 7. Cart
 - [x] Cart tables
 - [x] Add
 - [x] Update
 - [x] Remove
 
-## 5. Orders and checkout
-Waits for: 4
+## 8. Orders and checkout
+Waits for: 7
 - [x] Order tables
+- [x] Order status
+- [x] Order total
+- [x] Price when bought
+- [x] Ship-to address
 - [x] Vouchers
 - [x] Transaction
 - [x] Shipment
+- [x] Courier & delivery fee
 - [x] Reward points
 - [x] Stock reduction
-- [x] Wallet
+- [x] Wallet [EER]
 - [x] Track order
-- [x] Refund/Cancel Req.
-- [x] Support tickets
-- [x] About Page
 
-## 6. Reviews
+## 9. Support
+- [x] About Page
+- [x] Support tickets [EER]
+- [x] Refund/Cancel Req. [EER]
+- [x] Ticket replies [EER]
+- [x] Ticket files [EER]
+
+## 10. Reviews
 - [x] Rating and comment
 - [x] Average rating
 
-## 7. Projects
-Waits for: 8
+## 11. Projects
+Waits for: 12
 - [x] Project tables
+- [x] Project steps
+- [x] Difficulty
 - [x] Tools
 - [x] Components needed
-- [x] Cost Calculations Dynamic
+- [x] Dynamic cost
 - [x] “Based on” links
 - [x] Tutorial Parts
-- [x] 1 year ago cost calculations saved
+- [x] Cost 1 year ago
+- [x] Step numbers [EER]
+- [x] Tool amounts & prices [EER]
 
-## 8. Tutorials
-Waits for: 4
+## 12. Tutorials
+Waits for: 7
 - [x] Educator (user)
+- [x] Bio & expertise
 - [x] Tutorial tables
 - [x] Video Links
 - [x] Featured in projects
 - [x] Components needed
 - [x] Add all to cart
 - [x] Cost Calculations table
+- [x] Amount of each part [EER]
+- [x] Parts we don’t sell [EER]
 
-## 9. Live deploy
-Waits for: 8
+## 13. Live deploy
+Waits for: 12
 - [ ] Pick a host
 - [ ] Pick a database
 - [ ] Connect the site
@@ -75,7 +131,7 @@ Waits for: 8
 - [ ] Domain name
 - [ ] Database backups
 
-## 10. Accounts
+## 14. Accounts
 - [ ] “Forgot password”
 - [ ] Change password
 - [ ] Edit name, email or saved address
@@ -86,15 +142,7 @@ Waits for: 8
 - [ ] Show the joined date
 - [ ] Rights for each Staff role
 
-## 11. Shop
-- [ ] Sort & filter search results
-- [ ] Filter by package & price
-- [ ] Filter by specs
-- [ ] Search tutorials & projects
-- [ ] Best sellers
-- [ ] Sort by most used in projects
-- [ ] Lowest price ever
-- [ ] Manufacturers of parts [EER]
+## 15. Shop
 - [ ] Reviews only after buying
 - [ ] Write new tutorials
 - [ ] Order emails
@@ -103,7 +151,7 @@ Waits for: 8
 - [ ] Wish list
 - [ ] “Tell me when it’s back in stock” [EER]
 
-## 12. Staff tools
+## 16. Staff tools
 - [ ] Upload part photos
 - [ ] Edit pins & specs
 - [ ] Delete or hide a part
@@ -116,7 +164,7 @@ Waits for: 8
 - [ ] Search orders & customers
 - [ ] Sales report
 
-## 13. Learning pages
+## 17. Learning pages
 - [ ] Edit a tutorial’s title & text
 - [ ] Delete a tutorial
 - [ ] Edit bio & expertise
@@ -128,17 +176,17 @@ Waits for: 8
 - [ ] Projects you can build now
 - [ ] Project descriptions [EER]
 
-## 14. EER and data
+## 18. EER and data
 - [ ] Photos of the parts
 - [ ] Circuit diagrams
 - [ ] Schematics of parts [EER]
 - [ ] Missing datasheets
 - [ ] Missing pins
-- [ ] Draw our extra tables in the EER
+- [ ] Extra tables in the EER
 - [ ] Add them to the Schema too
-- [ ] Schema: supplier’s part arrow
+- [ ] Schema: supplier arrow
 
-## 15. Database extras
+## 19. Database extras
 - [ ] View: order total
 - [ ] View: part rating
 - [ ] View: project cost
@@ -147,7 +195,7 @@ Waits for: 8
 - [ ] Rule: one type per part
 - [ ] Indexes for search & price
 
-## 16. Other shops
+## 20. Other shops
 - [ ] Shops, local & online [EER]
 - [ ] Price, stock & link [EER]
 - [ ] Price & stock history [EER]

@@ -1,179 +1,297 @@
 ---
-// Cart to order. Nothing here takes real money: the method is only recorded.
-import Base from '../../layouts/Base.astro';
-import SqlNote from '../../components/SqlNote.astro';
-import { decimal, text } from '../../lib/forms';
-import { taka } from '../../lib/format';
-import {
-  cartDiscount, cartItems, cartTotal, COURIERS, customerAddress, METHODS, placeOrder, walletBalance,
-  SQL_ADDRESS_FILL, SQL_CART_DISCOUNT, SQL_CART_EMPTY, SQL_CART_LOCK, SQL_CART_TOTAL, SQL_CHECKOUT_LINES,
-  SQL_ORDER_INSERT, SQL_ORDER_ITEMS_INSERT, SQL_SHIPMENT_INSERT, SQL_STOCK_TAKE, SQL_TXN_CASH, SQL_TXN_PAID, SQL_VOUCHER,
-  SQL_WALLET_BALANCE, SQL_WALLET_PAY,
-  type DB_TMethod,
-} from '../../sql.queries';
-import { appliedVoucher, dropVoucher } from '../../lib/voucher';
+import type { DB_TActor, DB_TAddress, DB_TCartItem }                                    from '../../sql.queries';       // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TCheckoutResult, DB_TCourier, DB_TMethod }                             from '../../sql.queries';
+import type { VOUCHER_TApplied }                                                        from '../../lib/voucher';
 
-const actor = Astro.locals.actor;
-if (!actor) return Astro.redirect('/login?next=/cart/checkout');
-if (!actor.is_customer) return Astro.redirect('/cart'); // says that only customers have a cart
+import Base                                                                             from '../../layouts/Base.astro';
+import SqlNote                                                                          from '../../components/SqlNote.astro';
 
-const errors: string[] = [];
-const { voucher, problem } = await appliedVoucher(Astro);
-if (problem) errors.push(problem);
+import { cartDiscount, cartItems, cartTotal, customerAddress }                          from '../../sql.queries';
+import { COURIERS, METHODS, placeOrder, walletBalance }                                 from '../../sql.queries';
+import { SQL_ADDRESS_FILL, SQL_CART_DISCOUNT, SQL_CART_EMPTY, SQL_CART_LOCK }           from '../../sql.queries';
+import { SQL_CART_TOTAL, SQL_CHECKOUT_LINES, SQL_ORDER_INSERT, SQL_ORDER_ITEMS_INSERT } from '../../sql.queries';
+import { SQL_SHIPMENT_INSERT, SQL_STOCK_TAKE, SQL_TXN_CASH, SQL_TXN_PAID }              from '../../sql.queries';
+import { SQL_VOUCHER, SQL_WALLET_BALANCE, SQL_WALLET_PAY }                              from '../../sql.queries';
+import { appliedVoucher, dropVoucher }                                                  from '../../lib/voucher';
+import { decimal, text }                                                                from '../../lib/forms';
+import { taka }                                                                         from '../../lib/format';
 
-const saved = await customerAddress(actor.user_id);
-let v = { street: saved?.street ?? '', area: saved?.area ?? '', district: saved?.district ?? '' };
-let method = '';
-let courier = Object.keys(COURIERS)[0];
 
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  v = { street: text(form, 'street', 100), area: text(form, 'area', 60), district: text(form, 'district', 60) };
-  method = text(form, 'method', 10);
-  const picked = text(form, 'courier', 40);
-  const known = Object.hasOwn(COURIERS, picked);
-  if (known) courier = picked;
-  const expected = decimal(form, 'expected');
-  if (!v.street || !v.area || !v.district) errors.push('Fill in the street, area and district.');
-  if (!known) errors.push('Pick a courier.');
-  if (!Object.hasOwn(METHODS, method)) errors.push('Pick how you want to pay.');
-  Astro.response.status = 400;
 
-  if (errors.length === 0) {
-    const result = await placeOrder(actor.user_id, {
-      address: v, method: method as DB_TMethod, courier, voucherCode: voucher?.code ?? null, expected: expected ?? -1,
-    });
-    if (result.ok) {
-      dropVoucher(Astro);
-      return Astro.redirect(`/account?placed=${result.orderId}`, 303);
-    }
-    // Empty: most likely a second click, and the first one placed the order.
-    if (result.reason === 'empty') return Astro.redirect('/account', 303);
-    Astro.response.status = 409;
-    if (result.reason === 'stock') {
-      for (const p of result.short) errors.push(p.stock_qty > 0 ? `Only ${p.stock_qty} of ${p.name} left. Change the quantity in your cart.` : `${p.name} is out of stock. Remove it from your cart.`);
-    } else if (result.reason === 'wallet') {
-      errors.push('Your wallet doesn’t have enough for this order. Add money, or pay another way.');
-    } else {
-      errors.push(result.reason === 'voucher'
-        ? 'The voucher stopped working just now. Check the total and try again.'
-        : 'A price or your cart changed, so the total is different now. Check it and try again.');
-    }
-  }
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /cart/checkout:  turns the cart into an order        │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * Nothing here takes real money! We only write down how somebody wants to pay. Never ask for a card number or a PIN.
+ *
+ * 1. The page shows the total, and also sends it along in the form (expected).
+ * 2. placeOrder() locks the customer and the parts, and works everything out again. If the total isn't the one
+ *    that the customer saw, because a price changed, it says so instead of just taking more money.
+ * 3. The order, its parts, the payment, the shipment and the stock are saved together. Either all of it, or nothing.
+ *
+ * This page is below /cart, so that the voucher cookie also reaches it. The courier's charges are in src/sql.queries/orders.ts
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Address = {                                          // what is in the boxes, so '' and not null
+    street:   string;
+    area:     string;
+    district: string;
+};
+
+type T_CheckoutData = [DB_TCartItem[], number, number, number];
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+/* In whole paisa, because 0.1 + 0.2 isn't 0.3 for a computer. */
+function taka_add(a: number, b: number): number { return (Math.round(a * 100) + Math.round(b * 100)) / 100; }
+
+function address_saved(saved: undefined | DB_TAddress): T_Address
+{
+    return {
+        street:   saved?.street   ?? '',
+        area:     saved?.area     ?? '',
+        district: saved?.district ?? '',
+    };
 }
 
-const [items, partsTotal, moneyOff, balance] = await Promise.all([
-  cartItems(actor.user_id),
-  cartTotal(actor.user_id),
-  voucher ? cartDiscount(actor.user_id, voucher.code) : 0,
-  walletBalance(actor.user_id),
+function address_read(form: FormData): T_Address
+{
+    return {
+        street:   text(form, 'street',   100),
+        area:     text(form, 'area',     60),
+        district: text(form, 'district', 60),
+    };
+}
+
+/* What is wrong with the form. Empty ==> we can try to place the order. */
+function errors_find(address: T_Address, courier: string, method: string): string[]
+{
+    const errors:       string[] = [];
+    const has_address:  boolean  = (address.street !== '' && address.area !== '' && address.district !== '');
+
+    if (!has_address)                       errors.push('Fill in the street, area and district.');
+    if (!Object.hasOwn(COURIERS, courier))  errors.push('Pick a courier.');
+    if (!Object.hasOwn(METHODS,  method))   errors.push('Pick how you want to pay.');
+    return errors;
+}
+
+/* Why placeOrder() said no. */
+function refused_texts(result: DB_TCheckoutResult): string[]
+{
+    if (result.ok) return [];
+
+    if (result.reason === 'stock') {
+        const texts: string[] = [];
+        for (const part of result.short) {
+            if (part.stock_qty > 0) texts.push(`Only ${part.stock_qty} of ${part.name} left. Change the quantity in your cart.`);
+            else                    texts.push(`${part.name} is out of stock. Remove it from your cart.`);
+        }
+        return texts;
+    }
+    if (result.reason === 'wallet')  return ['Your wallet doesn’t have enough for this order. Add money, or pay another way.'];
+    if (result.reason === 'voucher') return ['The voucher stopped working just now. Check the total and try again.'];
+    return                                  ['A price or your cart changed, so the total is different now. Check it and try again.'];
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Checkout Page
+
+const actor: null | DB_TActor = Astro.locals.actor;
+if (actor === null)     return Astro.redirect('/login?next=/cart/checkout');
+if (!actor.is_customer) return Astro.redirect('/cart');     // that page says that only customers have a cart
+
+const { voucher, problem }: VOUCHER_TApplied = await appliedVoucher(Astro);
+
+const errors:  string[]  = (problem === undefined) ? [] : [problem];
+let   address: T_Address = address_saved(await customerAddress(actor.user_id));
+let   method:  string    = '';                              // nothing is picked at first
+let   courier: string    = Object.keys(COURIERS)[0];
+
+if (Astro.request.method === 'POST') {
+    const form:           FormData      = await Astro.request.formData();
+    const picked_courier: string        = text(form, 'courier', 40);
+    const expected:       null | number = decimal(form, 'expected');                // the total that the customer saw
+
+    address = address_read(form);
+    method  = text(form, 'method', 10);
+    if (Object.hasOwn(COURIERS, picked_courier)) courier = picked_courier;
+
+    errors.push(...errors_find(address, picked_courier, method));
+    Astro.response.status = 400;
+
+    if (errors.length === 0) {
+        const result: DB_TCheckoutResult = await placeOrder(actor.user_id, {
+            address:     address,
+            method:      method as DB_TMethod,              // errors_find() checked it
+            courier:     courier,
+            voucherCode: voucher?.code ?? null,
+            expected:    expected ?? -1,                    // -1 ==> it was missing, that's never the total
+        });
+
+        if (result.ok) {
+            dropVoucher(Astro);
+            return Astro.redirect(`/account?placed=${result.orderId}`, 303);
+        }
+        if (result.reason === 'empty') {                    // most likely a second click, and the first one placed the order
+            return Astro.redirect('/account', 303);
+        }
+        Astro.response.status = 409;
+        errors.push(...refused_texts(result));
+    }
+}
+
+const [items, parts_total, money_off, balance]: T_CheckoutData = await Promise.all([
+    cartItems(actor.user_id),
+    cartTotal(actor.user_id),
+    voucher ? cartDiscount(actor.user_id, voucher.code) : 0,
+    walletBalance(actor.user_id),
 ]);
 if (items.length === 0) return Astro.redirect('/cart', 303);
-const { charge } = COURIERS[courier];
-const beforeDelivery = (Math.round(partsTotal * 100) - Math.round(moneyOff * 100)) / 100;
-const total = (Math.round(beforeDelivery * 100) + Math.round(charge * 100)) / 100;
+
+const charge:          number = COURIERS[courier].charge;
+const before_delivery: number = taka_add(parts_total, -money_off);
+const total:           number = taka_add(before_delivery, charge);
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'Placing an order is one database transaction. First, lock the customer',      sql: SQL_CART_LOCK },
+    { label: 'Lock the parts and check the stock',                                          sql: SQL_CHECKOUT_LINES },
+    { label: 'Check the voucher again',                                                     sql: SQL_VOUCHER },
+    { label: 'Add up the total',                                                            sql: SQL_CART_TOTAL },
+    { label: 'What the voucher takes off',                                                  sql: SQL_CART_DISCOUNT },
+    { label: 'Save the order',                                                              sql: SQL_ORDER_INSERT },
+    { label: 'Copy the cart into it, at today’s prices',                                    sql: SQL_ORDER_ITEMS_INSERT },
+    { label: 'Save the payment (bKash, Nagad, card or wallet)',                             sql: SQL_TXN_PAID },
+    { label: 'Or cash on delivery, not paid yet',                                           sql: SQL_TXN_CASH },
+    { label: 'Or from the wallet: check the balance first',                                 sql: SQL_WALLET_BALANCE },
+    { label: 'Then take the money out of it',                                               sql: SQL_WALLET_PAY },
+    { label: 'Save the shipment',                                                           sql: SQL_SHIPMENT_INSERT },
+    { label: 'Take the parts out of stock',                                                 sql: SQL_STOCK_TAKE },
+    { label: 'Empty the cart',                                                              sql: SQL_CART_EMPTY },
+    { label: 'Remember the address, if there was none',                                     sql: SQL_ADDRESS_FILL },
+];
 ---
 
 <Base title="Checkout">
-  <h1 class="tape page-title">Checkout</h1>
+    <h1 class="tape page-title">Checkout</h1>
 
-  {errors.length > 0 && (
-    <div class="flash error" role="alert">
-      <ul>{errors.map((e) => <li>{e}</li>)}</ul>
-    </div>
-  )}
-
-  <div class="cols">
-    <form method="post" action="/cart/checkout" class="form" id="order" data-before={beforeDelivery} data-balance={balance}>
-      <input type="hidden" name="expected" value={total.toFixed(2)} />
-      <fieldset>
-        <legend>Ship to</legend>
-        <label>Street <input name="street" value={v.street} maxlength="100" autocomplete="street-address" required /></label>
-        <div class="form-row">
-          <label>Area <input name="area" value={v.area} maxlength="60" autocomplete="address-level2" required /></label>
-          <label>District <input name="district" value={v.district} maxlength="60" autocomplete="address-level1" required /></label>
+    {errors.length > 0 && (
+        <div class="flash error" role="alert">
+            <ul>{errors.map((error: string) => <li>{error}</li>)}</ul>
         </div>
-      </fieldset>
-      <fieldset>
-        <legend>Deliver with</legend>
-        {Object.entries(COURIERS).map(([value, c]) => (
-          <label class="method"><input type="radio" name="courier" value={value} data-charge={c.charge} checked={courier === value} required /> {c.name}, {taka(c.charge)}</label>
-        ))}
-      </fieldset>
-      <fieldset>
-        <legend>Pay with</legend>
-        {Object.entries(METHODS).map(([value, label]) => (
-          <label class="method"><input type="radio" name="method" value={value} checked={method === value} required /> {label}{value === 'wallet' && `, ${taka(balance)} in it`}</label>
-        ))}
-        <p class="hint" id="short" hidden={balance >= total}>Your wallet doesn’t have enough for this order. <a href="/wallet?from=checkout">Add money</a></p>
-        <p class="hint">This is a class project: no real payment is taken.</p>
-      </fieldset>
-      <div class="actions">
-        <button class="btn" type="submit">Place order, <span data-total>{taka(total)}</span></button>
-        <a href="/cart">Back to cart</a>
-      </div>
-    </form>
+    )}
 
-    <section class="panel" aria-labelledby="summary">
-      <h2 id="summary">Your order</h2>
-      <dl>
-        {items.map((i) => <div><dt>{i.quantity} × {i.name}</dt><dd>{taka(i.subtotal)}</dd></div>)}
-        {voucher && <div class="line"><dt>Voucher {voucher.code}</dt><dd>−{taka(moneyOff)}</dd></div>}
-        <div class="line"><dt>Delivery</dt><dd id="delivery">{taka(charge)}</dd></div>
-        <div class="line pay"><dt>Total</dt><dd data-total>{taka(total)}</dd></div>
-      </dl>
-    </section>
-  </div>
+    <div class="cols">
+        <form method="post" action="/cart/checkout" class="form" id="order" data-before={before_delivery} data-balance={balance}>
+            <input type="hidden" name="expected" value={total.toFixed(2)} />
+            <fieldset>
+                <legend>Ship to</legend>
+                <label>Street <input name="street" value={address.street} maxlength="100" autocomplete="street-address" required /></label>
+                <div class="form-row">
+                    <label>Area <input name="area" value={address.area} maxlength="60" autocomplete="address-level2" required /></label>
+                    <label>District <input name="district" value={address.district} maxlength="60" autocomplete="address-level1" required /></label>
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend>Deliver with</legend>
+                {Object.entries(COURIERS).map(([key, option]: [string, DB_TCourier]) => (
+                    <label class="method"><input type="radio" name="courier" value={key} data-charge={option.charge} checked={courier === key} required /> {option.name}, {taka(option.charge)}</label>
+                ))}
+            </fieldset>
+            <fieldset>
+                <legend>Pay with</legend>
+                {Object.entries(METHODS).map(([key, name]: [string, string]) => (
+                    <label class="method"><input type="radio" name="method" value={key} checked={method === key} required /> {name}{key === 'wallet' && `, ${taka(balance)} in it`}</label>
+                ))}
+                <p class="hint" id="short" hidden={balance >= total}>Your wallet doesn’t have enough for this order. <a href="/wallet?from=checkout">Add money</a></p>
+                <p class="hint">This is a class project: no real payment is taken.</p>
+            </fieldset>
+            <div class="actions">
+                <button class="btn" type="submit">Place order, <span data-total>{taka(total)}</span></button>
+                <a href="/cart">Back to cart</a>
+            </div>
+        </form>
 
-  <SqlNote statements={[
-    { label: 'Placing an order is one database transaction. First, lock the customer', sql: SQL_CART_LOCK },
-    { label: 'Lock the parts and check the stock', sql: SQL_CHECKOUT_LINES },
-    { label: 'Check the voucher again', sql: SQL_VOUCHER },
-    { label: 'Add up the total', sql: SQL_CART_TOTAL },
-    { label: 'What the voucher takes off', sql: SQL_CART_DISCOUNT },
-    { label: 'Save the order', sql: SQL_ORDER_INSERT },
-    { label: 'Copy the cart into it, at today’s prices', sql: SQL_ORDER_ITEMS_INSERT },
-    { label: 'Save the payment (bKash, Nagad, card or wallet)', sql: SQL_TXN_PAID },
-    { label: 'Or cash on delivery, not paid yet', sql: SQL_TXN_CASH },
-    { label: 'Or from the wallet: check the balance first', sql: SQL_WALLET_BALANCE },
-    { label: 'Then take the money out of it', sql: SQL_WALLET_PAY },
-    { label: 'Save the shipment', sql: SQL_SHIPMENT_INSERT },
-    { label: 'Take the parts out of stock', sql: SQL_STOCK_TAKE },
-    { label: 'Empty the cart', sql: SQL_CART_EMPTY },
-    { label: 'Remember the address, if there was none', sql: SQL_ADDRESS_FILL },
-  ]} />
+        <section class="panel" aria-labelledby="summary">
+            <h2 id="summary">Your order</h2>
+            <dl>
+                {items.map((item: DB_TCartItem) => <div><dt>{item.quantity} × {item.name}</dt><dd>{taka(item.subtotal)}</dd></div>)}
+                {voucher && <div class="line"><dt>Voucher {voucher.code}</dt><dd>−{taka(money_off)}</dd></div>}
+                <div class="line"><dt>Delivery</dt><dd id="delivery">{taka(charge)}</dd></div>
+                <div class="line pay"><dt>Total</dt><dd data-total>{taka(total)}</dd></div>
+            </dl>
+        </section>
+    </div>
+
+    <SqlNote statements={statements} />
 </Base>
 
 <script>
-  // Another courier, another total. Without scripts the server notices the difference and asks again.
-  import { taka } from '../../lib/format';
+    import { taka }  from '../../lib/format';
 
-  const form = document.querySelector<HTMLFormElement>('#order')!;
-  function recount() {
-    const picked = form.querySelector<HTMLInputElement>('[name="courier"]:checked');
-    if (!picked) return;
-    const charge = Number(picked.dataset.charge);
-    const total = (Math.round(Number(form.dataset.before) * 100) + Math.round(charge * 100)) / 100;
-    document.querySelector('#delivery')!.textContent = taka(charge);
-    document.querySelectorAll('[data-total]').forEach((el) => { el.textContent = taka(total); });
-    form.querySelector<HTMLInputElement>('[name="expected"]')!.value = total.toFixed(2);
-    document.querySelector<HTMLElement>('#short')!.hidden = Number(form.dataset.balance) >= total;
-  }
-  form.addEventListener('change', recount);
-  addEventListener('pageshow', recount); // the Back button can bring back another choice
+    // ══════════════════════════════════════════════
+    // MARK: - In the browser
+
+    // Another courier, another total. Without scripts, the server notices the difference and asks again.
+
+    const form:     HTMLFormElement         = document.querySelector<HTMLFormElement>('#order')!;
+    const delivery: HTMLElement             = document.querySelector<HTMLElement>('#delivery')!;
+    const short:    HTMLElement             = document.querySelector<HTMLElement>('#short')!;               // "Your wallet doesn't have enough"
+    const expected: HTMLInputElement        = form.querySelector<HTMLInputElement>('[name="expected"]')!;
+    const totals:   NodeListOf<HTMLElement> = document.querySelectorAll<HTMLElement>('[data-total]');       // on the button, and in the list
+
+    function recount(): void
+    {
+        const picked: null | HTMLInputElement = form.querySelector<HTMLInputElement>('[name="courier"]:checked');
+        if (picked === null) return;
+
+        const charge: number = Number(picked.dataset.charge);
+        const total:  number = (Math.round(Number(form.dataset.before) * 100) + Math.round(charge * 100)) / 100;    // in whole paisa, like taka_add() above
+
+        delivery.textContent = taka(charge);
+        expected.value       = total.toFixed(2);
+        short.hidden         = Number(form.dataset.balance) >= total;
+        for (const element of totals) element.textContent = taka(total);
+    }
+
+    form.addEventListener('change', recount);
+    addEventListener('pageshow', recount);                  // the Back button can bring back another choice
 </script>
 
 <style>
-  .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: 1.5rem 2.5rem; align-items: start; margin-top: 1.5rem; }
-  .form { max-width: none; }
-  .form .method { display: flex; align-items: center; gap: 0.6rem; }
-  .form .method input { width: auto; margin: 0; }
-  h2 { font-size: var(--fs-h3); }
-  dl { margin: 0.8rem 0 0; display: grid; gap: 0.5rem; }
-  dl div { display: flex; justify-content: space-between; gap: 1.5rem; }
-  dt { min-width: 0; overflow-wrap: anywhere; }
-  dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .line { border-top: 1px solid var(--steel-deep); padding-top: 0.5rem; }
-  .pay { font-size: var(--fs-h3); font-weight: 800; }
-  @media (max-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+    .cols               { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: 1.5rem 2.5rem; align-items: start; margin-top: 1.5rem; }
+    .form               { max-width: none; }
+    .form .method       { display: flex; align-items: center; gap: 0.6rem; }
+    .form .method input { width: auto; margin: 0; }
+
+    /* The order, on the right. */
+    h2     { font-size: var(--fs-h3); }
+    dl     { margin: 0.8rem 0 0; display: grid; gap: 0.5rem; }
+    dl div { display: flex; justify-content: space-between; gap: 1.5rem; }
+    dt     { min-width: 0; overflow-wrap: anywhere; }
+    dd     { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .line  { border-top: 1px solid var(--steel-deep); padding-top: 0.5rem; }
+    .pay   { font-size: var(--fs-h3); font-weight: 800; }
+
+    @media (max-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 </style>

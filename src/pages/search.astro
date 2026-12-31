@@ -1,37 +1,153 @@
 ---
-import Base from '../layouts/Base.astro';
-import PartTable from '../components/PartTable.astro';
-import SqlNote from '../components/SqlNote.astro';
-import { searchParts, SQL_SEARCH } from '../sql.queries';
+import type { DB_TChoice, DB_TFilters, DB_TFoundPart, DB_TFoundTutorial }           from '../sql.queries';      // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TPlace, DB_TProjectLink, DB_TSortKey }                             from '../sql.queries';
 
-const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 80);
-const results = q ? await searchParts(q) : [];
+import Base                                                                         from '../layouts/Base.astro';
+import PartFilters                                                                  from '../components/PartFilters.astro';
+import PartTable                                                                    from '../components/PartTable.astro';
+import SqlNote                                                                      from '../components/SqlNote.astro';
+
+import { findParts, findProjects, findTutorials, partChoices }                      from '../sql.queries';
+import { sqlFindParts, sqlPartChoices, SQL_FIND_PROJECTS, SQL_FIND_TUTORIALS }      from '../sql.queries';
+import { filters_read, sort_read, tally_make }                                      from '../lib/filters';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /search?q=esp32:  what the search box finds          │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      /search?q=esp32                     parts, tutorials and projects with that word
+ *      /search?q=esp32&max=700&stock=in    the filters only count for the parts
+ *      /search?sort=sold                   no word ==> every part of the shop
+ *
+ * The box itself is in the header, so it's in src/layouts/Base.astro
+ * The SQL is in src/sql.queries/search.ts, and says where it looks for the word.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_SearchData = [DB_TChoice[], DB_TFoundPart[], DB_TFoundTutorial[], DB_TProjectLink[]];
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const TERM_MAX: number = 80;                                // letters, more than that is cut off
+
+/* count_text(1, 'part') ==> '1 part',  count_text(5, 'part') ==> '5 parts' */
+function count_text(count: number, what: string): string { return `${count} ${what}${count === 1 ? '' : 's'}`; }
+
+function author(tutorial: DB_TFoundTutorial): string { return [tutorial.first_name, tutorial.last_name ?? ''].join(' ').trim(); }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Search Page
+
+const params:   URLSearchParams = Astro.url.searchParams;
+const term:     string          = (params.get('q') ?? '').trim().slice(0, TERM_MAX);
+const has_term: boolean         = (term !== '');
+
+const place:    DB_TPlace       = { category_id: null, term: term };
+const filters:  DB_TFilters     = filters_read(params);
+const sort:     DB_TSortKey     = sort_read(params, 'in-stock');
+
+const [choices, parts, tutorials, projects]: T_SearchData = await Promise.all([
+    partChoices(place),
+    findParts(place, filters, sort),
+    has_term ? findTutorials(term) : [],
+    has_term ? findProjects(term)  : [],
+]);
+
+const has_parts:   boolean = choices.length > 0;            // before the filters. Every part has a kind, so there's always a choice
+const has_guides:  boolean = tutorials.length + projects.length > 0;
+const all_parts:   string  = has_term ? '/search?q=' + encodeURIComponent(term) + '#parts' : '/search';
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'Parts, with the filters (what you type is bound as a parameter, never pasted into the SQL)',  sql: sqlFindParts(place, filters, sort) },
+    { label: 'What the filters can offer, and how many parts have it',                                      sql: sqlPartChoices(place) },
+];
+if (has_term) {
+    statements.push({ label: 'Tutorials: title, text, or a part they need',     sql: SQL_FIND_TUTORIALS });
+    statements.push({ label: 'Projects: title, a step, or a part they need',    sql: SQL_FIND_PROJECTS  });
+}
 ---
 
-<Base title={q ? `“${q}”` : 'Search'}>
-  {!q ? (
-    <>
-      <h1>Search parts</h1>
-      <p class="muted lead">Type a part name, a value like 10k, or a package like DIP-8 in the box above.</p>
-    </>
-  ) : (
-    <>
-      <h1>{results.length} {results.length === 1 ? 'result' : 'results'} for “{q}”</h1>
-      {results.length > 0 ? (
-        <div class="results">
-          <PartTable parts={results} caption={`Search results for ${q}`} showCategory />
-        </div>
-      ) : (
-        <p class="panel lead">
-          No part name, description, package or category matches “{q}”. Try a shorter word, or <a href="/">browse the drawers</a>.
+<Base title={has_term ? `“${term}”` : 'All parts'}>
+    <h1>{has_term ? `Results for “${term}”` : 'All parts'}</h1>
+
+    {has_guides && (
+        <p class="jump">
+            <a href="#parts">{count_text(parts.length, 'part')}</a>
+            {tutorials.length > 0 && <a href="#tutorials">{count_text(tutorials.length, 'tutorial')}</a>}
+            {projects.length > 0  && <a href="#projects">{count_text(projects.length, 'project')}</a>}
         </p>
-      )}
-      <SqlNote statements={[{ label: 'Search (the term is bound as a parameter, never pasted into SQL)', sql: SQL_SEARCH }]} />
-    </>
-  )}
+    )}
+
+    <section class="found" aria-labelledby="parts">
+        <h2 id="parts">{count_text(parts.length, 'part')}</h2>
+        {has_parts && <PartFilters choices={choices} filters={filters} sort={sort} term={term} />}
+
+        {parts.length > 0 ? (
+            <PartTable parts={parts} caption={has_term ? `Parts for ${term}` : 'All parts'} showCategory tally={tally_make(parts, sort)} />
+        ) : has_parts ? (
+            <p class="panel lead">No part matches these filters. <a href={all_parts}>Clear them</a>.</p>
+        ) : (
+            <p class="panel lead">
+                No part name, description, package or category matches “{term}”. Try a shorter word, or <a href="/">browse the drawers</a>.
+            </p>
+        )}
+    </section>
+
+    {tutorials.length > 0 && (
+        <section class="section" aria-labelledby="tutorials">
+            <h2 id="tutorials">{count_text(tutorials.length, 'tutorial')}</h2>
+            <ul class="guides panel">
+                {tutorials.map((tutorial: DB_TFoundTutorial) => (
+                    <li><a href={`/tutorials/${tutorial.tutorial_id}`}>{tutorial.title}</a> <span class="muted">by {author(tutorial)}</span></li>
+                ))}
+            </ul>
+        </section>
+    )}
+
+    {projects.length > 0 && (
+        <section class="section" aria-labelledby="projects">
+            <h2 id="projects">{count_text(projects.length, 'project')}</h2>
+            <ul class="guides panel">
+                {projects.map((project: DB_TProjectLink) => (
+                    <li><a href={`/projects/${project.project_id}`}>{project.title}</a> <span class="muted">{project.difficulty}</span></li>
+                ))}
+            </ul>
+        </section>
+    )}
+
+    <SqlNote statements={statements} />
 </Base>
 
 <style>
-  h1 { margin-bottom: 1.25rem; }
-  .lead { max-width: 44rem; }
+    .lead     { max-width: 44rem; }
+    .jump     { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin-top: 0.6rem; font-weight: 650; }
+    .found    { margin-top: 1.5rem; }
+    .found h2 { margin-bottom: 1rem; }
+
+    .guides               { list-style: none; margin: 0; padding: 0.3rem 1.2rem; max-width: 44rem; }
+    .guides li            { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding: 0.55rem 0; border-bottom: 1px solid var(--steel); }
+    .guides li:last-child { border-bottom: 0; }
+    .guides a             { font-weight: 650; }
 </style>

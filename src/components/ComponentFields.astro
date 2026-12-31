@@ -1,6 +1,9 @@
 ---
 import type { DB_TCategoryOption, DB_TComponentOption }  from '../sql.queries';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 
+import { brandNames, manufacturerNames }                 from '../sql.queries';
+import { COMPANY_MAX }                                   from '../lib/forms';
+
 
 
 
@@ -13,6 +16,9 @@ import type { DB_TCategoryOption, DB_TComponentOption }  from '../sql.queries'; 
  *
  * "Add a part" and "Edit a part" both need the same inputs, so they are in here once.
  * The <form> itself, and the inputs that only one kind of part has, are on those two pages.
+ *
+ * The brand and the manufacturer are typed, not picked from a <select>, so the staff can write a new one right there.
+ * A <datalist> suggests the ones that we already know.
  */
 
 
@@ -87,6 +93,8 @@ const v:     Record<string, string> = props.v;
 
 const categories:   T_Option[] = category_options(props.categories, v.category_id);
 const alternatives: T_Option[] = part_options(props.parts, v.alternative_of, props.selfId);
+
+const [brands, manufacturers]: [string[], string[]] = await Promise.all([brandNames(), manufacturerNames()]);
 ---
 
 <label>Name
@@ -100,6 +108,16 @@ const alternatives: T_Option[] = part_options(props.parts, v.alternative_of, pro
         <input name="package" value={v.package ?? ''} maxlength="40" />
     </label>
 </div>
+<div class="form-row">
+    <label>Brand <span class="hint">optional</span>
+        <input name="brand" value={v.brand ?? ''} maxlength={COMPANY_MAX} list="brands" autocomplete="off" />
+    </label>
+    <label>Manufacturer <span class="hint">optional</span>
+        <input name="manufacturer" value={v.manufacturer ?? ''} maxlength={COMPANY_MAX} list="manufacturers" autocomplete="off" />
+    </label>
+</div>
+<datalist id="brands">{brands.map((name: string) => <option value={name} />)}</datalist>
+<datalist id="manufacturers">{manufacturers.map((name: string) => <option value={name} />)}</datalist>
 <label>Category
     <select name="category_id" required>
         <option value="">Choose a category</option>

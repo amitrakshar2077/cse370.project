@@ -33,15 +33,42 @@ INSERT INTO educator (user_id, bio, expertise) VALUES
   (3, 'Teaches beginners to build with Arduino, one small circuit at a time.', 'Arduino and sensors'),
   (4, NULL, 'Power supplies');
 
-INSERT INTO supplier (supplier_id, name, phone) VALUES
-  (1, 'Rahim Electronics',        '+8801711000101'),
-  (2, 'Nilkhet Parts Hub',        '+8801811000202'),
-  (3, 'Shenzhen Direct Trading',  '+8675500000303');
+-- Suppliers, then brands. A company can be more than one thing, so the three tables below say what each one is.
+INSERT INTO company (company_id, name) VALUES
+  (1,  'Rahim Electronics'),
+  (2,  'Nilkhet Parts Hub'),
+  (3,  'Shenzhen Direct Trading'),
+  (4,  'AOSONG'),
+  (5,  'Arduino'),
+  (6,  'Espressif'),
+  (7,  'Microchip'),
+  (8,  'Raspberry Pi'),
+  (9,  'STMicroelectronics'),
+  (10, 'Texas Instruments'),
+  (11, 'Vishay'),
+  (12, 'Yageo');
 
-INSERT INTO supplier_brand (supplier_id, brand) VALUES
-  (1, 'Arduino'), (1, 'Texas Instruments'), (1, 'STMicroelectronics'),
-  (2, 'Yageo'), (2, 'Vishay'),
-  (3, 'Espressif'), (3, 'Raspberry Pi'), (3, 'AOSONG');
+INSERT INTO supplier (supplier_id, phone) VALUES
+  (1, '+8801711000101'),
+  (2, '+8801811000202'),
+  (3, '+8675500000303');
+
+INSERT INTO brand (company_id) VALUES (4), (5), (6), (7), (8), (9), (10), (11), (12);
+
+-- Without Arduino, Espressif and Raspberry Pi: they design their products, and other companies' factories make them.
+INSERT INTO manufacturer (company_id) VALUES (4), (7), (9), (10), (11), (12);
+
+INSERT INTO supplier_brand (supplier_id, brand_id) VALUES
+  (1, 5), (1, 10), (1, 9),
+  (2, 12), (2, 11),
+  (3, 6), (3, 8), (3, 4);
+
+-- Only the parts where we can tell. The Texas Instruments ones go by their datasheet link.
+-- The compatible boards, the modules and the resistors and capacitors have no brand on file.
+UPDATE component SET brand_id = 10, manufacturer_id = 10   WHERE component_id IN (9, 10, 11, 12, 23);
+UPDATE component SET brand_id = 7,  manufacturer_id = 7    WHERE component_id = 14;
+UPDATE component SET brand_id = 8,  manufacturer_id = NULL WHERE component_id = 19;
+UPDATE component SET brand_id = 4,  manufacturer_id = 4    WHERE component_id IN (21, 22);
 
 INSERT INTO supplier_component (supplier_id, available_component) VALUES
   (1, 9), (1, 10), (1, 11), (1, 12), (1, 13), (1, 14), (1, 15), (1, 16), (1, 20),

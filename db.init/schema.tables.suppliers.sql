@@ -9,8 +9,9 @@ USE electro2077;
 -- Suppliers
 -- ---------------------------------------------------------------------------
 -- SUPPLIER:           who the store buys its parts from.
+--                     A COMPANY, so supplier_id is its company_id, and its name is in COMPANY (ext.schema.tables.companies.sql).
 --
--- SUPPLIER_BRAND:     SUPPLIER's multivalued attribute BRAND.
+-- SUPPLIER_BRAND:     SUPPLIER's multivalued attribute BRAND. Here it points to BRAND (m:n), so a brand is only written once.
 --
 -- SUPPLIER_COMPONENT: SUPPLIER can supply COMPONENT (m:n).
 --
@@ -19,18 +20,21 @@ USE electro2077;
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE supplier (
-  supplier_id INT           NOT NULL AUTO_INCREMENT,
-  name        VARCHAR(100)  NOT NULL,
-  phone       VARCHAR(25)   NOT NULL,
-  PRIMARY KEY (supplier_id)
+  supplier_id INT          NOT NULL,
+  phone       VARCHAR(25)  NOT NULL,
+  PRIMARY KEY (supplier_id),
+  CONSTRAINT fk_supplier_company FOREIGN KEY (supplier_id)
+    REFERENCES company (company_id) ON DELETE CASCADE
 );
 
 CREATE TABLE supplier_brand (
-  supplier_id INT          NOT NULL,
-  brand       VARCHAR(60)  NOT NULL,
-  PRIMARY KEY (supplier_id, brand),
-  CONSTRAINT fk_brand_supplier FOREIGN KEY (supplier_id)
-    REFERENCES supplier (supplier_id) ON DELETE CASCADE
+  supplier_id INT  NOT NULL,
+  brand_id    INT  NOT NULL,
+  PRIMARY KEY (supplier_id, brand_id),
+  CONSTRAINT fk_sb_supplier FOREIGN KEY (supplier_id)
+    REFERENCES supplier (supplier_id) ON DELETE CASCADE,
+  CONSTRAINT fk_sb_brand FOREIGN KEY (brand_id)
+    REFERENCES brand (company_id) ON DELETE CASCADE
 );
 
 CREATE TABLE supplier_component (

@@ -1,159 +1,258 @@
 ---
-import Base from '../../../layouts/Base.astro';
-import ComponentFields from '../../../components/ComponentFields.astro';
-import SqlNote from '../../../components/SqlNote.astro';
-import {
-  categoryOptions, componentOptions, part, partRestocks, recordRestock, suppliersOfPart, updateComponent,
-  SQL_COMPONENT_UPDATE, SQL_PART, SQL_PART_RESTOCKS, SQL_RESTOCK_INSERT, SQL_STOCK_ADD, SQL_SUPPLIERS_OF_PART,
-} from '../../../sql.queries';
-import { draftOf, parseComponent, text, whole } from '../../../lib/forms';
-import { date, stock, taka } from '../../../lib/format';
+import type { DB_TActor, DB_TCategoryOption, DB_TComponentInput }                       from '../../../sql.queries';        // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TComponentOption, DB_TPartDetail, DB_TRestockRow, DB_TSupplierOption } from '../../../sql.queries';
+import type { FORM_TChoices, FORM_TResult }                                             from '../../../lib/forms';
+import type { FORMAT_TStock }                                                           from '../../../lib/format';
 
-const id = Number(Astro.params.id);
-if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
+import Base                                                                             from '../../../layouts/Base.astro';
+import ComponentFields                                                                  from '../../../components/ComponentFields.astro';
+import SqlNote                                                                          from '../../../components/SqlNote.astro';
 
-const actor = Astro.locals.actor;
-if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+import { categoryOptions, componentOptions, part, partRestocks }                        from '../../../sql.queries';
+import { recordRestock, suppliersOfPart, updateComponent }                              from '../../../sql.queries';
+import { SQL_BRAND_SAVE, SQL_COMPANY_SAVE, SQL_MANUFACTURER_SAVE }                      from '../../../sql.queries';
+import { SQL_COMPONENT_UPDATE, SQL_PART, SQL_PART_RESTOCKS }                            from '../../../sql.queries';
+import { SQL_RESTOCK_INSERT, SQL_STOCK_ADD, SQL_SUPPLIERS_OF_PART }                     from '../../../sql.queries';
+import { date, stock, taka }                                                            from '../../../lib/format';
+import { draftOf, parseComponent, text, whole }                                         from '../../../lib/forms';
 
-const p = await part(id);
-if (!p) return Astro.rewrite('/404');
 
-const [categories, options, suppliers] = await Promise.all([categoryOptions(), componentOptions(), suppliersOfPart(id)]);
 
-let editErrors: string[] = [];
-let restockErrors: string[] = [];
-let v: Record<string, string> = {
-  name: p.name,
-  price: String(p.price),
-  package: p.package ?? '',
-  category_id: String(p.category_id),
-  description: p.description ?? '',
-  datasheet: p.datasheet ?? '',
-  alternative_of: p.alternative_of ? String(p.alternative_of) : '',
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /staff/component/17:  restock a part, or change it   │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * There are two forms. The hidden input "action" says which one was sent:
+ *      restock     a delivery came in. It is written down, and the stock goes up
+ *      save        the name, price, category ... of the part
+ *
+ * The stock can't be typed in. It only changes through restocks and orders, so the log always adds up.
+ * A changed price is added to PRICE_HISTORY by the database itself, with a trigger.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Statement = {
+    label: string;
+    sql:   string;
 };
 
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  const action = text(form, 'action', 20);
 
-  if (action === 'save') {
-    v = draftOf(form);
-    const r = parseComponent(form, {
-      categoryIds: new Set(categories.map((c) => c.category_id)),
-      componentIds: new Set(options.map((o) => o.component_id)),
-    }, id);
-    editErrors = r.errors;
-    if (r.value) {
-      await updateComponent(id, r.value);
-      return Astro.redirect(`/staff/component/${id}?done=saved`);
-    }
-  } else if (action === 'restock') {
-    const supplierId = whole(form, 'supplier_id');
-    const qty = whole(form, 'quantity');
-    if (supplierId === null || !suppliers.some((s) => s.supplier_id === supplierId)) restockErrors.push('Pick one of the suppliers listed.');
-    if (qty === null || qty < 1 || qty > 100000) restockErrors.push('Quantity must be a whole number from 1 to 100,000.');
-    if (restockErrors.length === 0) {
-      try {
-        await recordRestock(id, supplierId!, actor.user_id, qty!);
-        return Astro.redirect(`/staff/component/${id}?done=restocked`);
-      } catch (err) {
-        console.error(err);
-        restockErrors.push('The restock was not saved. If you just logged one for this part and supplier, wait a second and try again.');
-      }
-    }
-  }
-  if (editErrors.length > 0 || restockErrors.length > 0) Astro.response.status = 400;
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const QUANTITY_MAX: number = 100000;                        // in one delivery
+
+/* The form for the details, filled in with what the part has now. */
+function draft_of_part(part: DB_TPartDetail): Record<string, string>
+{
+    return {
+        name:           part.name,
+        price:          String(part.price),
+        package:        part.package     ?? '',
+        category_id:    String(part.category_id),
+        description:    part.description ?? '',
+        datasheet:      part.datasheet   ?? '',
+        alternative_of: part.alternative_of ? String(part.alternative_of) : '',
+        brand:          part.brand        ?? '',
+        manufacturer:   part.manufacturer ?? '',
+    };
 }
 
-const done = Astro.url.searchParams.get('done');
-const [fresh, history] = await Promise.all([part(id), partRestocks(id)]);
-const s = stock(fresh!.stock_qty);
+/* What really exists. So a form that somebody changed by hand can't point to a category that isn't there. */
+function choices_make(categories: DB_TCategoryOption[], parts: DB_TComponentOption[]): FORM_TChoices
+{
+    const choices: FORM_TChoices = { categoryIds: new Set(), componentIds: new Set() };
+
+    for (const category of categories) choices.categoryIds.add(category.category_id);
+    for (const part     of parts)      choices.componentIds.add(part.component_id);
+    return choices;
+}
+
+function has_supplier(suppliers: DB_TSupplierOption[], id: null | number): boolean
+{
+    for (const supplier of suppliers) {
+        if (supplier.supplier_id === id) return true;
+    }
+    return false;
+}
+
+/* What is wrong with the restock form. Empty ==> it can be saved. */
+function restock_errors_find(suppliers: DB_TSupplierOption[], supplier_id: null | number, quantity: null | number): string[]
+{
+    const errors: string[] = [];
+
+    if (!has_supplier(suppliers, supplier_id))                            errors.push('Pick one of the suppliers listed.');
+    if (quantity === null || quantity < 1 || quantity > QUANTITY_MAX)     errors.push('Quantity must be a whole number from 1 to 100,000.');
+    return errors;
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Part Page (staff)
+
+const id: number = Number(Astro.params.id);
+if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
+
+const actor: null | DB_TActor = Astro.locals.actor;
+if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
+
+const before: undefined | DB_TPartDetail = await part(id);
+if (before === undefined) return Astro.rewrite('/404');
+
+const [categories, options, suppliers]: [DB_TCategoryOption[], DB_TComponentOption[], DB_TSupplierOption[]] = await Promise.all([
+    categoryOptions(),
+    componentOptions(),
+    suppliersOfPart(id),
+]);
+
+let edit_errors:    string[]               = [];
+let restock_errors: string[]               = [];
+let typed:          Record<string, string> = draft_of_part(before);
+
+if (Astro.request.method === 'POST') {
+    const form:   FormData = await Astro.request.formData();
+    const action: string   = text(form, 'action', 20);
+
+    if (action === 'save') {
+        const result: FORM_TResult<DB_TComponentInput> = parseComponent(form, choices_make(categories, options), id);
+
+        typed       = draftOf(form);
+        edit_errors = result.errors;
+
+        if (result.value !== undefined) {
+            await updateComponent(id, result.value);
+            return Astro.redirect(`/staff/component/${id}?done=saved`);
+        }
+    }
+    else if (action === 'restock') {
+        const supplier_id: null | number = whole(form, 'supplier_id');
+        const quantity:    null | number = whole(form, 'quantity');
+
+        restock_errors = restock_errors_find(suppliers, supplier_id, quantity);
+
+        if (restock_errors.length === 0) {
+            try {
+                await recordRestock(id, supplier_id!, actor.user_id, quantity!);        // no errors ==> both are there
+                return Astro.redirect(`/staff/component/${id}?done=restocked`);
+            }
+            catch (problem: unknown) {
+                console.error(problem);
+                restock_errors.push('The restock was not saved. If you just logged one for this part and supplier, wait a second and try again.');
+            }
+        }
+    }
+    if (edit_errors.length > 0 || restock_errors.length > 0) Astro.response.status = 400;
+}
+
+const done: null | string = Astro.url.searchParams.get('done');                         // what just happened,  ?done=saved
+
+const [now, history]: [undefined | DB_TPartDetail, DB_TRestockRow[]] = await Promise.all([part(id), partRestocks(id)]);
+
+const fresh: DB_TPartDetail = now!;                         // read again, because the form may have changed it
+const left:  FORMAT_TStock  = stock(fresh.stock_qty);
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'The part, with its subtype columns',                                                      sql: SQL_PART },
+    { label: 'Suppliers that can supply this part (the restock form lists only these)',                 sql: SQL_SUPPLIERS_OF_PART },
+    { label: 'Restock, step 1 of 2: log the delivery',                                                  sql: SQL_RESTOCK_INSERT },
+    { label: 'Restock, step 2 of 2: raise the stock count (both steps run in one transaction)',         sql: SQL_STOCK_ADD },
+    { label: 'Restock history of this part',                                                            sql: SQL_PART_RESTOCKS },
+    { label: 'Save changes: the brand and the manufacturer are companies, new or found by name',        sql: SQL_COMPANY_SAVE },
+    { label: 'Save changes: that company is a brand',                                                   sql: SQL_BRAND_SAVE },
+    { label: 'Save changes: that company is a manufacturer',                                            sql: SQL_MANUFACTURER_SAVE },
+    { label: 'Save changes (trigger trg_component_price_log logs a changed price)',                     sql: SQL_COMPONENT_UPDATE },
+];
 ---
 
-<Base title={`Manage ${p.name}`}>
-  <p><a href="/staff">← Inventory</a></p>
-  <h1 style="margin-top: 0.75rem">{fresh!.name}</h1>
-  <p style="margin-top: 0.5rem">
-    <span class="stock" data-level={s.level}>{s.text}</span> · {taka(fresh!.price)} ·
-    <a href={`/component/${id}`}>View the public page</a>
-  </p>
+<Base title={`Manage ${before.name}`}>
+    <p><a href="/staff">← Inventory</a></p>
+    <h1 style="margin-top: 0.75rem">{fresh.name}</h1>
+    <p style="margin-top: 0.5rem">
+        <span class="stock" data-level={left.level}>{left.text}</span> · {taka(fresh.price)} ·
+        <a href={`/component/${id}`}>View the public page</a>
+    </p>
 
-  {done === 'saved' && <p class="flash" role="status">Part saved. A changed price is added to its price history automatically.</p>}
-  {done === 'restocked' && <p class="flash" role="status">Restock logged and the stock count updated.</p>}
+    {done === 'saved' && <p class="flash" role="status">Part saved. A changed price is added to its price history automatically.</p>}
+    {done === 'restocked' && <p class="flash" role="status">Restock logged and the stock count updated.</p>}
 
-  <section class="section" aria-labelledby="restock">
-    <h2 id="restock">Log a restock</h2>
-    {restockErrors.length > 0 && (
-      <div class="flash error" role="alert"><ul>{restockErrors.map((e) => <li>{e}</li>)}</ul></div>
-    )}
-    {suppliers.length === 0 ? (
-      <p class="panel">No supplier is listed for this part yet. <a href="/suppliers">Open the suppliers</a> and add this part to one of them first.</p>
-    ) : (
-      <form method="post" class="form">
-        <input type="hidden" name="action" value="restock" />
-        <div class="form-row">
-          <label>Supplier
-            <select name="supplier_id" required>
-              {suppliers.map((sp) => <option value={sp.supplier_id}>{sp.name}</option>)}
-            </select>
-          </label>
-          <label>Quantity delivered
-            <input name="quantity" inputmode="numeric" required />
-          </label>
-        </div>
-        <div class="actions"><button class="btn" type="submit">Log restock</button></div>
-      </form>
-    )}
-  </section>
+    <section class="section" aria-labelledby="restock">
+        <h2 id="restock">Log a restock</h2>
+        {restock_errors.length > 0 && (
+            <div class="flash error" role="alert"><ul>{restock_errors.map((error: string) => <li>{error}</li>)}</ul></div>
+        )}
+        {suppliers.length === 0 ? (
+            <p class="panel">No supplier is listed for this part yet. <a href="/suppliers">Open the suppliers</a> and add this part to one of them first.</p>
+        ) : (
+            <form method="post" class="form">
+                <input type="hidden" name="action" value="restock" />
+                <div class="form-row">
+                    <label>Supplier
+                        <select name="supplier_id" required>
+                            {suppliers.map((supplier: DB_TSupplierOption) => <option value={supplier.supplier_id}>{supplier.name}</option>)}
+                        </select>
+                    </label>
+                    <label>Quantity delivered
+                        <input name="quantity" inputmode="numeric" required />
+                    </label>
+                </div>
+                <div class="actions"><button class="btn" type="submit">Log restock</button></div>
+            </form>
+        )}
+    </section>
 
-  <section class="section" aria-labelledby="history">
-    <h2 id="history">Restock history</h2>
-    {history.length === 0 ? (
-      <p class="muted">No deliveries logged for this part.</p>
-    ) : (
-      <div class="table-wrap">
-        <table>
-          <caption class="visually-hidden">Restocks of {p.name}</caption>
-          <thead>
-            <tr><th scope="col">Date</th><th scope="col">Supplier</th><th scope="col" class="num">Quantity</th><th scope="col">Logged by</th></tr>
-          </thead>
-          <tbody>
-            {history.map((r) => (
-              <tr>
-                <td>{date(r.restock_date)}</td>
-                <td><a href={`/suppliers/${r.supplier_id}`}>{r.supplier_name}</a></td>
-                <td class="num">+{r.quantity.toLocaleString('en-IN')}</td>
-                <td>{r.staff_first} {r.staff_last}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    )}
-  </section>
+    <section class="section" aria-labelledby="history">
+        <h2 id="history">Restock history</h2>
+        {history.length === 0 ? (
+            <p class="muted">No deliveries logged for this part.</p>
+        ) : (
+            <div class="table-wrap">
+                <table>
+                    <caption class="visually-hidden">Restocks of {before.name}</caption>
+                    <thead>
+                        <tr><th scope="col">Date</th><th scope="col">Supplier</th><th scope="col" class="num">Quantity</th><th scope="col">Logged by</th></tr>
+                    </thead>
+                    <tbody>
+                        {history.map((restock: DB_TRestockRow) => (
+                            <tr>
+                                <td>{date(restock.restock_date)}</td>
+                                <td><a href={`/suppliers/${restock.supplier_id}`}>{restock.supplier_name}</a></td>
+                                <td class="num">+{restock.quantity.toLocaleString('en-IN')}</td>
+                                <td>{restock.staff_first} {restock.staff_last}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        )}
+    </section>
 
-  <section class="section" aria-labelledby="edit">
-    <h2 id="edit">Edit details</h2>
-    <p class="muted" style="margin-bottom: 1rem">Stock changes only through restocks, so the log always adds up. The kind of part cannot be changed.</p>
-    {editErrors.length > 0 && (
-      <div class="flash error" role="alert">
-        Fix these and save again:
-        <ul>{editErrors.map((e) => <li>{e}</li>)}</ul>
-      </div>
-    )}
-    <form method="post" class="form">
-      <input type="hidden" name="action" value="save" />
-      <ComponentFields v={v} categories={categories} parts={options} selfId={id} />
-      <div class="actions"><button class="btn" type="submit">Save changes</button></div>
-    </form>
-  </section>
+    <section class="section" aria-labelledby="edit">
+        <h2 id="edit">Edit details</h2>
+        <p class="muted" style="margin-bottom: 1rem">Stock changes only through restocks, so the log always adds up. The kind of part cannot be changed.</p>
+        {edit_errors.length > 0 && (
+            <div class="flash error" role="alert">
+                Fix these and save again:
+                <ul>{edit_errors.map((error: string) => <li>{error}</li>)}</ul>
+            </div>
+        )}
+        <form method="post" class="form">
+            <input type="hidden" name="action" value="save" />
+            <ComponentFields v={typed} categories={categories} parts={options} selfId={id} />
+            <div class="actions"><button class="btn" type="submit">Save changes</button></div>
+        </form>
+    </section>
 
-  <SqlNote statements={[
-    { label: 'The part, with its subtype columns', sql: SQL_PART },
-    { label: 'Suppliers that can supply this part (the restock form lists only these)', sql: SQL_SUPPLIERS_OF_PART },
-    { label: 'Restock, step 1 of 2: log the delivery', sql: SQL_RESTOCK_INSERT },
-    { label: 'Restock, step 2 of 2: raise the stock count (both steps run in one transaction)', sql: SQL_STOCK_ADD },
-    { label: 'Restock history of this part', sql: SQL_PART_RESTOCKS },
-    { label: 'Save changes (trigger trg_component_price_log logs a changed price)', sql: SQL_COMPONENT_UPDATE },
-  ]} />
+    <SqlNote statements={statements} />
 </Base>

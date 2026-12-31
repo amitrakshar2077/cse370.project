@@ -1,144 +1,241 @@
 ---
-// Wallet money and reward points. Adding money is simulated: nothing here takes a real payment.
-import Base from '../layouts/Base.astro';
-import SqlNote from '../components/SqlNote.astro';
-import { text, whole } from '../lib/forms';
-import { date, taka } from '../lib/format';
-import {
-  convertPoints, rewardPoints, TAKA_FOR_POINT, TAKA_PER_POINT, topUp, TOP_UP_MAX, TOP_UP_MIN, TOP_UPS, walletBalance, walletEntries,
-  SQL_POINTS, SQL_POINTS_LOCK, SQL_POINTS_TAKE, SQL_WALLET_ADD, SQL_WALLET_BALANCE, SQL_WALLET_ENTRIES,
-  type DB_TWalletEntry,
-} from '../sql.queries';
+import type { DB_TActor, DB_TTopUp, DB_TWalletEntry }                                   from '../sql.queries';          // import "type" ==> only the declarations, nothing is loaded while the code runs
 
-const actor = Astro.locals.actor;
-if (!actor) return Astro.redirect('/login?next=/wallet');
+import Base                                                                             from '../layouts/Base.astro';
+import SqlNote                                                                          from '../components/SqlNote.astro';
 
-const fromCheckout = Astro.url.searchParams.get('from') === 'checkout';
-const here = fromCheckout ? '/wallet?from=checkout' : '/wallet';
-const done = (what: string) => Astro.redirect(`${here}${fromCheckout ? '&' : '?'}done=${what}`, 303);
+import { convertPoints, rewardPoints, topUp, walletBalance, walletEntries }             from '../sql.queries';
+import { TAKA_FOR_POINT, TAKA_PER_POINT, TOP_UP_MAX, TOP_UP_MIN, TOP_UPS }              from '../sql.queries';
+import { SQL_POINTS, SQL_POINTS_LOCK, SQL_POINTS_TAKE }                                 from '../sql.queries';
+import { SQL_WALLET_ADD, SQL_WALLET_BALANCE, SQL_WALLET_ENTRIES }                       from '../sql.queries';
+import { date, taka }                                                                   from '../lib/format';
+import { text, whole }                                                                  from '../lib/forms';
 
-let error = '';
-if (Astro.request.method === 'POST' && actor.is_customer) {
-  const form = await Astro.request.formData();
-  const action = text(form, 'action', 10);
-  Astro.response.status = 400;
-  if (action === 'add') {
-    const amount = whole(form, 'amount');
-    const source = text(form, 'source', 10);
-    if (amount === null || amount < TOP_UP_MIN || amount > TOP_UP_MAX) error = `Add a whole amount from ${taka(TOP_UP_MIN)} to ${taka(TOP_UP_MAX)}.`;
-    else if (!Object.hasOwn(TOP_UPS, source)) error = 'Pick where the money comes from.';
-    else {
-      await topUp(actor.user_id, amount, source as keyof typeof TOP_UPS);
-      return done('added');
-    }
-  } else if (action === 'points') {
-    const n = whole(form, 'points');
-    if (n === null || n < 1) error = 'Enter a whole number of points, at least 1.';
-    else if (await convertPoints(actor.user_id, n)) return done('points');
-    else {
-      Astro.response.status = 409;
-      error = 'You don’t have that many points.';
-    }
-  } else error = 'That didn’t work. Try again.';
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /wallet:  money and reward points of a customer      │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      /wallet                     the balance, two forms, and the history
+ *      /wallet?from=checkout       the same, with a link back to the checkout
+ *
+ * Adding money is simulated! Nothing here takes a real payment, and it must never ask for a card number or a PIN.
+ *
+ * The balance isn't saved anywhere, it's always the sum of the history.
+ * Points can only be turned into money here, they aren't a discount at the checkout.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Answer = {
+    done:   string;                                         // 'added' ==> it worked.  '' ==> it didn't, then there's an error
+    status: number;
+    error:  string;
+};
+
+type T_WalletData = [number, number, DB_TWalletEntry[]];
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+function answer_done(done: string):                    T_Answer { return { done: done, status: 303,    error: ''    }; }
+function answer_error(status: number, error: string):  T_Answer { return { done: '',   status: status, error: error }; }
+
+async function money_add(customer_id: number, form: FormData): Promise<T_Answer>
+{
+    const amount: null | number = whole(form, 'amount');
+    const source: string        = text(form, 'source', 10);
+
+    if (amount === null || amount < TOP_UP_MIN || amount > TOP_UP_MAX) return answer_error(400, `Add a whole amount from ${taka(TOP_UP_MIN)} to ${taka(TOP_UP_MAX)}.`);
+    if (!Object.hasOwn(TOP_UPS, source))                               return answer_error(400, 'Pick where the money comes from.');
+
+    await topUp(customer_id, amount, source as DB_TTopUp);
+    return answer_done('added');
 }
 
-const [balance, points, entries] = actor.is_customer
-  ? await Promise.all([walletBalance(actor.user_id), rewardPoints(actor.user_id), walletEntries(actor.user_id)])
-  : [0, 0, []];
-const message = { added: 'The money is in your wallet.', points: 'Your points are now money in your wallet.' }[Astro.url.searchParams.get('done') ?? ''];
-const label = (e: DB_TWalletEntry) =>
-  e.source === 'order' ? `Paid for order ${e.order_id}` : e.source === 'refund' ? `Refund for order ${e.order_id}` : e.source === 'points' ? 'Reward points' : `Added with ${TOP_UPS[e.source]}`;
+async function points_use(customer_id: number, form: FormData): Promise<T_Answer>
+{
+    const points: null | number = whole(form, 'points');
+
+    if (points === null || points < 1)            return answer_error(400, 'Enter a whole number of points, at least 1.');
+    if (await convertPoints(customer_id, points)) return answer_done('points');
+    return                                               answer_error(409, 'You don’t have that many points.');
+}
+
+async function form_run(customer_id: number, form: FormData): Promise<T_Answer>
+{
+    const action: string = text(form, 'action', 10);
+
+    if (action === 'add')    return money_add (customer_id, form);
+    if (action === 'points') return points_use(customer_id, form);
+    return                          answer_error(400, 'That didn’t work. Try again.');
+}
+
+/* What just happened, from the address:  ?done=added */
+function done_text(done: null | string): string
+{
+    if (done === 'added')  return 'The money is in your wallet.';
+    if (done === 'points') return 'Your points are now money in your wallet.';
+    return                        '';
+}
+
+/* One line of the history. */
+function entry_text(entry: DB_TWalletEntry): string
+{
+    if (entry.source === 'order')  return `Paid for order ${entry.order_id}`;
+    if (entry.source === 'refund') return `Refund for order ${entry.order_id}`;
+    if (entry.source === 'points') return 'Reward points';
+    return                                `Added with ${TOP_UPS[entry.source]}`;
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Wallet Page
+
+const actor: null | DB_TActor = Astro.locals.actor;
+if (actor === null) return Astro.redirect('/login?next=/wallet');
+
+const from_checkout: boolean = Astro.url.searchParams.get('from') === 'checkout';
+const here:          string  = from_checkout ? '/wallet?from=checkout'       : '/wallet';
+const here_done:     string  = from_checkout ? '/wallet?from=checkout&done=' : '/wallet?done=';
+
+let error: string = '';
+
+if (Astro.request.method === 'POST' && actor.is_customer) {
+    const answer: T_Answer = await form_run(actor.user_id, await Astro.request.formData());
+    if (answer.done !== '') return Astro.redirect(here_done + answer.done, 303);
+
+    Astro.response.status = answer.status;
+    error = answer.error;
+}
+
+let data: T_WalletData = [0, 0, []];                        // somebody who isn't a customer has no wallet
+if (actor.is_customer) {
+    data = await Promise.all([walletBalance(actor.user_id), rewardPoints(actor.user_id), walletEntries(actor.user_id)]);
+}
+const [balance, points, entries]: T_WalletData = data;
+const message:                    string       = (error === '') ? done_text(Astro.url.searchParams.get('done')) : '';
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'The balance: everything in, less everything out',                                         sql: SQL_WALLET_BALANCE },
+    { label: 'Your reward points',                                                                      sql: SQL_POINTS },
+    { label: 'The history, newest first',                                                               sql: SQL_WALLET_ENTRIES },
+    { label: 'Add money',                                                                               sql: SQL_WALLET_ADD },
+    { label: 'Turning points into money is one transaction: lock the customer and check the points',    sql: SQL_POINTS_LOCK },
+    { label: 'Take the points',                                                                         sql: SQL_POINTS_TAKE },
+    { label: 'Then add the money, as above',                                                            sql: SQL_WALLET_ADD },
+];
 ---
 
 <Base title="Wallet">
-  <h1 class="tape page-title">Wallet</h1>
-  {error && <p class="flash error" role="alert">{error}</p>}
-  {!error && message && <p class="flash" role="status">{message}</p>}
+    <h1 class="tape page-title">Wallet</h1>
+    {error && <p class="flash error" role="alert">{error}</p>}
+    {message && <p class="flash" role="status">{message}</p>}
 
-  {!actor.is_customer ? (
-    <p style="margin-top: 1.5rem">Only customer accounts have a wallet.</p>
-  ) : (
-    <>
-      {fromCheckout && <p style="margin-top: 1.25rem"><a href="/cart/checkout">Back to checkout</a></p>}
-      <div class="cols">
-        <section class="panel" aria-labelledby="money">
-          <h2 id="money">Money</h2>
-          <p class="amount">{taka(balance)}</p>
-          <form method="post" action={here} class="form">
-            <input type="hidden" name="action" value="add" />
-            <div class="form-row">
-              <label>Amount in taka <input name="amount" type="number" min={TOP_UP_MIN} max={TOP_UP_MAX} step="1" required /></label>
-              <label>From
-                <select name="source" required>
-                  {Object.entries(TOP_UPS).map(([value, name]) => <option value={value}>{name}</option>)}
-                </select>
-              </label>
+    {!actor.is_customer ? (
+        <p style="margin-top: 1.5rem">Only customer accounts have a wallet.</p>
+    ) : (
+        <>
+            {from_checkout && <p style="margin-top: 1.25rem"><a href="/cart/checkout">Back to checkout</a></p>}
+            <div class="cols">
+                <section class="panel" aria-labelledby="money">
+                    <h2 id="money">Money</h2>
+                    <p class="amount">{taka(balance)}</p>
+                    <form method="post" action={here} class="form">
+                        <input type="hidden" name="action" value="add" />
+                        <div class="form-row">
+                            <label>Amount in taka <input name="amount" type="number" min={TOP_UP_MIN} max={TOP_UP_MAX} step="1" required /></label>
+                            <label>From
+                                <select name="source" required>
+                                    {Object.entries(TOP_UPS).map(([source, name]: [string, string]) => <option value={source}>{name}</option>)}
+                                </select>
+                            </label>
+                        </div>
+                        <div class="actions"><button class="btn" type="submit">Add money</button></div>
+                        <p class="hint">This is a class project: no real payment is taken.</p>
+                    </form>
+                </section>
+
+                <section class="panel" aria-labelledby="points">
+                    <h2 id="points">Reward points</h2>
+                    <p class="amount">{points.toLocaleString('en-IN')}</p>
+                    {points > 0 && (
+                        <form method="post" action={here} class="form">
+                            <input type="hidden" name="action" value="points" />
+                            <label>Points to use <input name="points" type="number" min="1" max={points} step="1" value={points} required /></label>
+                            <div class="actions"><button class="btn" type="submit">Turn into money</button></div>
+                        </form>
+                    )}
+                    <p class="muted">
+                        You get 1 point for each {taka(TAKA_PER_POINT)} you pay for parts, once the order is delivered.
+                        1 point becomes {taka(TAKA_FOR_POINT)}.
+                    </p>
+                </section>
             </div>
-            <div class="actions"><button class="btn" type="submit">Add money</button></div>
-            <p class="hint">This is a class project: no real payment is taken.</p>
-          </form>
-        </section>
 
-        <section class="panel" aria-labelledby="points">
-          <h2 id="points">Reward points</h2>
-          <p class="amount">{points.toLocaleString('en-IN')}</p>
-          {points > 0 && (
-            <form method="post" action={here} class="form">
-              <input type="hidden" name="action" value="points" />
-              <label>Points to use <input name="points" type="number" min="1" max={points} step="1" value={points} required /></label>
-              <div class="actions"><button class="btn" type="submit">Turn into money</button></div>
-            </form>
-          )}
-          <p class="muted">
-            You get 1 point for each {taka(TAKA_PER_POINT)} you pay for parts, once the order is delivered.
-            1 point becomes {taka(TAKA_FOR_POINT)}.
-          </p>
-        </section>
-      </div>
+            <section class="section" aria-labelledby="history">
+                <h2 id="history">History</h2>
+                {entries.length === 0 ? <p>Nothing yet.</p> : (
+                    <table>
+                        <thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col" class="num">Amount</th></tr></thead>
+                        <tbody>
+                            {entries.map((entry: DB_TWalletEntry) => (
+                                <tr>
+                                    <td>{date(entry.created_at)}</td>
+                                    <td>{entry_text(entry)}</td>
+                                    <td class="num">{entry.amount < 0 ? '−' : '+'}{taka(Math.abs(entry.amount))}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                )}
+            </section>
 
-      <section class="section" aria-labelledby="history">
-        <h2 id="history">History</h2>
-        {entries.length === 0 ? <p>Nothing yet.</p> : (
-          <table>
-            <thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col" class="num">Amount</th></tr></thead>
-            <tbody>
-              {entries.map((e) => (
-                <tr>
-                  <td>{date(e.created_at)}</td>
-                  <td>{label(e)}</td>
-                  <td class="num">{e.amount < 0 ? '−' : '+'}{taka(Math.abs(e.amount))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      <SqlNote statements={[
-        { label: 'The balance: everything in, less everything out', sql: SQL_WALLET_BALANCE },
-        { label: 'Your reward points', sql: SQL_POINTS },
-        { label: 'The history, newest first', sql: SQL_WALLET_ENTRIES },
-        { label: 'Add money', sql: SQL_WALLET_ADD },
-        { label: 'Turning points into money is one transaction: lock the customer and check the points', sql: SQL_POINTS_LOCK },
-        { label: 'Take the points', sql: SQL_POINTS_TAKE },
-        { label: 'Then add the money, as above', sql: SQL_WALLET_ADD },
-      ]} />
-    </>
-  )}
+            <SqlNote statements={statements} />
+        </>
+    )}
 </Base>
 
 <script>
-  // A double click must not add the money twice.
-  const buttons = document.querySelectorAll<HTMLButtonElement>('main form button[type="submit"]');
-  document.querySelectorAll('main form').forEach((form) =>
-    form.addEventListener('submit', () => { buttons.forEach((b) => { b.disabled = true; }); }));
-  addEventListener('pageshow', () => { buttons.forEach((b) => { b.disabled = false; }); });
+    // ══════════════════════════════════════════════
+    // MARK: - In the browser
+
+    // A double click must not add the money twice. So once a form is sent, none of the buttons work anymore.
+
+    const buttons: NodeListOf<HTMLButtonElement> = document.querySelectorAll<HTMLButtonElement>('main form button[type="submit"]');
+    const forms:   NodeListOf<HTMLFormElement>   = document.querySelectorAll<HTMLFormElement>('main form');
+
+    function buttons_set(disabled: boolean): void { for (const button of buttons) button.disabled = disabled; }
+
+    function on_submit():   void { buttons_set(true);  }
+    function on_pageshow(): void { buttons_set(false); }    // the Back button of the browser can bring this page back as it was
+
+    for (const form of forms) form.addEventListener('submit', on_submit);
+    addEventListener('pageshow', on_pageshow);
 </script>
 
 <style>
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; align-items: start; margin-top: 1.5rem; }
-  .panel { display: grid; gap: 0.8rem; }
-  .panel h2 { font-size: var(--fs-h3); }
-  td.num { white-space: nowrap; }
-  .amount { font-size: 2.2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .cols     { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; align-items: start; margin-top: 1.5rem; }
+    .panel    { display: grid; gap: 0.8rem; }
+    .panel h2 { font-size: var(--fs-h3); }
+    td.num    { white-space: nowrap; }
+    .amount   { font-size: 2.2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 </style>

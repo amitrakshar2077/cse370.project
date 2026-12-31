@@ -1,157 +1,229 @@
 ---
-// New accounts are always customers. Staff roles are only given in the database.
-import Base from '../layouts/Base.astro';
-import PasswordField from '../components/PasswordField.astro';
-import SqlNote from '../components/SqlNote.astro';
-import { parseRegistration, PASSWORD_MAX, PASSWORD_MIN, text } from '../lib/forms';
-import { hashPassword } from '../lib/password';
-import { registerCustomer, SQL_CUSTOMER_INSERT, SQL_USER_INSERT } from '../sql.queries';
-import { localPath, logIn } from '../lib/session';
+import type { FORM_TRegistration, FORM_TResult }                      from '../lib/forms';          // import "type" ==> only the declarations, nothing is loaded while the code runs
 
-const next = localPath(Astro.url.searchParams.get('next'));
-if (Astro.locals.actor && Astro.request.method !== 'POST') return Astro.redirect(next);
+import Base                                                           from '../layouts/Base.astro';
+import PasswordField                                                  from '../components/PasswordField.astro';
+import SqlNote                                                        from '../components/SqlNote.astro';
 
-let errors: string[] = [];
-let override = false;
-let v = { first_name: '', last_name: '', username: '', email: '' }; // never the password
+import { registerCustomer, SQL_CUSTOMER_INSERT, SQL_USER_INSERT }     from '../sql.queries';
+import { hashPassword }                                               from '../lib/password';
+import { localPath, logIn }                                           from '../lib/session';
+import { parseRegistration, PASSWORD_MAX, PASSWORD_MIN, text }        from '../lib/forms';
 
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  v = { first_name: text(form, 'first_name'), last_name: text(form, 'last_name'), username: text(form, 'username'), email: text(form, 'email') };
-  override = form.get('override') === 'on';
-  const { value, errors: found } = parseRegistration(form);
-  errors = found;
-  Astro.response.status = 400;
 
-  if (value) {
-    let created = false;
-    try {
-      const { password, ...person } = value;
-      const result = await registerCustomer({ ...person, password_hash: await hashPassword(password) });
-      if (typeof result === 'string') {
-        Astro.response.status = 409;
-        errors.push(result === 'username'
-          ? 'That username is taken. Pick another one.'
-          : 'That email already has an account. Log in instead.');
-      } else {
-        created = true;
-        await logIn(Astro, result);
-        return Astro.redirect(next, 303);
-      }
-    } catch (err) {
-      console.error(err);
-      Astro.response.status = 500;
-      errors.push(created
-        ? 'Your account is ready, but logging in failed. Try the log in page.'
-        : 'The account could not be created. Try again.');
-    }
-  }
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /register:  a new account, always a customer         │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * Nobody can make themselves staff here. Those roles are only given in the database.
+ *
+ * 1. parseRegistration() checks every box.
+ * 2. hashPassword() turns the password into a hash. The password itself is never saved, and never sent back into the form.
+ * 3. registerCustomer() saves the user and their CUSTOMER row.
+ * 4. logIn(), so you don't have to type it all again.
+ *
+ * The "Dev mode" switch beside the form turns the password rules off, for making test accounts quickly.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Draft = {                                            // what was typed, so a mistake doesn't empty the form. Never the password!
+    first_name: string;
+    last_name:  string;
+    username:   string;
+    email:      string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const TAKEN: Record<'username' | 'email', string> = {
+    username: 'That username is taken. Pick another one.',
+    email:    'That email already has an account. Log in instead.',
+};
+
+function draft_read(form: FormData): T_Draft
+{
+    return {
+        first_name: text(form, 'first_name'),
+        last_name:  text(form, 'last_name'),
+        username:   text(form, 'username'),
+        email:      text(form, 'email'),
+    };
 }
 
-const loginUrl = next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`;
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Register Page
+
+const next: string = localPath(Astro.url.searchParams.get('next'));                     // only a page of our own site
+if (Astro.locals.actor !== null && Astro.request.method !== 'POST') return Astro.redirect(next);
+
+let errors:   string[] = [];
+let override: boolean  = false;                             // the "Dev mode" switch
+let draft:    T_Draft  = { first_name: '', last_name: '', username: '', email: '' };
+
+if (Astro.request.method === 'POST') {
+    const form:         FormData                         = await Astro.request.formData();
+    const registration: FORM_TResult<FORM_TRegistration> = parseRegistration(form);
+
+    draft    = draft_read(form);
+    override = form.get('override') === 'on';
+    errors   = registration.errors;
+    Astro.response.status = 400;
+
+    if (registration.value !== undefined) {
+        const { password, ...person } = registration.value;                             // person ==> everything except the password
+        let is_created: boolean       = false;                                          // outside the try, because the catch has to know it
+
+        try {
+            const result: number | 'username' | 'email' = await registerCustomer({ ...person, password_hash: await hashPassword(password) });
+
+            if (typeof result === 'string') {               // somebody already has that username or email
+                Astro.response.status = 409;
+                errors.push(TAKEN[result]);
+            }
+            else {                                          // it's the id of the new user
+                is_created = true;
+                await logIn(Astro, result);
+                return Astro.redirect(next, 303);
+            }
+        }
+        catch (problem: unknown) {
+            console.error(problem);
+            Astro.response.status = 500;
+            errors.push(is_created ? 'Your account is ready, but logging in failed. Try the log in page.' : 'The account could not be created. Try again.');
+        }
+    }
+}
+
+const login_url: string = (next === '/') ? '/login' : '/login?next=' + encodeURIComponent(next);
 ---
 
 <Base title="Create an account">
-  <h1 class="tape page-title">Create an account</h1>
+    <h1 class="tape page-title">Create an account</h1>
 
-  {errors.length > 0 && (
-    <div class="flash error" role="alert">
-      <ul>{errors.map((e) => <li>{e}</li>)}</ul>
-    </div>
-  )}
+    {errors.length > 0 && (
+        <div class="flash error" role="alert">
+            <ul>{errors.map((error: string) => <li>{error}</li>)}</ul>
+        </div>
+    )}
 
-  <form method="post" class="form" style="margin-top: 1.5rem">
-    <div class="form-row">
-      <label>First name
-        <input name="first_name" value={v.first_name} maxlength="50" autocomplete="given-name" required />
-      </label>
-      <label>Last name (optional)
-        <input name="last_name" value={v.last_name} maxlength="50" autocomplete="family-name" />
-      </label>
-    </div>
-    <label>Username <span class="hint">3 to 30 letters, digits, dots or underscores</span>
-      <input name="username" value={v.username} minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" required />
-    </label>
-    <label>Email
-      <input name="email" type="email" value={v.email} maxlength="100" autocomplete="email" required />
-    </label>
-    <PasswordField label="Password" hint={override ? 'any length' : `at least ${PASSWORD_MIN} characters`} name="password" minlength={override ? 1 : PASSWORD_MIN} maxlength={PASSWORD_MAX} autocomplete="new-password" required />
-    <PasswordField label="Password again" name="password_again" maxlength={PASSWORD_MAX} autocomplete="new-password" required />
-    <div class="actions">
-      <button class="btn" type="submit">Create account</button>
-    </div>
-    <label class="override" data-min={PASSWORD_MIN}>
-      <input type="checkbox" name="override" checked={override} />
-      <span class="tag">Dev mode</span>
-      <span>Admin override: password rules <b class="off">on</b><b class="on">OFF</b></span>
-    </label>
-  </form>
+    <form method="post" class="form" style="margin-top: 1.5rem">
+        <div class="form-row">
+            <label>First name
+                <input name="first_name" value={draft.first_name} maxlength="50" autocomplete="given-name" required />
+            </label>
+            <label>Last name (optional)
+                <input name="last_name" value={draft.last_name} maxlength="50" autocomplete="family-name" />
+            </label>
+        </div>
+        <label>Username <span class="hint">3 to 30 letters, digits, dots or underscores</span>
+            <input name="username" value={draft.username} minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+        </label>
+        <label>Email
+            <input name="email" type="email" value={draft.email} maxlength="100" autocomplete="email" required />
+        </label>
+        <PasswordField label="Password" hint={override ? 'any length' : `at least ${PASSWORD_MIN} characters`} name="password" minlength={override ? 1 : PASSWORD_MIN} maxlength={PASSWORD_MAX} autocomplete="new-password" required />
+        <PasswordField label="Password again" name="password_again" maxlength={PASSWORD_MAX} autocomplete="new-password" required />
+        <div class="actions">
+            <button class="btn" type="submit">Create account</button>
+        </div>
+        <label class="override" data-min={PASSWORD_MIN}>
+            <input type="checkbox" name="override" checked={override} />
+            <span class="tag">Dev mode</span>
+            <span>Admin override: password rules <b class="off">on</b><b class="on">OFF</b></span>
+        </label>
+    </form>
 
-  <p style="margin-top: 1.5rem">Already have an account? <a href={loginUrl}>Log in</a>.</p>
+    <p style="margin-top: 1.5rem">Already have an account? <a href={login_url}>Log in</a>.</p>
 
-  <SqlNote statements={[
-    { label: 'The user (password holds a scrypt hash)', sql: SQL_USER_INSERT },
-    { label: 'Their CUSTOMER row, in the same transaction', sql: SQL_CUSTOMER_INSERT },
-  ]} />
+    <SqlNote statements={[
+        { label: 'The user (password holds a scrypt hash)',        sql: SQL_USER_INSERT },
+        { label: 'Their CUSTOMER row, in the same transaction',    sql: SQL_CUSTOMER_INSERT },
+    ]} />
 </Base>
 
 <style>
-  /* A warning-striped switch floating beside the two password boxes; the checkbox itself is invisible but still takes focus and the space key. */
-  .form { position: relative; }
-  .form .override {
-    position: absolute;
-    grid-row: 4 / 6; /* the form's two password rows */
-    align-self: center;
-    left: calc(100% + 2rem);
-    white-space: nowrap;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    width: fit-content;
-    padding: 0.5rem 0.9rem 0.5rem 1.6rem;
-    background:
-      repeating-linear-gradient(-45deg, var(--tape) 0 7px, var(--ink) 7px 14px) left / 0.8rem 100% no-repeat,
-      var(--ink);
-    border: 1px solid var(--ink);
-    border-radius: var(--radius-small);
-    color: var(--face);
-    font-size: 0.95rem;
-    cursor: pointer;
-    box-shadow: 0 4px 14px rgb(26 36 48 / 0.3);
-  }
-  .form .override input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
-  .override .tag {
-    padding: 0.1rem 0.45rem;
-    border: 1px solid var(--tape);
-    border-radius: 2px;
-    color: var(--tape);
-    font-stretch: var(--narrow);
-    font-weight: 700;
-    text-transform: uppercase;
-  }
-  .override .on { display: none; color: var(--tape); }
-  .override:has(:checked) .on { display: inline; }
-  .override:has(:checked) .off { display: none; }
-  .override:has(:checked) .tag { background: var(--tape); color: var(--ink); }
-  .override:has(:focus-visible) { outline: 3px solid var(--link); outline-offset: 2px; }
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Dev mode switch */
 
-  /* No room beside the form: under the button instead. */
-  @media (max-width: 1060px) {
-    .form .override { position: relative; grid-row: auto; left: 0; margin-top: 0.75rem; white-space: normal; }
-  }
+    /* A warning-striped switch floating beside the two password boxes; the checkbox itself is invisible but still takes focus and the space key. */
+    .form { position: relative; }
+    .form .override {
+        position: absolute;
+        grid-row: 4 / 6;                                    /* the form's two password rows */
+        align-self: center;
+        left: calc(100% + 2rem);
+        white-space: nowrap;
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        width: fit-content;
+        padding: 0.5rem 0.9rem 0.5rem 1.6rem;
+        background:
+            repeating-linear-gradient(-45deg, var(--tape) 0 7px, var(--ink) 7px 14px) left / 0.8rem 100% no-repeat,
+            var(--ink);
+        border: 1px solid var(--ink);
+        border-radius: var(--radius-small);
+        color: var(--face);
+        font-size: 0.95rem;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgb(26 36 48 / 0.3);
+    }
+    .form .override input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+    .override .tag {
+        padding: 0.1rem 0.45rem;
+        border: 1px solid var(--tape);
+        border-radius: 2px;
+        color: var(--tape);
+        font-stretch: var(--narrow);
+        font-weight: 700;
+        text-transform: uppercase;
+    }
+    .override .on                  { display: none; color: var(--tape); }
+    .override:has(:checked) .on    { display: inline; }
+    .override:has(:checked) .off   { display: none; }
+    .override:has(:checked) .tag   { background: var(--tape); color: var(--ink); }
+    .override:has(:focus-visible)  { outline: 3px solid var(--link); outline-offset: 2px; }
+
+    /* No room beside the form: under the button instead. */
+    @media (max-width: 1060px) {
+        .form .override { position: relative; grid-row: auto; left: 0; margin-top: 0.75rem; white-space: normal; }
+    }
 </style>
 
 <script>
-  // The browser checks the length too, so it has to follow the switch. The server decides in parseRegistration.
-  const label = document.querySelector<HTMLElement>('.override')!;
-  const box = label.querySelector('input')!;
-  const password = document.querySelector<HTMLInputElement>('#password')!;
-  const hint = document.querySelector('label[for="password"] .hint')!;
-  const apply = () => {
-    const min = Number(label.dataset.min);
-    password.minLength = box.checked ? 1 : min;
-    hint.textContent = box.checked ? 'any length' : `at least ${min} characters`;
-  };
-  box.addEventListener('change', apply);
-  apply(); // the browser may restore the switch after a reload
+    // ══════════════════════════════════════════════
+    // MARK: - In the browser
+
+    // The browser checks the length too, so it has to follow the switch. But the server decides, in parseRegistration().
+
+    const label:    HTMLElement      = document.querySelector<HTMLElement>('.override')!;
+    const box:      HTMLInputElement = label.querySelector('input')!;
+    const password: HTMLInputElement = document.querySelector<HTMLInputElement>('#password')!;
+    const hint:     HTMLElement      = document.querySelector<HTMLElement>('label[for="password"] .hint')!;
+
+    function rules_show(): void
+    {
+        const min: number = Number(label.dataset.min);
+
+        password.minLength = box.checked ? 1            : min;
+        hint.textContent   = box.checked ? 'any length' : `at least ${min} characters`;
+    }
+
+    box.addEventListener('change', rules_show);
+    rules_show();                                           // the browser may restore the switch after a reload
 </script>

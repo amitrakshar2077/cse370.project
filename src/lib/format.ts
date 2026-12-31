@@ -115,6 +115,20 @@ export function specRows(part: DB_TPartRow): FORMAT_TSpec[]
     }
 }
 
+/* One value of one of those columns, for the filters:  '25.0' of voltage  ==>  '25 V or more' */
+export function specChoice(column: string, value: string): string
+{
+    switch (column) {
+        case 'resistance':       return ohms(Number(value));
+        case 'capacitance':      return farads(Number(value));
+        case 'tolerance':        return `±${trim(Number(value))}% or better`;
+        case 'voltage':          return `${trim(Number(value))} V or more`;
+        case 'clock_mhz':        return `${trim(Number(value))} MHz or more`;
+        case 'pin_count':        return `${value} pins`;
+        default:                 return value;
+    }
+}
+
 export function stock(qty: number): FORMAT_TStock
 {
     if (qty <= 0) return { level: 'out', text: 'Out of stock' };

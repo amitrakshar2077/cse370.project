@@ -1,0 +1,288 @@
+---
+import type { DB_TChoice, DB_TFilters, DB_TKind, DB_TSortKey, SUBTYPE_TField }  from '../sql.queries';      // import "type" ==> only the declarations, nothing is loaded while the code runs
+
+import { KINDS, SUBTYPES }                                                      from '../sql.queries';
+import { filters_any }                                                          from '../lib/filters';
+import { specChoice }                                                           from '../lib/format';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  PART FILTERS:  the box above a list of parts         │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      Sort by    Kind    Package    Price ... to ...
+ *      Resistance    Tolerance                       only the two that belong to the picked kind
+ *      [ ] In stock only    [ ] At its lowest price ever        Apply
+ *
+ * For the search page and the category pages.
+ *
+ * 1. "Apply" puts everything into the address, like ?kind=Resistor&max=50. src/lib/filters.ts reads it from there.
+ * 2. The menus only have what is really in the list, partChoices() counted it. A menu with one choice is left out.
+ * 3. The spec menus of all the kinds are in the HTML, and only the ones of the picked kind are shown.
+ *    The others are disabled, so the browser doesn't send them.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    choices: DB_TChoice[];
+    filters: DB_TFilters;
+    sort:    DB_TSortKey;
+    term?:   string;                                        // the searched word, it has to stay in the address
+};
+
+type T_Sort   = [key: DB_TSortKey, label: string];
+type T_Option = { value: string;  text: string;  picked: boolean };
+
+type T_Menu = {
+    name:    string;                                        // in the address
+    label:   string;
+    options: T_Option[];                                    // empty ==> nothing to choose, so it isn't drawn
+};
+
+type T_SpecGroup = {
+    kind:  DB_TKind;
+    menus: T_Menu[];
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const SORTS: T_Sort[] = [                                   // what "Sort by" offers
+    ['in-stock',   'In stock first'],
+    ['name',       'Name'],
+    ['price-asc',  'Price, low to high'],
+    ['price-desc', 'Price, high to low'],
+    ['sold',       'Best sellers'],
+    ['used',       'Most used in projects'],
+    ['stock',      'Most in stock'],
+];
+
+/* 'Clock (MHz)' ==> 'Clock'.  The unit is already in the choices. */
+function label_short(label: string): string { return label.replace(/ \(.*\)$/, ''); }
+
+function values_of(choices: DB_TChoice[], field: string): DB_TChoice[]
+{
+    const found: DB_TChoice[] = [];
+
+    for (const choice of choices) {
+        if (choice.field === field) found.push(choice);
+    }
+    return found;
+}
+
+/* 'DIP-8 (2)', 'DIP-16 (1)'.  numeric ==> DIP-8 comes before DIP-16 */
+function menu_counted(choices: DB_TChoice[], field: string, label: string, picked: null | string): T_Menu
+{
+    const options: T_Option[] = [];
+
+    for (const choice of values_of(choices, field)) {
+        options.push({ value: choice.value, text: `${choice.value} (${choice.parts})`, picked: choice.value === picked });
+    }
+    options.sort((a: T_Option, b: T_Option): number => a.text.localeCompare(b.text, 'en', { numeric: true }));
+
+    if (options.length < 2 && picked === null) options.length = 0;
+    return { name: field, label: label, options: with_picked(options, picked) };
+}
+
+function menu_spec(choices: DB_TChoice[], field: SUBTYPE_TField, value: undefined | number | string): T_Menu
+{
+    const is_text: boolean       = (field.type === 'text');
+    const picked:  null | string = (value === undefined) ? null : String(value);
+    const options: T_Option[]    = [];
+
+    for (const choice of values_of(choices, field.name)) {
+        const clean: string = is_text ? choice.value : String(Number(choice.value));        // '25.0' ==> '25'
+        options.push({ value: clean, text: specChoice(field.name, clean), picked: clean === picked });
+    }
+    if (is_text) options.sort((a: T_Option, b: T_Option): number => a.text.localeCompare(b.text, 'en', { numeric: true }));
+    else         options.sort((a: T_Option, b: T_Option): number => Number(a.value) - Number(b.value));
+
+    if (options.length < 2 && picked === null) options.length = 0;
+    return { name: field.name, label: label_short(field.label), options: with_picked(options, picked) };
+}
+
+/* Somebody can write a value into the address that no part has. The menu still has to say that it's picked. */
+function with_picked(options: T_Option[], picked: null | string): T_Option[]
+{
+    if (picked === null) return options;
+
+    for (const option of options) {
+        if (option.picked) return options;
+    }
+    return [...options, { value: picked, text: picked, picked: true }];
+}
+
+function groups_make(choices: DB_TChoice[], filters: DB_TFilters): T_SpecGroup[]
+{
+    const groups: T_SpecGroup[] = [];
+
+    for (const kind of KINDS) {
+        const menus: T_Menu[] = [];
+
+        for (const field of SUBTYPES[kind].fields) {
+            const value: undefined | number | string = (filters.kind === kind) ? filters.specs[field.name] : undefined;
+            const menu:  T_Menu                      = menu_spec(choices, field, value);
+
+            if (menu.options.length > 0) menus.push(menu);
+        }
+        if (menus.length > 0) groups.push({ kind: kind, menus: menus });
+    }
+    return groups;
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Filters
+
+const props:     Props        = Astro.props;
+const filters:   DB_TFilters  = props.filters;
+const kinds:     DB_TChoice[] = values_of(props.choices, 'kind');
+
+/* If all the parts are resistors, there's no need to pick "Resistor" first. It is sent along without a menu. */
+const only_kind: null | string = (kinds.length === 1 && (filters.kind === null || filters.kind === kinds[0].value)) ? kinds[0].value : null;
+const shown:     null | string = only_kind ?? filters.kind;
+
+const menus:     T_Menu[]      = [
+    menu_counted(props.choices, 'kind',    'Kind',    only_kind === null ? filters.kind : null),
+    menu_counted(props.choices, 'package', 'Package', filters.package),
+];
+const groups:    T_SpecGroup[] = groups_make(props.choices, filters);
+
+const has_term:  boolean = (props.term !== undefined && props.term !== '');
+const clear_url: string  = Astro.url.pathname + (has_term ? '?q=' + encodeURIComponent(props.term!) : '') + '#parts';
+const can_clear: boolean = filters_any({ ...filters, kind: only_kind === null ? filters.kind : null }) || Object.keys(filters.specs).length > 0;
+---
+
+<form method="get" action={`${Astro.url.pathname}#parts`} class="filters panel" id="part-filters" aria-label="Sort and filter">
+    {has_term && <input type="hidden" name="q" value={props.term} />}
+    {only_kind !== null && <input type="hidden" name="kind" value={only_kind} />}
+
+    <div class="fields">
+        <label>Sort by
+            <select name="sort">
+                {SORTS.map(([key, label]: T_Sort) => <option value={key} selected={key === props.sort}>{label}</option>)}
+            </select>
+        </label>
+        {menus.map((menu: T_Menu) => menu.options.length > 0 && (
+            <label>{menu.label}
+                <select name={menu.name}>
+                    <option value="">Any</option>
+                    {menu.options.map((option: T_Option) => <option value={option.value} selected={option.picked}>{option.text}</option>)}
+                </select>
+            </label>
+        ))}
+        <fieldset class="price">
+            <legend>Price in ৳</legend>
+            <input type="number" name="min" min="0" step="any" value={filters.price_min} placeholder="From" aria-label="Lowest price" />
+            <span aria-hidden="true">–</span>
+            <input type="number" name="max" min="0" step="any" value={filters.price_max} placeholder="To" aria-label="Highest price" />
+        </fieldset>
+        {groups.map((group: T_SpecGroup) => (
+            <fieldset class="specs" data-kind={group.kind} hidden={group.kind !== shown} disabled={group.kind !== shown}>
+                <legend class="visually-hidden">{group.kind}</legend>
+                {group.menus.map((menu: T_Menu) => (
+                    <label>{menu.label}
+                        <select name={menu.name}>
+                            <option value="">Any</option>
+                            {menu.options.map((option: T_Option) => <option value={option.value} selected={option.picked}>{option.text}</option>)}
+                        </select>
+                    </label>
+                ))}
+            </fieldset>
+        ))}
+    </div>
+
+    <div class="last">
+        <label class="check"><input type="checkbox" name="stock" value="in" checked={filters.in_stock} /> In stock only</label>
+        <label class="check"><input type="checkbox" name="lowest" value="1" checked={filters.lowest} /> At its lowest price ever</label>
+        <span class="buttons">
+            {can_clear && <a href={clear_url}>Clear filters</a>}
+            <button class="btn" type="submit">Apply</button>
+        </span>
+    </div>
+</form>
+
+<style>
+    .filters { margin-bottom: 1rem; padding: 0.9rem 1.1rem 1rem; font-size: 0.95rem; }
+
+    .fields       { display: flex; flex-wrap: wrap; align-items: end; gap: 0.7rem 0.9rem; }
+    .fields label { display: grid; gap: 0.2rem; }
+    .fields label, legend { font-size: var(--fs-small); font-weight: 650; color: var(--ink-soft); }
+
+    fieldset       { margin: 0; padding: 0; border: 0; min-width: 0; }
+    legend         { padding: 0; margin-bottom: 0.2rem; }
+    .price input   { width: 6rem; }
+    .price span    { margin: 0 0.3rem; }
+    .specs         { display: flex; flex-wrap: wrap; gap: 0.7rem 0.9rem; }
+    .specs[hidden] { display: none; }                       /* display: flex above would show it again */
+
+    select, .price input {
+        font: inherit;
+        font-size: 0.95rem;
+        font-weight: 400;
+        height: 2.3rem;
+        max-width: 100%;
+        padding: 0 0.6rem;
+        border: 1px solid var(--steel-deep);
+        border-radius: var(--radius-small);
+        background: #fff;
+        color: var(--ink);
+    }
+
+    .last        { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; margin-top: 0.8rem; }
+    .check       { display: flex; align-items: center; gap: 0.45rem; }
+    .check input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--link); }
+    .buttons     { display: flex; align-items: center; gap: 1rem; margin-left: auto; }
+    .btn         { padding: 0.4rem 1.1rem; }
+
+    @media (max-width: 640px) {
+        .fields        { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .fields select { width: 100%; }
+        .price         { grid-column: 1 / -1; }
+        .specs         { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .buttons       { width: 100%; justify-content: flex-end; }
+    }
+</style>
+
+<script>
+    const form: null | HTMLFormElement   = document.querySelector<HTMLFormElement>('#part-filters');
+    const kind: null | HTMLSelectElement = form?.querySelector<HTMLSelectElement>('select[name="kind"]') ?? null;
+
+    /* Another kind is picked, so show its two spec menus right away. Without scripts they come after "Apply". */
+    function specs_show(): void
+    {
+        for (const group of form!.querySelectorAll<HTMLFieldSetElement>('.specs')) {
+            const is_picked: boolean = (group.dataset.kind === kind!.value);
+            group.hidden   = !is_picked;
+            group.disabled = !is_picked;
+        }
+    }
+
+    /* Leave out what is empty. ?kind=Resistor is nicer to share than ?kind=Resistor&package=&min=&max= */
+    function empty_remove(event: FormDataEvent): void
+    {
+        for (const [key, value] of [...event.formData]) {
+            if (value === '') event.formData.delete(key);
+        }
+    }
+
+    form?.addEventListener('formdata', empty_remove);
+
+    if (kind !== null) {
+        kind.addEventListener('change', specs_show);
+        window.addEventListener('pageshow', specs_show);    // after "back", the browser may have picked the old kind again
+    }
+</script>

@@ -4,19 +4,20 @@
 --
 -- The tables are in the files below. They have to run in this order, because a table comes after the ones it points to.
 -- `npm run db:reset` runs them all; its list is in scripts/db.reset.mjs.
---   1. schema.tables.components.sql              Components
---   2. schema.tables.people.sql                  People
---   3. schema.tables.suppliers.sql               Suppliers
---   4. schema.tables.cart.orders.sql             Cart and reviews, Orders
---   5. schema.tables.project.tutorials.sql       Projects, Tutorials
+--   1. ext.schema.tables.companies.sql           Companies: not in the diagram, but Components and Suppliers point to it
+--   2. schema.tables.components.sql              Components
+--   3. schema.tables.people.sql                  People
+--   4. schema.tables.suppliers.sql               Suppliers
+--   5. schema.tables.cart.orders.sql             Cart and reviews, Orders
+--   6. schema.tables.project.tutorials.sql       Projects, Tutorials
 --
 -- Tables that are not in the diagram, in files that start with ext.:
---   6. ext.schema.tables.people.session.sql      Login sessions
---   7. ext.schema.tables.people.wallet.sql       Wallet
---   8. ext.schema.tables.support.sql             Support tickets
---   9. ext.schema.tables.project.tutorials.sql   Tutorial extras
+--   7. ext.schema.tables.people.session.sql      Login sessions
+--   8. ext.schema.tables.people.wallet.sql       Wallet
+--   9. ext.schema.tables.support.sql             Support tickets
+--  10. ext.schema.tables.project.tutorials.sql   Tutorial extras
 --
--- The groups in 1 to 5 are the ones in "Schema Remake.pdf".
+-- The groups in 2 to 6 are the ones in "Schema Remake.pdf".
 
 DROP DATABASE IF EXISTS electro2077;
 CREATE DATABASE electro2077 CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

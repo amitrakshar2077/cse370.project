@@ -6,7 +6,7 @@
 //   db.init/ext.schema.*         the tables that are not in the ER diagram
 //   db.init/data.components.sql  COMPONENT rows
 //   db.init/data.sql             categories, subtypes, pins, price history
-//   db.init/data.user.sql        users, suppliers, restocks, reviews, orders, tutorials, projects
+//   db.init/data.user.sql        users, companies, suppliers, restocks, reviews, orders, tutorials, projects
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
@@ -20,6 +20,7 @@ const read = (file) => readFile(file, 'utf8');
 // In this order: a table comes after the ones it points to.
 const SCHEMA = [
   'db.init/schema.tables.sql',
+  'db.init/ext.schema.tables.companies.sql',  // not in the ER diagram either, but components and suppliers point to it
   'db.init/schema.tables.components.sql',
   'db.init/schema.tables.people.sql',
   'db.init/schema.tables.suppliers.sql',

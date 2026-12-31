@@ -1,90 +1,158 @@
 ---
-import Base from '../../layouts/Base.astro';
-import SqlNote from '../../components/SqlNote.astro';
-import {
-  allBrands, createSupplier, suppliers, SQL_ALL_BRANDS, SQL_BRAND_INSERT, SQL_SUPPLIER_INSERT, SQL_SUPPLIERS,
-} from '../../sql.queries';
-import { draftOf, parseBrands, text } from '../../lib/forms';
+import type { DB_TActor, DB_TBrand, DB_TSupplier }                                  from '../../sql.queries';       // import "type" ==> only the declarations, nothing is loaded while the code runs
 
-const actor = Astro.locals.actor;
-if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+import Base                                                                         from '../../layouts/Base.astro';
+import SqlNote                                                                      from '../../components/SqlNote.astro';
 
-let errors: string[] = [];
-let v: Record<string, string> = {};
+import { allBrands, createSupplier, suppliers }                                     from '../../sql.queries';
+import { SQL_ALL_BRANDS, SQL_BRAND_INSERT, SQL_BRAND_SAVE, SQL_COMPANY_SAVE }       from '../../sql.queries';
+import { SQL_SUPPLIER_INSERT, SQL_SUPPLIERS }                                       from '../../sql.queries';
+import { draftOf, parseBrands, text }                                               from '../../lib/forms';
 
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  v = draftOf(form);
-  const name = text(form, 'name', 100);
-  const phone = text(form, 'phone', 25);
-  if (!name) errors.push('Give the supplier a name.');
-  if (!/^\+?[0-9][0-9 ()-]{5,}$/.test(phone)) errors.push('Enter a phone number, digits only (spaces, brackets and dashes are fine).');
-  if (errors.length === 0) {
-    try {
-      const id = await createSupplier(name, phone, parseBrands(text(form, 'brands', 500)));
-      return Astro.redirect(`/suppliers/${id}?done=created`);
-    } catch (err) {
-      console.error(err);
-      errors.push('The supplier could not be saved. Try again.');
-    }
-  }
-  Astro.response.status = 400;
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /suppliers:  who we buy from, and a form to add one  │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * Only for the staff. Changing a supplier, and which parts they have, is on its own page: src/pages/suppliers/[id].astro
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const PHONE: RegExp = /^\+?[0-9][0-9 ()-]{5,}$/;            // '+880 1711-000101'
+
+/* What is wrong with the form. Empty ==> it can be saved. */
+function errors_find(name: string, phone: string): string[]
+{
+    const errors: string[] = [];
+
+    if (name === '')         errors.push('Give the supplier a name.');
+    if (!PHONE.test(phone))  errors.push('Enter a phone number, digits only (spaces, brackets and dashes are fine).');
+    return errors;
 }
 
-const [list, brands] = await Promise.all([suppliers(), allBrands()]);
-const brandsOf = (id: number) => brands.filter((b) => b.supplier_id === id).map((b) => b.brand);
+/* 'Arduino, Texas Instruments', or a dash if there are none. */
+function brands_text(brands: DB_TBrand[], supplier_id: number): string
+{
+    const names: string[] = [];
+
+    for (const brand of brands) {
+        if (brand.supplier_id === supplier_id) names.push(brand.brand);
+    }
+    return names.join(', ') || '—';
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Suppliers Page
+
+const actor: null | DB_TActor = Astro.locals.actor;
+if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
+
+let errors: string[]               = [];
+let typed:  Record<string, string> = {};                    // what was typed, so a mistake doesn't empty the form
+
+if (Astro.request.method === 'POST') {
+    const form:  FormData = await Astro.request.formData();
+    const name:  string   = text(form, 'name',  100);
+    const phone: string   = text(form, 'phone', 25);
+
+    typed  = draftOf(form);
+    errors = errors_find(name, phone);
+
+    if (errors.length === 0) {
+        try {
+            const id: null | number = await createSupplier(name, phone, parseBrands(text(form, 'brands', 500)));
+            if (id !== null) return Astro.redirect(`/suppliers/${id}?done=created`);
+
+            errors.push('There is already a supplier with that name.');
+        }
+        catch (problem: unknown) {
+            console.error(problem);
+            errors.push('The supplier could not be saved. Try again.');
+        }
+    }
+    Astro.response.status = 400;
+}
+
+const [list, brands]: [DB_TSupplier[], DB_TBrand[]] = await Promise.all([suppliers(), allBrands()]);
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'Suppliers, with a count of the parts each can supply',          sql: SQL_SUPPLIERS },
+    { label: 'Brands (SUPPLIER_BRAND joined to their names in COMPANY)',      sql: SQL_ALL_BRANDS },
+    { label: 'Add a supplier, step 1: the company, or find it by its name',   sql: SQL_COMPANY_SAVE },
+    { label: 'Add a supplier, step 2: that company is a supplier',            sql: SQL_SUPPLIER_INSERT },
+    { label: 'Each brand is a company too (step 1 again), and a brand',       sql: SQL_BRAND_SAVE },
+    { label: 'Add one of its brands (once per brand, same transaction)',      sql: SQL_BRAND_INSERT },
+];
 ---
 
 <Base title="Suppliers">
-  <h1 class="tape page-title">Suppliers</h1>
+    <h1 class="tape page-title">Suppliers</h1>
 
-  <section class="section" aria-labelledby="all">
-    <h2 id="all">{list.length} {list.length === 1 ? 'supplier' : 'suppliers'}</h2>
-    <div class="table-wrap">
-      <table>
-        <caption class="visually-hidden">Suppliers</caption>
-        <thead>
-          <tr>
-            <th scope="col">Supplier</th><th scope="col">Phone</th><th scope="col">Brands</th>
-            <th scope="col" class="num">Parts they supply</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((s) => (
-            <tr>
-              <td><a href={`/suppliers/${s.supplier_id}`}><strong>{s.name}</strong></a></td>
-              <td>{s.phone}</td>
-              <td>{brandsOf(s.supplier_id).join(', ') || '—'}</td>
-              <td class="num">{s.component_count}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  </section>
+    <section class="section" aria-labelledby="all">
+        <h2 id="all">{list.length} {list.length === 1 ? 'supplier' : 'suppliers'}</h2>
+        <div class="table-wrap">
+            <table>
+                <caption class="visually-hidden">Suppliers</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Supplier</th><th scope="col">Phone</th><th scope="col">Brands</th>
+                        <th scope="col" class="num">Parts they supply</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {list.map((supplier: DB_TSupplier) => (
+                        <tr>
+                            <td><a href={`/suppliers/${supplier.supplier_id}`}><strong>{supplier.name}</strong></a></td>
+                            <td>{supplier.phone}</td>
+                            <td>{brands_text(brands, supplier.supplier_id)}</td>
+                            <td class="num">{supplier.component_count}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    </section>
 
-  <section class="section" aria-labelledby="add">
-    <h2 id="add">Add a supplier</h2>
-    {errors.length > 0 && (
-      <div class="flash error" role="alert">
-        Fix these and save again:
-        <ul>{errors.map((e) => <li>{e}</li>)}</ul>
-      </div>
-    )}
-    <form method="post" class="form">
-      <label>Name <input name="name" value={v.name ?? ''} maxlength="100" required /></label>
-      <label>Phone <input name="phone" type="tel" value={v.phone ?? ''} maxlength="25" required /></label>
-      <label>Brands <span class="hint">optional, separated by commas</span>
-        <input name="brands" value={v.brands ?? ''} maxlength="500" />
-      </label>
-      <div class="actions"><button class="btn" type="submit">Add supplier</button></div>
-    </form>
-  </section>
+    <section class="section" aria-labelledby="add">
+        <h2 id="add">Add a supplier</h2>
+        {errors.length > 0 && (
+            <div class="flash error" role="alert">
+                Fix these and save again:
+                <ul>{errors.map((error: string) => <li>{error}</li>)}</ul>
+            </div>
+        )}
+        <form method="post" class="form">
+            <label>Name <input name="name" value={typed.name ?? ''} maxlength="100" required /></label>
+            <label>Phone <input name="phone" type="tel" value={typed.phone ?? ''} maxlength="25" required /></label>
+            <label>Brands <span class="hint">optional, separated by commas</span>
+                <input name="brands" value={typed.brands ?? ''} maxlength="500" />
+            </label>
+            <div class="actions"><button class="btn" type="submit">Add supplier</button></div>
+        </form>
+    </section>
 
-  <SqlNote statements={[
-    { label: 'Suppliers, with a count of the parts each can supply', sql: SQL_SUPPLIERS },
-    { label: 'Brands (SUPPLIER_BRAND, a multivalued attribute)', sql: SQL_ALL_BRANDS },
-    { label: 'Add a supplier', sql: SQL_SUPPLIER_INSERT },
-    { label: 'Add one of its brands (once per brand, same transaction)', sql: SQL_BRAND_INSERT },
-  ]} />
+    <SqlNote statements={statements} />
 </Base>

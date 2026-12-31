@@ -131,10 +131,11 @@ export const SAMPLES: T_Group[] = [
             {
                 name: 'Low on stock, and who to call',
                 sql:  `
-                    SELECT p.name, p.stock_qty, s.name AS supplier, s.phone
+                    SELECT p.name, p.stock_qty, c.name AS supplier, s.phone
                         FROM component p
                         JOIN supplier_component sc ON sc.available_component = p.component_id
                         JOIN supplier s ON s.supplier_id = sc.supplier_id
+                        JOIN company c ON c.company_id = s.supplier_id
                         WHERE p.stock_qty < 30
                         ORDER BY p.stock_qty;
                 `,
@@ -150,10 +151,10 @@ export const SAMPLES: T_Group[] = [
                 name: 'Last restocks',
                 sql:  `
                     SELECT r.restock_date, p.name, r.quantity,
-                           s.name AS supplier, u.first_name AS staff
+                           c.name AS supplier, u.first_name AS staff
                         FROM restock r
                         JOIN component p ON p.component_id = r.component_id
-                        JOIN supplier s ON s.supplier_id = r.supplier_id
+                        JOIN company c ON c.company_id = r.supplier_id
                         JOIN users u ON u.user_id = r.staff_id
                         ORDER BY r.restock_date DESC;
                 `,
@@ -161,10 +162,41 @@ export const SAMPLES: T_Group[] = [
             {
                 name: 'Brands of each supplier',
                 sql:  `
-                    SELECT s.name, GROUP_CONCAT(b.brand SEPARATOR ', ') AS brands
-                        FROM supplier s
-                        JOIN supplier_brand b ON b.supplier_id = s.supplier_id
-                        GROUP BY s.supplier_id;
+                    SELECT c.name, GROUP_CONCAT(b.name SEPARATOR ', ') AS brands
+                        FROM supplier_brand sb
+                        JOIN company c ON c.company_id = sb.supplier_id
+                        JOIN company b ON b.company_id = sb.brand_id
+                        GROUP BY c.company_id;
+                `,
+            },
+        ],
+    },
+    {
+        title:   'Companies',
+        note:    'Brands, manufacturers and suppliers are all companies, and one company can be more than one of them.',
+        queries: [
+            {
+                name: 'Which company is what',
+                sql:  `
+                    SELECT c.name,
+                           b.company_id  IS NOT NULL AS is_brand,
+                           m.company_id  IS NOT NULL AS is_manufacturer,
+                           s.supplier_id IS NOT NULL AS is_supplier
+                        FROM company c
+                        LEFT JOIN brand        b ON b.company_id  = c.company_id
+                        LEFT JOIN manufacturer m ON m.company_id  = c.company_id
+                        LEFT JOIN supplier     s ON s.supplier_id = c.company_id
+                        ORDER BY c.name;
+                `,
+            },
+            {
+                name: 'Brand and manufacturer of each part',
+                sql:  `
+                    SELECT p.name, b.name AS brand, m.name AS manufacturer
+                        FROM component p
+                        LEFT JOIN company b ON b.company_id = p.brand_id
+                        LEFT JOIN company m ON m.company_id = p.manufacturer_id
+                        ORDER BY b.name IS NULL, b.name, p.name;
                 `,
             },
         ],

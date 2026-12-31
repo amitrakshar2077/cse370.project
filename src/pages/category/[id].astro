@@ -1,131 +1,120 @@
 ---
-import Base from '../../layouts/Base.astro';
-import Breadcrumb from '../../components/Breadcrumb.astro';
-import Drawer from '../../components/Drawer.astro';
-import PartTable from '../../components/PartTable.astro';
-import SqlNote from '../../components/SqlNote.astro';
-import {
-  categoryDrawers, categoryPath, isSortKey, partsInCategory, sqlPartsInCategory,
-  sqlCategoryDrawers, SQL_CATEGORY_PATH, type DB_TSortKey,
-} from '../../sql.queries';
+import type { DB_TCategoryCount, DB_TChoice, DB_TCrumb, DB_TFilters }           from '../../sql.queries';       // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TFoundPart, DB_TPlace, DB_TSortKey }                           from '../../sql.queries';
 
-const id = Number(Astro.params.id);
+import Base                                                                     from '../../layouts/Base.astro';
+import Breadcrumb                                                               from '../../components/Breadcrumb.astro';
+import Drawer                                                                   from '../../components/Drawer.astro';
+import PartFilters                                                              from '../../components/PartFilters.astro';
+import PartTable                                                                from '../../components/PartTable.astro';
+import SqlNote                                                                  from '../../components/SqlNote.astro';
+
+import { categoryDrawers, categoryPath, findParts, partChoices }                from '../../sql.queries';
+import { sqlCategoryDrawers, sqlFindParts, sqlPartChoices, SQL_CATEGORY_PATH }  from '../../sql.queries';
+import { filters_read, sort_read, tally_make }                                  from '../../lib/filters';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /category/3:  one drawer, and the drawers in it      │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      /category/3                             every part in it, by name
+ *      /category/3?sort=price-asc&stock=in     the cheap ones first, only what's in stock
+ *
+ * A category can have categories inside. So "the parts in it" are also the parts in all the drawers below.
+ * All the filters are in src/components/PartFilters.astro, and src/lib/filters.ts reads them from the address.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_CategoryData = [DB_TCrumb[], DB_TCategoryCount[], DB_TChoice[], DB_TFoundPart[]];
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Category Page
+
+const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
-const sortParam = Astro.url.searchParams.get('sort');
-const sort: DB_TSortKey = isSortKey(sortParam) ? sortParam : 'name';
-const inStockOnly = Astro.url.searchParams.get('stock') === 'in';
+const place:   DB_TPlace   = { category_id: id, term: '' };
+const filters: DB_TFilters = filters_read(Astro.url.searchParams);
+const sort:    DB_TSortKey = sort_read(Astro.url.searchParams, 'name');
 
-const [path, children, parts] = await Promise.all([
-  categoryPath(id),
-  categoryDrawers(id),
-  partsInCategory(id, sort, inStockOnly),
+const [path, children, choices, parts]: T_CategoryData = await Promise.all([
+    categoryPath(id),                                       // Semiconductors > ICs > Timers
+    categoryDrawers(id),
+    partChoices(place),
+    findParts(place, filters, sort),
 ]);
 if (path.length === 0) return Astro.rewrite('/404');
 
-const current = path[path.length - 1];
-const sorts: [DB_TSortKey, string][] = [
-  ['name', 'Name'],
-  ['price-asc', 'Price, low to high'],
-  ['price-desc', 'Price, high to low'],
-  ['stock', 'Most in stock'],
+const current:      DB_TCrumb = path[path.length - 1];      // the last one is this category
+const has_children: boolean   = children.length > 0;
+const has_parts:    boolean   = choices.length > 0;         // before the filters. Every part has a kind, so there's always a choice
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'Breadcrumb: walk up the parent_id chain',                 sql: SQL_CATEGORY_PATH },
+    { label: 'Subcategory drawers (parent_id = this category)',         sql: sqlCategoryDrawers(false) },
+    { label: 'What the filters can offer, and how many parts have it',  sql: sqlPartChoices(place) },
+    { label: 'Parts in this category and every category below it',      sql: sqlFindParts(place, filters, sort) },
 ];
 ---
 
 <Base title={current.name}>
-  <Breadcrumb path={path} />
-  <h1 class="tape title">{current.name}</h1>
+    <Breadcrumb path={path} />
+    <h1 class="tape title">{current.name}</h1>
 
-  {children.length > 0 && (
-    <section class="section" aria-labelledby="inside">
-      <h2 id="inside">Inside this drawer</h2>
-      <div class="drawers">
-        {children.map((c) => <Drawer category={c} size="small" />)}
-      </div>
-    </section>
-  )}
-
-  <section class="section" aria-labelledby="parts">
-    <div class="parts-head">
-      <h2 id="parts">
-        {parts.length} {parts.length === 1 ? 'part' : 'parts'}
-        {children.length > 0 && <span class="muted"> in {current.name.toLowerCase()} and below</span>}
-      </h2>
-      <form method="get" class="filters">
-        <label>
-          Sort by
-          <select name="sort">
-            {sorts.map(([value, label]) => (
-              <option value={value} selected={value === sort}>{label}</option>
-            ))}
-          </select>
-        </label>
-        <label class="check">
-          <input type="checkbox" name="stock" value="in" checked={inStockOnly} />
-          In stock only
-        </label>
-        <button type="submit">Apply</button>
-      </form>
-    </div>
-
-    {parts.length > 0 ? (
-      <PartTable parts={parts} caption={`Parts in ${current.name}`} showCategory={children.length > 0} />
-    ) : (
-      <p class="panel empty">
-        {inStockOnly
-          ? <>Nothing here is in stock right now. <a href={`/category/${id}`}>Show out-of-stock parts too</a>.</>
-          : <>No parts are filed in this drawer yet. <a href="/">Browse the other drawers</a>.</>}
-      </p>
+    {has_children && (
+        <section class="section" aria-labelledby="inside">
+            <h2 id="inside">Inside this drawer</h2>
+            <div class="drawers">
+                {children.map((child: DB_TCategoryCount) => <Drawer category={child} size="small" />)}
+            </div>
+        </section>
     )}
-  </section>
 
-  <SqlNote statements={[
-    { label: 'Breadcrumb: walk up the parent_id chain', sql: SQL_CATEGORY_PATH },
-    { label: 'Subcategory drawers (parent_id = this category)', sql: sqlCategoryDrawers(false) },
-    { label: 'Parts in this category and every category below it', sql: sqlPartsInCategory(sort, inStockOnly) },
-  ]} />
+    <section class="section" aria-labelledby="parts">
+        <h2 id="parts">
+            {parts.length} {parts.length === 1 ? 'part' : 'parts'}
+            {has_children && <span class="muted"> in {current.name.toLowerCase()} and below</span>}
+        </h2>
+        {has_parts && <PartFilters choices={choices} filters={filters} sort={sort} />}
+
+        {parts.length > 0 ? (
+            <PartTable parts={parts} caption={`Parts in ${current.name}`} showCategory={has_children} tally={tally_make(parts, sort)} />
+        ) : (
+            <p class="panel empty">
+                {has_parts
+                    ? <>No part here matches these filters. <a href={`/category/${id}#parts`}>Clear them</a>.</>
+                    : <>No parts are filed in this drawer yet. <a href="/">Browse the other drawers</a>.</>}
+            </p>
+        )}
+    </section>
+
+    <SqlNote statements={statements} />
 </Base>
 
 <style>
-  .title { font-size: var(--fs-h1); padding: 0.2em 0.5em 0.24em; }
-  .drawers {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
-    gap: 0.75rem;
-  }
-  .parts-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-bottom: 1rem;
-  }
-  .parts-head h2 { margin: 0; }
-  .filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.9rem;
-    font-size: 0.95rem;
-  }
-  .filters label { display: flex; align-items: center; gap: 0.45rem; }
-  select, button {
-    font: inherit;
-    padding: 0.4rem 0.6rem;
-    border: 1px solid var(--steel-deep);
-    border-radius: var(--radius-small);
-    background: var(--face);
-    color: var(--ink);
-  }
-  button {
-    font-weight: 700;
-    font-stretch: var(--narrow);
-    background: var(--ink);
-    color: var(--face);
-    border-color: var(--ink);
-    cursor: pointer;
-  }
-  .check input { width: 1.05rem; height: 1.05rem; accent-color: var(--link); }
-  .empty { max-width: 40rem; }
+    .title { font-size: var(--fs-h1); padding: 0.2em 0.5em 0.24em; }
+    .drawers {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+        gap: 0.75rem;
+    }
+    .empty { max-width: 40rem; }
 </style>

@@ -1,5 +1,6 @@
 ---
 import type { DB_TActor, DB_TPartRow }  from '../sql.queries';              // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { FILTER_TTally }           from '../lib/filters';
 import type { FORMAT_TStock }           from '../lib/format';
 import { keySpec, stock, taka }         from '../lib/format';
 
@@ -16,7 +17,7 @@ import { keySpec, stock, taka }         from '../lib/format';
  * For the category, search, component and project pages. The tutorials have PartTray.astro instead.
  *
  * 1. rows_make() turns the parts from the database into the text that we show.
- * 2. The HTML below only draws them. Two columns are optional: Quantity and Category.
+ * 2. The HTML below only draws them. Three columns are optional: Quantity, Category, and a number that the list is sorted by.
  * 3. Every row has a small form. src/lib/add-to-cart.ts sends it, so that you stay on this page.
  */
 
@@ -29,6 +30,7 @@ type Props = {                                              // the name Props is
     caption:       string;                                  // for screen readers
     showCategory?: boolean;                                 // not given ==> false
     quantities?:   Map<number, number>;                     // component_id ==> how many are needed. The button then adds that many
+    tally?:        FILTER_TTally;                           // one more column with a number, like how many were sold
 };
 
 type T_Row = {
@@ -92,6 +94,7 @@ const here:          string  = Astro.url.pathname + Astro.url.search;       // a
                 {show_category && <th scope="col">Category</th>}
                 <th scope="col">Package</th>
                 <th scope="col">Stock</th>
+                {props.tally && <th scope="col" class="num">{props.tally.label}</th>}
                 <th scope="col" class="num">Price</th>
                 {show_buy && <th scope="col" class="buy"><span class="visually-hidden">Cart</span></th>}
             </tr>
@@ -110,6 +113,7 @@ const here:          string  = Astro.url.pathname + Astro.url.search;       // a
                     )}
                     <td>{part.package ?? '—'}</td>
                     <td><span class="stock" data-level={left.level}>{left.text}</span></td>
+                    {props.tally && <td class="num need">{props.tally.counts.get(part.component_id) ?? 0}</td>}
                     <td class="num price">{taka(part.price)}</td>
                     {show_buy && (
                         <td class="buy">

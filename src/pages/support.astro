@@ -1,40 +1,52 @@
 ---
-// How to reach the shop. Both contacts are made up for this project.
-import Base from '../layouts/Base.astro';
+import Base  from '../layouts/Base.astro';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /support:  how to reach the shop                     │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * The phone number and the email address are both made up for this project.
+ */
 ---
 
 <Base title="Support" description="Call or email Electro2077, track an order or ask for a refund.">
-  <h1 class="tape page-title">Support</h1>
-  <p class="intro">
-    Electro2077 sells electronic parts: resistors, capacitors, ICs, microcontrollers, sensors and modules.
-    If something is wrong with an order, or you can’t find a part, call or email us.
-  </p>
+    <h1 class="tape page-title">Support</h1>
+    <p class="intro">
+        Electro2077 sells electronic parts: resistors, capacitors, ICs, microcontrollers, sensors and modules.
+        If something is wrong with an order, or you can’t find a part, call or email us.
+    </p>
 
-  <div class="cols">
-    <section class="panel" aria-labelledby="call">
-      <h2 id="call">Call us</h2>
-      <p class="contact"><a href="tel:+8801845326811">+880 1845-326811</a></p>
-    </section>
-    <section class="panel" aria-labelledby="mail">
-      <h2 id="mail">Email us</h2>
-      <p class="contact"><a href="mailto:support@electro2077.example">support@electro2077.example</a></p>
-    </section>
-  </div>
+    <div class="cols">
+        <section class="panel" aria-labelledby="call">
+            <h2 id="call">Call us</h2>
+            <p class="contact"><a href="tel:+8801845326811">+880 1845-326811</a></p>
+        </section>
+        <section class="panel" aria-labelledby="mail">
+            <h2 id="mail">Email us</h2>
+            <p class="contact"><a href="mailto:support@electro2077.example">support@electro2077.example</a></p>
+        </section>
+    </div>
 
-  <section class="section" aria-labelledby="online">
-    <h2 id="online">Or do it here</h2>
-    <ul>
-      <li><a href="/track">Track an order</a> with its tracking number</li>
-      <li><a href="/account">Cancel an order</a> that hasn’t been sent yet</li>
-      <li><a href="/requests">Open a support ticket</a>: ask for a refund or send us a message, with photos and files, and see our answers</li>
-    </ul>
-  </section>
+    <section class="section" aria-labelledby="online">
+        <h2 id="online">Or do it here</h2>
+        <ul>
+            <li><a href="/track">Track an order</a> with its tracking number</li>
+            <li><a href="/account">Cancel an order</a> that hasn’t been sent yet</li>
+            <li><a href="/requests">Open a support ticket</a>: ask for a refund or send us a message, with photos and files, and see our answers</li>
+        </ul>
+    </section>
 </Base>
 
 <style>
-  .intro { margin-top: 1.5rem; max-width: 44rem; }
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; margin-top: 1.5rem; }
-  .panel h2 { font-size: var(--fs-h3); }
-  .contact { margin-top: 0.4rem; font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
-  ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.5rem; }
+    .intro    { margin-top: 1.5rem; max-width: 44rem; }
+    .cols     { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; margin-top: 1.5rem; }
+    .panel h2 { font-size: var(--fs-h3); }
+    .contact  { margin-top: 0.4rem; font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+    ul        { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.5rem; }
 </style>

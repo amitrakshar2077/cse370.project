@@ -1,76 +1,136 @@
 ---
-import Base from '../layouts/Base.astro';
-import PasswordField from '../components/PasswordField.astro';
-import SqlNote from '../components/SqlNote.astro';
-import { text } from '../lib/forms';
-import {
-  SQL_ACTOR, SQL_SESSION_CLEANUP, SQL_SESSION_DELETE, SQL_SESSION_INSERT, SQL_USER_BY_LOGIN,
-} from '../sql.queries';
-import { checkLogin, localPath, logIn } from '../lib/session';
+import type { DB_TActor }                                               from '../sql.queries';          // import "type" ==> only the declarations, nothing is loaded while the code runs
 
-const next = localPath(Astro.url.searchParams.get('next'));
-const needStaff = Astro.url.searchParams.get('need') === 'staff';
-const actor = Astro.locals.actor;
+import Base                                                             from '../layouts/Base.astro';
+import PasswordField                                                    from '../components/PasswordField.astro';
+import SqlNote                                                          from '../components/SqlNote.astro';
 
-// Already logged in: go on, unless the page asked for a staff account and this isn't one
-// (sending them back there would loop).
-if (actor && Astro.request.method !== 'POST' && (!needStaff || actor.is_staff)) return Astro.redirect(next);
+import { SQL_ACTOR, SQL_USER_BY_LOGIN }                                 from '../sql.queries';
+import { SQL_SESSION_CLEANUP, SQL_SESSION_DELETE, SQL_SESSION_INSERT }  from '../sql.queries';
+import { checkLogin, localPath, logIn }                                 from '../lib/session';
+import { text }                                                         from '../lib/forms';
 
-let error = '';
-let login = '';
 
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  login = text(form, 'login').toLowerCase();
-  const password = String(form.get('password') ?? '').slice(0, 1000);
-  try {
-    const userId = await checkLogin(login, password);
-    if (userId) {
-      await logIn(Astro, userId);
-      return Astro.redirect(next, 303);
-    }
-    Astro.response.status = 401;
-    error = 'That email or username and password don’t match an account.';
-  } catch (err) {
-    console.error(err);
-    Astro.response.status = 500;
-    error = 'Could not log you in. Try again.';
-  }
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /login:  with an email or a username                 │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      /login?next=/cart                   after logging in, go to the cart
+ *      /login?need=staff&next=/staff       a staff page sent you here
+ *
+ * 1. checkLogin() finds the account, and checks the password against its hash.
+ * 2. logIn() makes a session, and puts its key in a cookie.
+ * 3. On every page after that, src/middleware.ts finds you again with that cookie.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const PASSWORD_CUT: number = 1000;                          // letters. Hashing a password of many megabytes would keep the server busy
+
+function full_name(user: DB_TActor): string
+{
+    if (user.last_name === null || user.last_name === '') return user.first_name;
+    return                                                       `${user.first_name} ${user.last_name}`;
 }
 
-const registerUrl = next === '/' ? '/register' : `/register?next=${encodeURIComponent(next)}`;
+/* You can be logged in and still land here, if your account isn't a staff account. */
+function staff_text(actor: null | DB_TActor): string
+{
+    if (actor === null) return ' Log in with a staff account to continue.';
+    else                return ` You are logged in as ${full_name(actor)}, which isn’t a staff account. Log in with one to continue.`;
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Login Page
+
+const actor:      null | DB_TActor = Astro.locals.actor;
+const next:       string           = localPath(Astro.url.searchParams.get('next'));                 // only a page of our own site
+const need_staff: boolean          = Astro.url.searchParams.get('need') === 'staff';
+const is_post:    boolean          = Astro.request.method === 'POST';
+
+/* Already logged in ==> go on. But if the page wants staff and you aren't, it would send you right back here, forever. */
+const may_go_on: boolean = (actor !== null) && (!need_staff || actor.is_staff);
+if (may_go_on && !is_post) return Astro.redirect(next);
+
+let error: string = '';
+let login: string = '';                                     // what was typed, so it stays in the box
+
+if (is_post) {
+    const form:     FormData = await Astro.request.formData();
+    const password: string   = String(form.get('password') ?? '').slice(0, PASSWORD_CUT);
+    login = text(form, 'login').toLowerCase();
+
+    try {
+        const user_id: null | number = await checkLogin(login, password);
+        if (user_id !== null) {
+            await logIn(Astro, user_id);
+            return Astro.redirect(next, 303);
+        }
+        Astro.response.status = 401;
+        error = 'That email or username and password don’t match an account.';          // we don't say which one is wrong
+    }
+    catch (problem: unknown) {
+        console.error(problem);
+        Astro.response.status = 500;
+        error = 'Could not log you in. Try again.';
+    }
+}
+
+const register_url: string = (next === '/') ? '/register' : '/register?next=' + encodeURIComponent(next);
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'Find the account; the password is then checked against its hash', sql: SQL_USER_BY_LOGIN },
+    { label: 'Clear out sessions that have expired',                            sql: SQL_SESSION_CLEANUP },
+    { label: 'Start a session',                                                 sql: SQL_SESSION_INSERT },
+    { label: 'Who is logged in, with their roles (run on every page)',          sql: SQL_ACTOR },
+    { label: 'Log out',                                                         sql: SQL_SESSION_DELETE },
+];
 ---
 
 <Base title="Log in">
-  <h1 class="tape page-title">Log in</h1>
+    <h1 class="tape page-title">Log in</h1>
 
-  {needStaff && !error && (
-    <p class="flash error">
-      That page is for staff.
-      {actor
-        ? ` You are logged in as ${[actor.first_name, actor.last_name].filter(Boolean).join(' ')}, which isn’t a staff account. Log in with one to continue.`
-        : ' Log in with a staff account to continue.'}
-    </p>
-  )}
-  {error && <p class="flash error" role="alert">{error}</p>}
+    {need_staff && error === '' && (
+        <p class="flash error">
+            That page is for staff.
+            {staff_text(actor)}
+        </p>
+    )}
+    {error && <p class="flash error" role="alert">{error}</p>}
 
-  <form method="post" class="form" style="margin-top: 1.5rem">
-    <label>Email or username
-      <input name="login" value={login} maxlength="100" autocomplete="username" autocapitalize="none" spellcheck="false" required />
-    </label>
-    <PasswordField label="Password" name="password" autocomplete="current-password" required />
-    <div class="actions">
-      <button class="btn" type="submit">Log in</button>
-    </div>
-  </form>
+    <form method="post" class="form" style="margin-top: 1.5rem">
+        <label>Email or username
+            <input name="login" value={login} maxlength="100" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+        </label>
+        <PasswordField label="Password" name="password" autocomplete="current-password" required />
+        <div class="actions">
+            <button class="btn" type="submit">Log in</button>
+        </div>
+    </form>
 
-  {!needStaff && <p style="margin-top: 1.5rem">New here? <a href={registerUrl}>Create an account</a>.</p>}
+    {!need_staff && <p style="margin-top: 1.5rem">New here? <a href={register_url}>Create an account</a>.</p>}
 
-  <SqlNote statements={[
-    { label: 'Find the account; the password is then checked against its hash', sql: SQL_USER_BY_LOGIN },
-    { label: 'Clear out sessions that have expired', sql: SQL_SESSION_CLEANUP },
-    { label: 'Start a session', sql: SQL_SESSION_INSERT },
-    { label: 'Who is logged in, with their roles (run on every page)', sql: SQL_ACTOR },
-    { label: 'Log out', sql: SQL_SESSION_DELETE },
-  ]} />
+    <SqlNote statements={statements} />
 </Base>

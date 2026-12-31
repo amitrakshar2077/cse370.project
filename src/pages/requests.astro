@@ -1,154 +1,246 @@
 ---
-// A customer's support tickets, and the two forms that start a new one: a refund, or a message.
-// The conversation in a ticket is on its own page, src/pages/requests/[id].astro
-import Base from '../layouts/Base.astro';
-import AttachFiles from '../components/AttachFiles.astro';
-import SqlNote from '../components/SqlNote.astro';
-import TicketCard from '../components/TicketCard.astro';
-import { paragraph, whole } from '../lib/forms';
-import { date, taka } from '../lib/format';
-import { TOO_BIG, upload_too_big, uploads_read } from '../lib/uploads';
-import {
-  askHelp, askRefund, customerOrders, customerTickets, ticketFind,
-  SQL_ORDER_LOCK, SQL_TICKET_FILE_ADD, SQL_TICKET_HELP, SQL_TICKET_OF_ORDER, SQL_TICKET_REFUND, SQL_TICKETS,
-} from '../sql.queries';
+import type { DB_TActor, DB_TOrder, DB_TTicket }                                from '../sql.queries';          // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { T_Uploads }                                                       from '../lib/uploads';
 
-const actor = Astro.locals.actor;
-if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`);
+import Base                                                                     from '../layouts/Base.astro';
+import AttachFiles                                                              from '../components/AttachFiles.astro';
+import SqlNote                                                                  from '../components/SqlNote.astro';
+import TicketCard                                                               from '../components/TicketCard.astro';
 
-// The search box: ?ticket=12, "#12" is fine too.
-const wanted = (Astro.url.searchParams.get('ticket') ?? '').trim().slice(0, 20);
-let notFound = '';
-if (wanted && Astro.request.method === 'GET') {
-  const no = wanted.match(/^(?:ticket)?\s*#?\s*(\d{1,9})$/i)?.[1];
-  if (no && (await ticketFind(Number(no), actor))) return Astro.redirect(`/requests/${Number(no)}`);
-  Astro.response.status = 404;
-  notFound = `You have no ticket “${wanted}”.`;
+import { askHelp, askRefund, customerOrders, customerTickets, ticketFind }      from '../sql.queries';
+import { SQL_ORDER_LOCK, SQL_TICKET_FILE_ADD, SQL_TICKET_HELP }                 from '../sql.queries';
+import { SQL_TICKET_OF_ORDER, SQL_TICKET_REFUND, SQL_TICKETS }                  from '../sql.queries';
+import { date, taka }                                                           from '../lib/format';
+import { paragraph, whole }                                                     from '../lib/forms';
+import { TOO_BIG, upload_too_big, uploads_read }                                from '../lib/uploads';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /requests:  a customer's support tickets             │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      /requests                   your tickets, and two forms to start a new one
+ *      /requests?ticket=12         the search box. It goes on to /requests/12
+ *      /requests?order=3#refund    order 3 is already picked in the refund form, the link is on /account
+ *
+ * There are two kinds of tickets: a refund for an order, or just a message.
+ * The conversation in a ticket is on its own page, src/pages/requests/[id].astro
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Answer = {
+    ticket_id: null | number;                               // the new ticket.  null ==> there is none, then there's an error
+    status:    number;
+    error:     string;
+};
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const MESSAGE_MAX: number = 500;                            // letters
+const TICKET_NO:   RegExp = /^(?:ticket)?\s*#?\s*(\d{1,9})$/i;                      // '12', '#12', 'Ticket 12'
+
+function answer_error(status: number, error: string): T_Answer { return { ticket_id: null, status: status, error: error }; }
+
+/* What was typed into the search box ==> the ticket's number, if it's one that this user may open. */
+async function wanted_find(wanted: string, actor: DB_TActor): Promise<null | number>
+{
+    const match: null | RegExpMatchArray = wanted.match(TICKET_NO);
+    if (match === null) return null;
+
+    const id: number = Number(match[1]);
+    if (await ticketFind(id, actor) === undefined) return null;
+    else                                           return id;
 }
 
-let error = '';
-let draft = '';
-let asked = Astro.url.searchParams.get('order');
-if (Astro.request.method === 'POST' && actor.is_customer) {
-  Astro.response.status = 400;
-  if (upload_too_big(Astro.request)) {
-    Astro.response.status = 413;
-    error = TOO_BIG;
-  } else {
-    const form = await Astro.request.formData();
-    const isRefund = form.has('order_id');
-    const orderId = whole(form, 'order_id');
-    const uploads = await uploads_read(form);
-    asked = isRefund ? String(orderId) : null;
-    draft = paragraph(form, 'message', 500);
-    if (!draft) error = isRefund ? 'Say why you want a refund.' : 'Write a message first.';
-    else if (uploads.error) error = `${uploads.error} Pick your files again.`;
-    else {
-      const ticketId = !isRefund ? await askHelp(actor.user_id, draft, uploads.files)
-        : orderId !== null ? await askRefund(actor.user_id, orderId, draft, uploads.files)
-        : null;
-      if (ticketId !== null) return Astro.redirect(`/requests/${ticketId}`, 303);
-      Astro.response.status = 409;
-      error = 'You can ask for a refund once per order, after it is delivered.';
+/* Saves a new ticket. Only the refund form has an order_id. */
+async function ticket_start(customer_id: number, form: FormData, message: string): Promise<T_Answer>
+{
+    const is_refund: boolean       = form.has('order_id');
+    const order_id:  null | number = whole(form, 'order_id');
+    const uploads:   T_Uploads     = await uploads_read(form);
+
+    if (message === '')       return answer_error(400, is_refund ? 'Say why you want a refund.' : 'Write a message first.');
+    if (uploads.error !== '') return answer_error(400, `${uploads.error} Pick your files again.`);
+
+    let ticket_id: null | number = null;
+    if      (!is_refund)        ticket_id = await askHelp  (customer_id,           message, uploads.files);
+    else if (order_id !== null) ticket_id = await askRefund(customer_id, order_id, message, uploads.files);
+
+    if (ticket_id === null) return answer_error(409, 'You can ask for a refund once per order, after it is delivered.');
+    else                    return { ticket_id: ticket_id, status: 303, error: '' };
+}
+
+/* Only delivered orders that they haven't asked about yet. */
+function refundable_find(orders: DB_TOrder[]): DB_TOrder[]
+{
+    const refundable: DB_TOrder[] = [];
+    for (const order of orders) {
+        if (order.status === 'delivered' && order.method !== null && order.refund_status === null) refundable.push(order);
     }
-  }
+    return refundable;
 }
 
-const [tickets, orders] = actor.is_customer
-  ? await Promise.all([customerTickets(actor.user_id), customerOrders(actor.user_id)])
-  : [[], []];
-// Only their own delivered orders that they haven't asked about yet.
-const refundable = orders.filter((o) => o.status === 'delivered' && o.method && !o.refund_status);
-const order = refundable.find((o) => String(o.order_id) === asked);
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Tickets Page
+
+const actor: null | DB_TActor = Astro.locals.actor;
+if (actor === null) return Astro.redirect('/login?next=' + encodeURIComponent(Astro.url.pathname + Astro.url.search));
+
+/* 1. The search box */
+const wanted:       string = (Astro.url.searchParams.get('ticket') ?? '').trim().slice(0, 20);
+let   wanted_error: string = '';
+
+if (wanted !== '' && Astro.request.method === 'GET') {
+    const found: null | number = await wanted_find(wanted, actor);
+    if (found !== null) return Astro.redirect(`/requests/${found}`);
+
+    Astro.response.status = 404;
+    wanted_error = `You have no ticket “${wanted}”.`;
+}
+
+/* 2. The two forms */
+let error: string        = '';
+let draft: string        = '';                                              // the message, so a mistake doesn't empty the box
+let asked: null | string = Astro.url.searchParams.get('order');             // the order that is picked.  null ==> it's about the other form
+
+if (Astro.request.method === 'POST' && actor.is_customer) {
+    if (upload_too_big(Astro.request)) {                    // so big that we don't even read it
+        Astro.response.status = 413;
+        error = TOO_BIG;
+    }
+    else {
+        const form: FormData = await Astro.request.formData();
+        asked = form.has('order_id') ? String(whole(form, 'order_id')) : null;
+        draft = paragraph(form, 'message', MESSAGE_MAX);
+
+        const answer: T_Answer = await ticket_start(actor.user_id, form, draft);
+        if (answer.ticket_id !== null) return Astro.redirect(`/requests/${answer.ticket_id}`, 303);
+
+        Astro.response.status = answer.status;
+        error = answer.error;
+    }
+}
+
+/* 3. The page */
+let data: [DB_TTicket[], DB_TOrder[]] = [[], []];           // only customers have any
+if (actor.is_customer) {
+    data = await Promise.all([customerTickets(actor.user_id), customerOrders(actor.user_id)]);
+}
+const [tickets, orders]: [DB_TTicket[], DB_TOrder[]] = data;
+const refundable:        DB_TOrder[]                 = refundable_find(orders);
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'Your tickets, the last one somebody wrote in first',                                              sql: SQL_TICKETS },
+    { label: 'Send a message',                                                                                  sql: SQL_TICKET_HELP },
+    { label: 'Save each file that comes with it',                                                               sql: SQL_TICKET_FILE_ADD },
+    { label: 'Asking for a refund is one transaction: lock the order, check that it is yours and delivered',    sql: SQL_ORDER_LOCK },
+    { label: 'Check that you haven’t asked before',                                                             sql: SQL_TICKET_OF_ORDER },
+    { label: 'Save the request',                                                                                sql: SQL_TICKET_REFUND },
+];
 ---
 
 <Base title="Support tickets">
-  <h1 class="tape page-title">Support tickets</h1>
-  {error && <p class="flash error" role="alert">{error}</p>}
-  {notFound && <p class="flash error" role="alert">{notFound}</p>}
+    <h1 class="tape page-title">Support tickets</h1>
+    {error && <p class="flash error" role="alert">{error}</p>}
+    {wanted_error && <p class="flash error" role="alert">{wanted_error}</p>}
 
-  {!actor.is_customer ? (
-    <p style="margin-top: 1.5rem">Only customer accounts can send requests.{actor.is_staff && <> The customers’ tickets are in <a href="/staff/requests">Requests</a>.</>}</p>
-  ) : (
-    <>
-      {tickets.length > 0 && (
+    {!actor.is_customer ? (
+        <p style="margin-top: 1.5rem">Only customer accounts can send requests.{actor.is_staff && <> The customers’ tickets are in <a href="/staff/requests">Requests</a>.</>}</p>
+    ) : (
         <>
-          <form method="get" action="/requests" class="form find">
-            <label for="ticket">Ticket number</label>
-            <div class="row">
-              <input id="ticket" name="ticket" value={wanted} maxlength="20" inputmode="numeric" placeholder={`e.g. ${tickets[0].ticket_id}`} required autocomplete="off" />
-              <button class="btn" type="submit">Open</button>
-            </div>
-          </form>
-          <section class="yours" aria-labelledby="yours">
-            <h2 id="yours">Your tickets</h2>
-            <ol class="tickets">{tickets.map((t) => <TicketCard ticket={t} />)}</ol>
-          </section>
-        </>
-      )}
-
-      <section class="new" aria-labelledby="new">
-        <h2 id="new">Start a new ticket</h2>
-        <div class="cols">
-          <section class="panel" aria-labelledby="refund">
-            <h3 id="refund">Ask for a refund</h3>
-            {refundable.length === 0 ? (
-              <p>You have no delivered orders to ask about. An order that hasn’t been sent can be cancelled on <a href="/account">your account</a>.</p>
-            ) : (
-              <form method="post" action="/requests" enctype="multipart/form-data" class="form">
-                <label>Order
-                  <select name="order_id" required>
-                    {refundable.map((o) => (
-                      <option value={o.order_id} selected={o === order}>Order {o.order_id}, {date(o.order_date)}, {taka(o.amount! - o.delivery_charge)} for parts</option>
-                    ))}
-                  </select>
-                </label>
-                <label>What is wrong? <textarea name="message" maxlength="500" required>{asked ? draft : ''}</textarea></label>
-                <AttachFiles />
-                <p class="hint">A photo of the problem helps us to decide faster. The money goes to your wallet. Delivery isn’t refunded, and the points the order earned are taken back.</p>
-                <div class="actions"><button class="btn" type="submit">Ask for a refund</button></div>
-              </form>
+            {tickets.length > 0 && (
+                <>
+                    <form method="get" action="/requests" class="form find">
+                        <label for="ticket">Ticket number</label>
+                        <div class="row">
+                            <input id="ticket" name="ticket" value={wanted} maxlength="20" inputmode="numeric" placeholder={`e.g. ${tickets[0].ticket_id}`} required autocomplete="off" />
+                            <button class="btn" type="submit">Open</button>
+                        </div>
+                    </form>
+                    <section class="yours" aria-labelledby="yours">
+                        <h2 id="yours">Your tickets</h2>
+                        <ol class="tickets">{tickets.map((ticket: DB_TTicket) => <TicketCard ticket={ticket} />)}</ol>
+                    </section>
+                </>
             )}
-          </section>
 
-          <section class="panel" aria-labelledby="help">
-            <h3 id="help">Message support</h3>
-            <form method="post" action="/requests" enctype="multipart/form-data" class="form">
-              <label>Your message <textarea name="message" maxlength="500" required>{asked ? '' : draft}</textarea></label>
-              <AttachFiles />
-              <div class="actions"><button class="btn" type="submit">Send message</button></div>
-            </form>
-            <p class="muted">In a hurry? <a href="/support">Call us</a>.</p>
-          </section>
-        </div>
-      </section>
+            <section class="new" aria-labelledby="new">
+                <h2 id="new">Start a new ticket</h2>
+                <div class="cols">
+                    <section class="panel" aria-labelledby="refund">
+                        <h3 id="refund">Ask for a refund</h3>
+                        {refundable.length === 0 ? (
+                            <p>You have no delivered orders to ask about. An order that hasn’t been sent can be cancelled on <a href="/account">your account</a>.</p>
+                        ) : (
+                            <form method="post" action="/requests" enctype="multipart/form-data" class="form">
+                                <label>Order
+                                    <select name="order_id" required>
+                                        {refundable.map((order: DB_TOrder) => (
+                                            <option value={order.order_id} selected={String(order.order_id) === asked}>Order {order.order_id}, {date(order.order_date)}, {taka(order.amount! - order.delivery_charge)} for parts</option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <label>What is wrong? <textarea name="message" maxlength={MESSAGE_MAX} required>{asked ? draft : ''}</textarea></label>
+                                <AttachFiles />
+                                <p class="hint">A photo of the problem helps us to decide faster. The money goes to your wallet. Delivery isn’t refunded, and the points the order earned are taken back.</p>
+                                <div class="actions"><button class="btn" type="submit">Ask for a refund</button></div>
+                            </form>
+                        )}
+                    </section>
 
-      <SqlNote statements={[
-        { label: 'Your tickets, the last one somebody wrote in first', sql: SQL_TICKETS },
-        { label: 'Send a message', sql: SQL_TICKET_HELP },
-        { label: 'Save each file that comes with it', sql: SQL_TICKET_FILE_ADD },
-        { label: 'Asking for a refund is one transaction: lock the order, check that it is yours and delivered', sql: SQL_ORDER_LOCK },
-        { label: 'Check that you haven’t asked before', sql: SQL_TICKET_OF_ORDER },
-        { label: 'Save the request', sql: SQL_TICKET_REFUND },
-      ]} />
-    </>
-  )}
+                    <section class="panel" aria-labelledby="help">
+                        <h3 id="help">Message support</h3>
+                        <form method="post" action="/requests" enctype="multipart/form-data" class="form">
+                            <label>Your message <textarea name="message" maxlength={MESSAGE_MAX} required>{asked ? '' : draft}</textarea></label>
+                            <AttachFiles />
+                            <div class="actions"><button class="btn" type="submit">Send message</button></div>
+                        </form>
+                        <p class="muted">In a hurry? <a href="/support">Call us</a>.</p>
+                    </section>
+                </div>
+            </section>
+
+            <SqlNote statements={statements} />
+        </>
+    )}
 </Base>
 
 <script>
-  import { send_once } from '../lib/send-once';
-  send_once();
+    import { send_once }  from '../lib/send-once';
+    send_once();                                            // a double click must not make two tickets
 </script>
 
 <style>
-  .find { margin-top: 1.5rem; gap: 0.25rem; }
-  .row { display: flex; gap: 0.5rem; }
-  .row input { min-width: 0; }
-  .yours, .new { margin-top: 2rem; }
-  h2 { margin-bottom: 1rem; }
-  h3 { font-size: var(--fs-h3); }
-  .tickets { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 1rem; }
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; align-items: start; }
-  .panel { display: grid; gap: 0.8rem; min-width: 0; }
-  .panel .form, .panel .form > :global(*) { min-width: 0; }
+    .find        { margin-top: 1.5rem; gap: 0.25rem; }
+    .row         { display: flex; gap: 0.5rem; }
+    .row input   { min-width: 0; }
+    .yours, .new { margin-top: 2rem; }
+    h2           { margin-bottom: 1rem; }
+    h3           { font-size: var(--fs-h3); }
+
+    .tickets { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 1rem; }
+    .cols    { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 1.5rem; align-items: start; }
+    .panel   { display: grid; gap: 0.8rem; min-width: 0; }
+    .panel .form, .panel .form > :global(*) { min-width: 0; }
 </style>

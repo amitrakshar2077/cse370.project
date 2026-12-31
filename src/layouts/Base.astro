@@ -2,177 +2,248 @@
 import '@fontsource-variable/archivo/wdth.css';
 import '../styles/global.css';
 
-interface Props {
-  title?: string;
-  description?: string;
-  /** Leave out the site header, footer and page margins: the page fills the window itself. */
-  bare?: boolean;
+import type { DB_TActor }  from '../sql.queries';           // import "type" ==> only the declarations, nothing is loaded while the code runs
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  BASE:  what every page has around it                 │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      <Base title="Projects">
+ *          ... the page ...                    goes where the <slot /> is
+ *      </Base>
+ *
+ * It draws the header with the links, the search box, and who is logged in. Then the page itself, and the footer.
+ * A page can also put something in the <head>, with slot="head" on it.
+ *
+ * The colours and sizes that all the pages use are in src/styles/global.css
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    title?:       string;                                   // not given ==> only 'Electro2077' in the browser tab
+    description?: string;                                   // for search engines
+    bare?:        boolean;                                  // true ==> no header, footer and margins, the page fills the window itself
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const DESCRIPTION: string   = 'Electronic components sorted into drawers: resistors, capacitors, ICs, microcontrollers, sensors and modules.';
+const NO_RETURN:   string[] = ['/', '/login', '/register'];             // after logging in, there's no need to come back to these
+
+function full_name(user: DB_TActor): string
+{
+    if (user.last_name === null || user.last_name === '') return user.first_name;
+    return                                                       `${user.first_name} ${user.last_name}`;
 }
 
-const { title, description = 'Electronic components sorted into drawers: resistors, capacitors, ICs, microcontrollers, sensors and modules.', bare = false } = Astro.props;
-const q = Astro.url.searchParams.get('q') ?? '';
-const actor = Astro.locals.actor;
-// After logging in, come back to the page you were on.
-const here = Astro.url.pathname + Astro.url.search;
-const back = Astro.request.method !== 'GET' || ['/', '/login', '/register'].includes(Astro.url.pathname) ? '' : `?next=${encodeURIComponent(here)}`;
+/* '?next=/cart' ==> after logging in, you come back to the page you were on. */
+function next_param(request: Request, url: URL): string
+{
+    if (request.method !== 'GET')         return '';
+    if (NO_RETURN.includes(url.pathname)) return '';
+    return                                       '?next=' + encodeURIComponent(url.pathname + url.search);
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Base
+
+const props:       Props   = Astro.props;
+const description: string  = props.description ?? DESCRIPTION;
+const bare:        boolean = props.bare ?? false;
+
+const actor:  null | DB_TActor = Astro.locals.actor;
+const search: string           = Astro.url.searchParams.get('q') ?? '';             // what somebody searched for stays in the box
+const next:   string           = next_param(Astro.request, Astro.url);
 ---
 
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" href="/favicon.ico" />
-    <meta name="description" content={description} />
-    <title>{title ? `${title} | Electro2077` : 'Electro2077'}</title>
-    <slot name="head" />
-  </head>
-  <body>
-    <a class="skip" href="#content">Skip to content</a>
-    {!bare && <header class="site-header">
-      <div class="bar">
-        <a class="wordmark" href="/">Electro2077</a>
-        <nav class="links" aria-label="Main">
-          <a href="/projects">Projects</a>
-          <a href="/tutorials">Tutorials</a>
-          {actor?.is_staff && (
-            <>
-              <a href="/staff">Inventory</a>
-              <a href="/staff/orders">Orders</a>
-              <a href="/staff/requests">Requests</a>
-              <a href="/suppliers">Suppliers</a>
-            </>
-          )}
-        </nav>
-        <form class="search" action="/search" method="get" role="search">
-          <label class="visually-hidden" for="q">Search parts</label>
-          <input id="q" name="q" type="search" value={q} placeholder="Search parts, e.g. ESP32 or 10k" autocomplete="off" />
-          <button type="submit">Search</button>
-        </form>
-        <div class="who">
-          {actor ? (
-            <>
-              {actor.is_customer && <a href="/cart">Cart (<span id="cart-count">{actor.cart_count}</span>)</a>}
-              <a class="me" href="/account" title="Your account and orders">{[actor.first_name, actor.last_name].filter(Boolean).join(' ')}</a>
-              <form method="post" action="/logout"><button type="submit">Log out</button></form>
-            </>
-          ) : (
-            <>
-              <a href={`/login${back}`}>Log in</a>
-              <a href={`/register${back}`}>Create an account</a>
-            </>
-          )}
-        </div>
-      </div>
-    </header>}
-    <main id="content" class:list={{ bare }}>
-      <slot />
-    </main>
-    {!bare && <footer class="site-footer">
-      <p>Electro2077 is a CSE370 database project. <a href="/support">Support</a> · <a href="/track">Track an order</a> · <a href="/requests">Support tickets</a> · <a href="/wip">Progress</a> · <a href="/code">View the code</a></p>
-    </footer>}
-  </body>
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <link rel="icon" href="/favicon.ico" />
+        <meta name="description" content={description} />
+        <title>{props.title ? `${props.title} | Electro2077` : 'Electro2077'}</title>
+        <slot name="head" />
+    </head>
+    <body>
+        <a class="skip" href="#content">Skip to content</a>
+        {!bare && <header class="site-header">
+            <div class="bar">
+                <a class="wordmark" href="/">Electro2077</a>
+                <nav class="links" aria-label="Main">
+                    <a href="/projects">Projects</a>
+                    <a href="/tutorials">Tutorials</a>
+                    {actor?.is_staff && (
+                        <>
+                            <a href="/staff">Inventory</a>
+                            <a href="/staff/orders">Orders</a>
+                            <a href="/staff/requests">Requests</a>
+                            <a href="/suppliers">Suppliers</a>
+                        </>
+                    )}
+                </nav>
+                <form class="search" action="/search" method="get" role="search">
+                    <label class="visually-hidden" for="q">Search parts, tutorials and projects</label>
+                    <input id="q" name="q" type="search" value={search} placeholder="Search parts and projects, e.g. ESP32" autocomplete="off" />
+                    <button type="submit">Search</button>
+                </form>
+                <div class="who">
+                    {actor ? (
+                        <>
+                            {actor.is_customer && <a href="/cart">Cart (<span id="cart-count">{actor.cart_count}</span>)</a>}
+                            <a class="me" href="/account" title="Your account and orders">{full_name(actor)}</a>
+                            <form method="post" action="/logout"><button type="submit">Log out</button></form>
+                        </>
+                    ) : (
+                        <>
+                            <a href={`/login${next}`}>Log in</a>
+                            <a href={`/register${next}`}>Create an account</a>
+                        </>
+                    )}
+                </div>
+            </div>
+        </header>}
+        <main id="content" class:list={{ bare }}>
+            <slot />
+        </main>
+        {!bare && <footer class="site-footer">
+            <p>Electro2077 is a CSE370 database project. <a href="/support">Support</a> · <a href="/track">Track an order</a> · <a href="/requests">Support tickets</a> · <a href="/wip">Progress</a> · <a href="/code">View the code</a></p>
+        </footer>}
+    </body>
 </html>
 
 <style>
-  .skip {
-    position: absolute;
-    left: 1rem;
-    top: -3rem;
-    background: var(--tape);
-    color: var(--ink);
-    padding: 0.5rem 0.8rem;
-    z-index: 10;
-  }
-  .skip:focus { top: 0.5rem; }
-  main.bare { max-width: none; padding: 0; }
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Page */
 
-  .site-header {
-    background: var(--ink);
-    color: var(--face);
-    border-bottom: 4px solid var(--steel-deep);
-  }
-  .bar {
-    max-width: var(--page);
-    margin: 0 auto;
-    padding: 0.9rem 1.25rem;
-    display: flex;
-    align-items: center;
-    gap: 1.5rem;
-    flex-wrap: wrap;
-  }
-  .wordmark {
-    color: var(--face);
-    text-decoration: none;
-    font-size: 1.6rem;
-    font-weight: 800;
-    font-stretch: var(--wide);
-    letter-spacing: -0.02em;
-    line-height: 1;
-  }
-  .wordmark:focus-visible { outline-color: var(--tape); }
+    /* Only somebody with a keyboard sees this one, after the first press of Tab. */
+    .skip {
+        position: absolute;
+        left: 1rem;
+        top: -3rem;
+        background: var(--tape);
+        color: var(--ink);
+        padding: 0.5rem 0.8rem;
+        z-index: 10;
+    }
+    .skip:focus { top: 0.5rem; }
+    main.bare   { max-width: none; padding: 0; }
 
-  .links { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-weight: 650; }
-  .links a, .who a { color: var(--tape); }
-  .who { font-size: var(--fs-small); width: 100%; display: flex; justify-content: flex-end; gap: 1rem; }
-  .who form { margin: 0; }
-  .who button {
-    font: inherit;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--tape);
-    text-decoration: underline;
-    text-underline-offset: 0.18em;
-    cursor: pointer;
-  }
-  .who :focus-visible { outline-color: var(--tape); }
-  .who .me { font-weight: 700; }
 
-  .search {
-    margin-left: auto;
-    display: flex;
-    flex: 1 1 18rem;
-    max-width: 30rem;
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    font: inherit;
-    font-size: 1rem;
-    padding: 0.55rem 0.8rem;
-    border: 2px solid var(--face);
-    border-right: 0;
-    border-radius: var(--radius-small) 0 0 var(--radius-small);
-    background: var(--face);
-    color: var(--ink);
-  }
-  .search button {
-    font: inherit;
-    font-weight: 700;
-    font-stretch: var(--narrow);
-    font-size: 1rem;
-    padding: 0 1rem;
-    border: 2px solid var(--tape);
-    border-radius: 0 var(--radius-small) var(--radius-small) 0;
-    background: var(--tape);
-    color: var(--ink);
-    cursor: pointer;
-  }
-  .search input:focus-visible,
-  .search button:focus-visible {
-    outline: 3px solid var(--tape);
-    outline-offset: 2px;
-  }
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Header */
 
-  .site-footer p { max-width: none; }
-  .site-footer {
-    border-top: 1px solid var(--steel-deep);
-    padding: 1.5rem 1.25rem 2rem;
-    max-width: var(--page);
-    margin: 0 auto;
-    width: 100%;
-    color: var(--ink-soft);
-    font-size: var(--fs-small);
-  }
+    .site-header {
+        background: var(--ink);
+        color: var(--face);
+        border-bottom: 4px solid var(--steel-deep);
+    }
+    .bar {
+        max-width: var(--page);
+        margin: 0 auto;
+        padding: 0.9rem 1.25rem;
+        display: flex;
+        align-items: center;
+        gap: 1.5rem;
+        flex-wrap: wrap;
+    }
+    .wordmark {
+        color: var(--face);
+        text-decoration: none;
+        font-size: 1.6rem;
+        font-weight: 800;
+        font-stretch: var(--wide);
+        letter-spacing: -0.02em;
+        line-height: 1;
+    }
+    .wordmark:focus-visible { outline-color: var(--tape); }
+
+    .links           { display: flex; flex-wrap: wrap; gap: 0.2rem 1rem; font-weight: 650; }
+    .links a, .who a { color: var(--tape); }
+    .who             { font-size: var(--fs-small); width: 100%; display: flex; justify-content: flex-end; gap: 1rem; }
+    .who form        { margin: 0; }
+    .who button {
+        font: inherit;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--tape);
+        text-decoration: underline;
+        text-underline-offset: 0.18em;
+        cursor: pointer;
+    }
+    .who :focus-visible { outline-color: var(--tape); }
+    .who .me            { font-weight: 700; }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Search box */
+
+    .search {
+        margin-left: auto;
+        display: flex;
+        flex: 1 1 18rem;
+        max-width: 30rem;
+    }
+    .search input {
+        flex: 1;
+        min-width: 0;
+        font: inherit;
+        font-size: 1rem;
+        padding: 0.55rem 0.8rem;
+        border: 2px solid var(--face);
+        border-right: 0;
+        border-radius: var(--radius-small) 0 0 var(--radius-small);
+        background: var(--face);
+        color: var(--ink);
+    }
+    .search button {
+        font: inherit;
+        font-weight: 700;
+        font-stretch: var(--narrow);
+        font-size: 1rem;
+        padding: 0 1rem;
+        border: 2px solid var(--tape);
+        border-radius: 0 var(--radius-small) var(--radius-small) 0;
+        background: var(--tape);
+        color: var(--ink);
+        cursor: pointer;
+    }
+    .search input:focus-visible,
+    .search button:focus-visible {
+        outline: 3px solid var(--tape);
+        outline-offset: 2px;
+    }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Footer */
+
+    .site-footer p { max-width: none; }
+    .site-footer {
+        border-top: 1px solid var(--steel-deep);
+        padding: 1.5rem 1.25rem 2rem;
+        max-width: var(--page);
+        margin: 0 auto;
+        width: 100%;
+        color: var(--ink-soft);
+        font-size: var(--fs-small);
+    }
 </style>

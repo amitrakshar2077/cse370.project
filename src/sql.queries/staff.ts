@@ -7,7 +7,10 @@
 
 import type { DB_TConn }                from './.db';   // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TKind, DB_TPartRow }   from './parts';
+import type { DB_TError }               from './shared';
 import { query, transaction }           from './.db';
+import { brandSave, companySave }       from './companies';
+import { manufacturerSave }             from './companies';
 import { PART_SELECT }                  from './shared';
 import { queryColumn, queryMaybe }      from './shared';
 import { SUBTYPES }                     from './.subtypes';
@@ -18,6 +21,7 @@ import { SUBTYPES }                     from './.subtypes';
  * └───────────────────────────────────────────────────────┘
  *
  * Inventory, editing parts, restocks, suppliers.
+ * A supplier is a company, so its name is in COMPANY, and supplier_id is the same number as its company_id. See companies.ts
  * The staff's list of orders is in orders.ts, and the refunds they decide are in tickets.ts.
  */
 
@@ -72,21 +76,26 @@ export type DB_TComponentInput = {
     datasheet:      null | string;
     category_id:    number;
     alternative_of: null | number;
+    brand:          null | string;                          // names, not ids. A new name makes a new company
+    manufacturer:   null | string;
 };
 
 export const SQL_COMPONENT_INSERT: string = `
-    INSERT INTO component (name, price, stock_qty, description, package, datasheet, category_id, alternative_of)
-    VALUES (?, ?, 0, ?, ?, ?, ?, ?)
+    INSERT INTO component (name, price, stock_qty, description, package, datasheet, category_id, alternative_of, brand_id, manufacturer_id)
+    VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
 `;
 export const SQL_COMPONENT_UPDATE: string = `
     UPDATE component
-    SET name = ?, price = ?, description = ?, package = ?, datasheet = ?, category_id = ?, alternative_of = ?
+    SET name = ?, price = ?, description = ?, package = ?, datasheet = ?, category_id = ?, alternative_of = ?, brand_id = ?, manufacturer_id = ?
     WHERE component_id = ?
 `;
 
-/* The values for the ? in the two commands above, in the same order. */
-function componentValues(component: DB_TComponentInput): unknown[]
+/* The values for the ? in the two commands above, in the same order. Saves the brand and the manufacturer first, to get their ids. */
+async function componentValues(db: DB_TConn, component: DB_TComponentInput): Promise<unknown[]>
 {
+    const brand_id:        null | number = await        brandSave(db, component.brand);
+    const manufacturer_id: null | number = await manufacturerSave(db, component.manufacturer);
+
     return [
         component.name,
         component.price,
@@ -95,6 +104,8 @@ function componentValues(component: DB_TComponentInput): unknown[]
         component.datasheet,
         component.category_id,
         component.alternative_of,
+        brand_id,
+        manufacturer_id,
     ];
 }
 
@@ -119,7 +130,7 @@ export function createComponent(component: DB_TComponentInput, kind: DB_TKind, s
 {
     async function work(db: DB_TConn): Promise<number>
     {
-        const id:         number              = await db.insert(SQL_COMPONENT_INSERT, componentValues(component));
+        const id:         number              = await db.insert(SQL_COMPONENT_INSERT, await componentValues(db, component));
         const sub_values: (string | number)[] = [id];
 
         for (const field of SUBTYPES[kind].fields) {
@@ -132,9 +143,14 @@ export function createComponent(component: DB_TComponentInput, kind: DB_TKind, s
 }
 
 /* A changed price is logged by the trigger trg_component_price_log, so there's nothing extra to do here. */
-export async function updateComponent(id: number, component: DB_TComponentInput): Promise<void>
+export function updateComponent(id: number, component: DB_TComponentInput): Promise<void>
 {
-    await query(SQL_COMPONENT_UPDATE, [...componentValues(component), id]);
+    async function work(db: DB_TConn): Promise<void>
+    {
+        const values: unknown[] = await componentValues(db, component);
+        await db.query(SQL_COMPONENT_UPDATE, [...values, id]);
+    }
+    return transaction(work);
 }
 
 
@@ -156,11 +172,11 @@ export type DB_TRestockRow = {
 
 /* The start of the three lists below. */
 const RESTOCK_SELECT: string = `
-    SELECT rs.component_id, co.name AS component_name, rs.supplier_id, sp.name AS supplier_name,
+    SELECT rs.component_id, co.name AS component_name, rs.supplier_id, c.name AS supplier_name,
            rs.restock_date, rs.quantity, u.first_name AS staff_first, u.last_name AS staff_last
     FROM restock rs
     JOIN component co ON co.component_id = rs.component_id
-    JOIN supplier sp  ON sp.supplier_id  = rs.supplier_id
+    JOIN company c    ON c.company_id    = rs.supplier_id
     JOIN users u      ON u.user_id       = rs.staff_id
 `;
 export const SQL_RECENT_RESTOCKS: string = `
@@ -181,11 +197,11 @@ export const SQL_SUPPLIER_RESTOCKS: string = `
 
 /* Only suppliers that can supply the part are offered when logging a restock. */
 export const SQL_SUPPLIERS_OF_PART: string = `
-    SELECT sp.supplier_id, sp.name
+    SELECT sc.supplier_id, c.name
     FROM supplier_component sc
-    JOIN supplier sp ON sp.supplier_id = sc.supplier_id
+    JOIN company c ON c.company_id = sc.supplier_id
     WHERE sc.available_component = ?
-    ORDER BY sp.name
+    ORDER BY c.name
 `;
 
 export function   recentRestocks():           Promise<DB_TRestockRow[]>      { return query<DB_TRestockRow>    (SQL_RECENT_RESTOCKS);         }
@@ -234,21 +250,34 @@ export type DB_TBrand = {
 };
 
 export const SQL_SUPPLIERS: string = `
-    SELECT sp.supplier_id, sp.name, sp.phone,
+    SELECT sp.supplier_id, c.name, sp.phone,
            (SELECT COUNT(*) FROM supplier_component sc WHERE sc.supplier_id = sp.supplier_id) AS component_count
     FROM supplier sp
-    ORDER BY sp.name
+    JOIN company c ON c.company_id = sp.supplier_id
+    ORDER BY c.name
 `;
 
 export const SQL_SUPPLIER: string = `
-    SELECT sp.supplier_id, sp.name, sp.phone,
+    SELECT sp.supplier_id, c.name, sp.phone,
            (SELECT COUNT(*) FROM supplier_component sc WHERE sc.supplier_id = sp.supplier_id) AS component_count
     FROM supplier sp
+    JOIN company c ON c.company_id = sp.supplier_id
     WHERE sp.supplier_id = ?
 `;
 
-export const SQL_ALL_BRANDS:      string = `SELECT supplier_id, brand FROM supplier_brand ORDER BY brand`;
-export const SQL_SUPPLIER_BRANDS: string = `SELECT brand FROM supplier_brand WHERE supplier_id = ? ORDER BY brand`;
+export const SQL_ALL_BRANDS: string = `
+    SELECT sb.supplier_id, c.name AS brand
+    FROM supplier_brand sb
+    JOIN company c ON c.company_id = sb.brand_id
+    ORDER BY c.name
+`;
+export const SQL_SUPPLIER_BRANDS: string = `
+    SELECT c.name AS brand
+    FROM supplier_brand sb
+    JOIN company c ON c.company_id = sb.brand_id
+    WHERE sb.supplier_id = ?
+    ORDER BY c.name
+`;
 
 export const SQL_SUPPLIED_PARTS: string = `
     ${PART_SELECT}
@@ -274,9 +303,10 @@ export function   suppliedParts(id: number): Promise<DB_TPartRow[]>             
 export function unsuppliedParts(id: number): Promise<DB_TComponentOption[]>     { return query<DB_TComponentOption>(SQL_UNSUPPLIED_PARTS, [id]);          }
 
 
-export const SQL_SUPPLIER_INSERT: string = `INSERT INTO supplier (name, phone) VALUES (?, ?)`;
-export const SQL_SUPPLIER_UPDATE: string = `UPDATE supplier SET name = ?, phone = ? WHERE supplier_id = ?`;
-export const SQL_BRAND_INSERT:    string = `INSERT INTO supplier_brand (supplier_id, brand) VALUES (?, ?)`;
+export const SQL_SUPPLIER_INSERT: string = `INSERT INTO supplier (supplier_id, phone) VALUES (?, ?)`;
+export const SQL_SUPPLIER_UPDATE: string = `UPDATE supplier SET phone = ? WHERE supplier_id = ?`;
+export const SQL_COMPANY_RENAME:  string = `UPDATE company SET name = ? WHERE company_id = ?`;
+export const SQL_BRAND_INSERT:    string = `INSERT IGNORE INTO supplier_brand (supplier_id, brand_id) VALUES (?, ?)`;
 export const SQL_BRANDS_CLEAR:    string = `DELETE FROM supplier_brand WHERE supplier_id = ?`;
 export const SQL_SUPPLIES_INSERT: string = `INSERT INTO supplier_component (supplier_id, available_component) VALUES (?, ?)`;
 export const SQL_SUPPLIES_DELETE: string = `DELETE FROM supplier_component WHERE supplier_id = ? AND available_component = ?`;
@@ -284,32 +314,55 @@ export const SQL_SUPPLIES_DELETE: string = `DELETE FROM supplier_component WHERE
 export async function        supplyPart(supplierId: number, componentId: number): Promise<void>  { await query(SQL_SUPPLIES_INSERT, [supplierId, componentId]); }
 export async function stopSupplyingPart(supplierId: number, componentId: number): Promise<void>  { await query(SQL_SUPPLIES_DELETE, [supplierId, componentId]); }
 
-/* Returns the new id. */
-export function createSupplier(name: string, phone: string, brands: string[]): Promise<number>
+/* Which brands this supplier sells. A brand that nobody typed before becomes a new company. */
+async function supplierBrandsSave(db: DB_TConn, supplierId: number, brands: string[]): Promise<void>
+{
+    for (const brand of brands) {
+        const brand_id: null | number = await brandSave(db, brand);
+        await db.query(SQL_BRAND_INSERT, [supplierId, brand_id]);
+    }
+}
+
+/* Runs it in a transaction. null ==> a unique key said no, so the name is already taken. */
+async function unlessTaken<T>(work: (db: DB_TConn) => Promise<T>): Promise<null | T>
+{
+    try {
+        return await transaction(work);                     // keep the await, without it the catch below never sees the error
+    }
+    catch (error: unknown) {
+        const db_error: DB_TError = error as DB_TError;
+
+        if (db_error.code !== 'ER_DUP_ENTRY') {
+            throw error;
+        }
+        return null;
+    }
+}
+
+/* Returns the id, or null if there already is a supplier with that name. It's fine if a brand has that name, then that company is both from now on. */
+export function createSupplier(name: string, phone: string, brands: string[]): Promise<null | number>
 {
     async function work(db: DB_TConn): Promise<number>
     {
-        const id: number = await db.insert(SQL_SUPPLIER_INSERT, [name, phone]);
+        const id: number = await companySave(db, name);
 
-        for (const brand of brands) {
-            await db.query(SQL_BRAND_INSERT, [id, brand]);
-        }
+        await db.query(SQL_SUPPLIER_INSERT, [id, phone]);
+        await supplierBrandsSave(db, id, brands);
         return id;
     }
-    return transaction(work);
+    return unlessTaken<number>(work);
 }
 
-/* The brand list is replaced as a whole: clear it, then insert the new one. */
-export function updateSupplier(id: number, name: string, phone: string, brands: string[]): Promise<void>
+/* Returns the id, or null if another company has that name. The brand list is replaced as a whole: clear it, then insert the new one. */
+export function updateSupplier(id: number, name: string, phone: string, brands: string[]): Promise<null | number>
 {
-    async function work(db: DB_TConn): Promise<void>
+    async function work(db: DB_TConn): Promise<number>
     {
-        await db.query(SQL_SUPPLIER_UPDATE, [name, phone, id]);
+        await db.query(SQL_COMPANY_RENAME,  [name, id]);
+        await db.query(SQL_SUPPLIER_UPDATE, [phone, id]);
         await db.query(SQL_BRANDS_CLEAR,    [id]);
-
-        for (const brand of brands) {
-            await db.query(SQL_BRAND_INSERT, [id, brand]);
-        }
+        await supplierBrandsSave(db, id, brands);
+        return id;
     }
-    return transaction(work);
+    return unlessTaken<number>(work);
 }

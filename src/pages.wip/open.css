@@ -92,13 +92,17 @@ button.step[aria-checked='true']:is(:hover, :focus-visible)::before { border-col
 .now .step::before, .now .step::after { width: 18px; height: 18px; }
 .open .add input { padding-left: 1px; }
 
-/* A step that needs something the EER and the Schema don't have yet ([EER] in todo.md): a dashed oval, still to be drawn. */
-.undrawn { --c: #8a3fa0; display: inline-block; margin-left: 2px; padding: 1px 7px 0; border: 1px dashed currentColor; border-radius: 50px; background: color-mix(in srgb, var(--c) 8%, transparent); color: var(--c); font: italic 400 12.5px/15px 'Source Serif 4 Variable', Georgia, serif; white-space: nowrap; vertical-align: 1px; transition: background-color .2s, opacity .25s; }
-.dm .undrawn { --c: #dba9ea; }
-.step:hover .undrawn { background: color-mix(in srgb, var(--c) 20%, transparent); }
-.step:is([aria-checked='true'], [data-done='true']) .undrawn { opacity: .55; }
-.sum { display: none; margin-left: 5px; vertical-align: 4px; }
-.slim .can .sum { display: inline-block; }
+/* A step that needs something the EER and the Schema don't have yet ([EER] in todo.md): a highlighter pen over its words.
+   The key in the heading (.key) and the count in Compact (.sum) are written in the same pen. */
+.undrawn { --pen: #e6bdf3; margin: 0 -4px; padding: 0 4px; border-radius: 3px 7px 4px 8px; background: linear-gradient(100deg, color-mix(in srgb, var(--pen) 70%, transparent), var(--pen) 12% 82%, color-mix(in srgb, var(--pen) 60%, transparent)) no-repeat 0 78% / 100% 62%; -webkit-box-decoration-break: clone; box-decoration-break: clone; print-color-adjust: exact; }
+.dm .undrawn { --pen: #69407a; }
+.step .undrawn { color: color-mix(in srgb, var(--ink) 80%, var(--soft)); } /* finished steps are grey, too faint on the pen */
+button.step:hover .undrawn { background-size: 100% 100%; }
+.undrawn:is(.key, .sum) { margin: 0; padding: 0 6px; color: var(--ink); font: italic 400 14px/20px 'Source Serif 4 Variable', Georgia, serif; white-space: nowrap; }
+h2 .key { align-self: center; margin-left: 4px; }
+.slim .can .key, html:not(.full) .done .key { display: none; } /* Compact hides the steps it explains */
+.undrawn.sum { display: none; margin-left: 5px; vertical-align: 3px; }
+.slim .can .undrawn.sum { display: inline-block; }
 .tagging .can .sum { position: absolute; opacity: 0; pointer-events: none; } /* fades where it stands, and the name tags take its place */
 
 /* Compact (html.slim): the titles with their lines and counts. */
@@ -113,6 +117,7 @@ button.step[aria-checked='true']:is(:hover, :focus-visible)::before { border-col
   .now ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 700px) {
+  .done h2 .key { position: absolute; top: calc(100% + 8px); right: 0; } /* no room in the strip, so under its end */
   .slim .can .items { grid-template-columns: minmax(0, 1fr); }
   .open:not(.now) .items { columns: 1; }
   .open:not(.now) ul { display: grid; padding-left: 0; }

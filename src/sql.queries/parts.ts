@@ -124,10 +124,9 @@ export async function categoryDrawers(parentId: null | number): Promise<DB_TCate
 
 
 // ══════════════════════════════════════════════
-// MARK: - Lists of parts
+// MARK: - A row in a list of parts
 
-export type DB_TKind    = 'Resistor' | 'Capacitor' | 'IC' | 'Microcontroller' | 'Sensor' | 'Module';
-export type DB_TSortKey = 'name' | 'price-asc' | 'price-desc' | 'stock';
+export type DB_TKind = 'Resistor' | 'Capacitor' | 'IC' | 'Microcontroller' | 'Sensor' | 'Module';
 
 export type DB_TPartRow = {
     component_id:  number;
@@ -148,58 +147,7 @@ export type DB_TPartRow = {
     interface:     null | string;       input_voltage: null | string;       // Module
 };
 
-/* Only these strings can reach ORDER BY. The visitor picks a key, never SQL. */
-const ORDER_BY: Record<DB_TSortKey, string> = {
-    'name':       'co.name ASC',
-    'price-asc':  'co.price ASC, co.name ASC',
-    'price-desc': 'co.price DESC, co.name ASC',
-    'stock':      'co.stock_qty DESC, co.name ASC',
-};
-
-export function isSortKey(value: null | string): value is DB_TSortKey
-{
-    if (value === null || value === '') {
-        return false;
-    }
-    return value in ORDER_BY;
-}
-
-export function sqlPartsInCategory(sort: DB_TSortKey, inStockOnly: boolean): string
-{
-    return `
-    WITH RECURSIVE sub AS (
-      SELECT category_id FROM category WHERE category_id = ?
-      UNION ALL
-      SELECT c.category_id FROM category c JOIN sub ON c.parent_id = sub.category_id
-    )
-    ${PART_SELECT}
-    WHERE co.category_id IN (SELECT category_id FROM sub)
-    ${inStockOnly ? '  AND co.stock_qty > 0' : ''}
-    ORDER BY ${ORDER_BY[sort]}
-    `;
-}
-
-export function partsInCategory(categoryId: number, sort: DB_TSortKey, inStockOnly: boolean): Promise<DB_TPartRow[]>
-{
-    return query<DB_TPartRow>(sqlPartsInCategory(sort, inStockOnly), [categoryId]);
-}
-
-
-/* Lowercase on both sides, so the search ignores case. */
-export const SQL_SEARCH: string = `
-    ${PART_SELECT}
-    WHERE LOWER(co.name) LIKE ? OR LOWER(co.description) LIKE ?
-       OR LOWER(co.package) LIKE ? OR LOWER(cat.name) LIKE ?
-    ORDER BY co.stock_qty = 0, co.name
-`;
-
-export function searchParts(term: string): Promise<DB_TPartRow[]>
-{
-    const escaped: string = term.toLowerCase().replace(/[\\%_]/g, '\\$&');      // % and _ mean something in LIKE. $& ==> what was found, so % becomes \%
-    const like:    string = '%' + escaped + '%';                                // % ==> anything can be before and after it
-
-    return query<DB_TPartRow>(SQL_SEARCH, [like, like, like, like]);
-}
+// The lists of the search page and the categories, with their filters, are in search.ts
 
 
 
@@ -211,6 +159,8 @@ export type DB_TPartDetail = DB_TPartRow & {
     description:    null | string;
     datasheet:      null | string;
     alternative_of: null | number;
+    brand:          null | string;                          // 'Texas Instruments',  null ==> we don't know
+    manufacturer:   null | string;
 };
 
 export type DB_TPin = {
@@ -227,15 +177,23 @@ export type DB_TPriceChange = {
     new_price:    number;
 };
 
+export type DB_TLowestPrice = {
+    price:    number;
+    ended_at: null | string;                                // null ==> it still costs that today
+};
+
 type DB_TPartPrice = Omit<DB_TPriceChange, 'name'>;         // everything except the name
 
-/* replace() moves the inner query 2 spaces to the right. */
+/* replace() moves the inner query 2 spaces to the right. The brand and the manufacturer are both companies, so COMPANY is joined twice. */
 export const SQL_PART: string = `
-    SELECT d.*, co.description, co.datasheet, co.alternative_of
+    SELECT d.*, co.description, co.datasheet, co.alternative_of,
+           br.name AS brand, mk.name AS manufacturer
     FROM (
       ${PART_SELECT.replace(/^/gm, '  ')}
     ) AS d
-    JOIN component co ON co.component_id = d.component_id
+    JOIN component co    ON co.component_id = d.component_id
+    LEFT JOIN company br ON br.company_id   = co.brand_id
+    LEFT JOIN company mk ON mk.company_id   = co.manufacturer_id
     WHERE d.component_id = ?
 `;
 
@@ -255,6 +213,22 @@ export const SQL_PRICE_HISTORY: string = `
     ORDER BY changed_at DESC
 `;
 
+/* Every price it ever had is today's price, or the old_price of a change. The change also says when that price ended. */
+export const SQL_LOWEST_PRICE: string = `
+    SELECT price, ended_at
+    FROM (
+      SELECT price, NULL AS ended_at
+      FROM component
+      WHERE component_id = ?
+      UNION ALL
+      SELECT old_price, changed_at
+      FROM price_history
+      WHERE component_id = ?
+    ) AS every_price
+    ORDER BY price, ended_at IS NOT NULL, ended_at DESC
+    LIMIT 1
+`;
+
 /* Parts listed as an alternative to this one, plus the part this one is an alternative to. */
 export const SQL_ALTERNATIVES: string = `
     ${PART_SELECT}
@@ -267,6 +241,7 @@ export function part            (id: number): Promise<undefined | DB_TPartDetail
 export function partImages      (id: number): Promise<string[]>                    { return queryColumn               (SQL_IMAGES,        [id], 'image'); }
 export function partPins        (id: number): Promise<DB_TPin[]>                   { return query<DB_TPin>            (SQL_PINS,          [id]);          }
 export function partPriceHistory(id: number): Promise<DB_TPartPrice[]>             { return query<DB_TPartPrice>      (SQL_PRICE_HISTORY, [id]);          }
+export function partLowestPrice (id: number): Promise<DB_TLowestPrice>             { return queryOne<DB_TLowestPrice>(SQL_LOWEST_PRICE,  [id, id]);      }
 export function partAlternatives(id: number): Promise<DB_TPartRow[]>               { return query<DB_TPartRow>        (SQL_ALTERNATIVES,  [id, id]);      }
 
 
@@ -278,6 +253,12 @@ export function partAlternatives(id: number): Promise<DB_TPartRow[]>            
 export type DB_TTotals = {
     parts:      number;
     categories: number;
+};
+
+export type DB_TBestSeller = {
+    component_id: number;
+    name:         string;
+    sold:         number;
 };
 
 export const SQL_RECENT_PRICE_CHANGES: string = `
@@ -300,6 +281,19 @@ export const SQL_LOW_STOCK: string = `
     ORDER BY co.stock_qty, co.name
 `;
 
+/* Cancelled orders don't count, those parts went back on the shelf. */
+export const SQL_BEST_SELLERS: string = `
+    SELECT co.component_id, co.name, SUM(oi.quantity) AS sold
+    FROM order_item oi
+    JOIN orders o     ON o.order_id = oi.order_id
+    JOIN component co ON co.component_id = oi.component_id
+    WHERE o.status <> 'cancelled'
+    GROUP BY co.component_id, co.name
+    ORDER BY sold DESC, co.name
+    LIMIT 5
+`;
+
+export function bestSellers       (): Promise<DB_TBestSeller[]>   { return query<DB_TBestSeller> (SQL_BEST_SELLERS);         }
 export function lowStock          (): Promise<DB_TPartRow[]>      { return query<DB_TPartRow>    (SQL_LOW_STOCK);            }
 export function recentPriceChanges(): Promise<DB_TPriceChange[]>  { return query<DB_TPriceChange>(SQL_RECENT_PRICE_CHANGES); }
 export function totals            (): Promise<DB_TTotals>         { return queryOne<DB_TTotals>  (SQL_TOTALS, []);           }

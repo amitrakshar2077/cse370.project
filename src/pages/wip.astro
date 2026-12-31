@@ -1,15 +1,36 @@
 ---
-// The to-do list. Everything it needs is in src/pages.wip/.
-import Todo from '../pages.wip/Todo.astro';
-import { canEdit, change } from '../pages.wip/todo';
+import Todo                 from '../pages.wip/Todo.astro';
+import { canEdit, change }  from '../pages.wip/todo';
 
-const editable = canEdit(Astro.request, Astro.clientAddress);
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /wip:  the to-do list                                │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * Only this file has to be in pages/, because Astro makes the address from its name. All the rest is in src/pages.wip/
+ *
+ * A tick on the page comes back here as a form (POST), and change() writes it into todo.md.
+ * The page's own script sends the header x-wip with it. It only needs to know if that worked, and gets the new list by itself.
+ * A browser without scripts needs a real page as the answer, so we send it back to /wip.
+ */
+
+
+const editable: boolean = canEdit(Astro.request, Astro.clientAddress);
+
 if (Astro.request.method === 'POST') {
-  if (!editable) return new Response('This list can only be changed on the computer that runs the dev server.', { status: 403 });
-  const refused = await change(await Astro.request.formData());
-  // The page's own script fetches the list afterwards; without it the browser needs a page to show.
-  if (Astro.request.headers.has('x-wip')) return refused ? new Response(refused, { status: 409 }) : new Response(null, { status: 204 });
-  return Astro.redirect('/wip', 303);
+    if (!editable) return new Response('This list can only be changed on the computer that runs the dev server.', { status: 403 });
+
+    const refused:     void | string = await change(await Astro.request.formData());        // why it didn't work. Nothing ==> it worked
+    const from_script: boolean       = Astro.request.headers.has('x-wip');
+
+    if (from_script && refused) return new Response(refused, { status: 409 });
+    if (from_script)            return new Response(null,    { status: 204 });          // 204 ==> it worked, and there's nothing to show
+    return                             Astro.redirect('/wip', 303);
 }
 ---
 

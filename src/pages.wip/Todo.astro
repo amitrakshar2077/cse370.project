@@ -10,7 +10,7 @@ import './open.css';
 import ScrollBar from './ScrollBar.astro';
 import Sheet from './Sheet.astro';
 import ThemeSwitch from './ThemeSwitch.astro';
-import { dueText, groups, settings } from './todo';
+import { dueText, groups, settings, type Item } from './todo';
 
 // How finished things work: notes/*.mdx, which can use Astro components. In the order of `order`.
 // Each needs `export const partial = true`: this folder's name starts with "pages", so Astro takes the notes for pages and puts a <meta> in front, which breaks the CSS.
@@ -26,6 +26,8 @@ const isOpen = (title: string) => editable && !look.closed.includes(title);
 const full = !editable || !look.compact;
 const slim = !editable || (look.slim ?? true);
 const undrawn = 'Not in the EER or the Schema yet';
+// Those steps are highlighted, and the heading above them has the key: "not in EER" in the same pen.
+const hasUndrawn = (items: Item[]) => items.some((i) => i.steps.some((s) => s.undrawn));
 const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
 ---
 
@@ -63,7 +65,7 @@ const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
       <div id="list">
         {list.groups.map((g) => (
           <section class:list={g.name === 'Done' ? 'done' : ['open', g.name.split(' ')[0].toLowerCase()]}>
-            <h2 style={`--vt: wip-${g.name.replaceAll(' ', '-')}`}>{editable && g.name === 'Now' ? <button type="button" id="switch" popovertarget="pick" title="Work on something else">Now</button> : g.name}{editable && g.name === 'Done' && <button type="button" id="tagging" aria-pressed="false"><span class="when-off">Who worked on it?</span><span class="when-on">Done tagging</span></button>}{(g.name === 'Done' || g.name === 'Can start too') && <button type="button" class="compact" title="Show only the titles">Compact</button>}</h2>
+            <h2 style={`--vt: wip-${g.name.replaceAll(' ', '-')}`}>{editable && g.name === 'Now' ? <button type="button" id="switch" popovertarget="pick" title="Work on something else">Now</button> : g.name}{g.name !== 'Now' && hasUndrawn(g.items) && <em class="undrawn key" title={undrawn}>not in EER</em>}{editable && g.name === 'Done' && <button type="button" id="tagging" aria-pressed="false"><span class="when-off">Who worked on it?</span><span class="when-on">Done tagging</span></button>}{(g.name === 'Done' || g.name === 'Can start too') && <button type="button" class="compact" title="Show only the titles">Compact</button>}</h2>
             {editable && g.name === 'Now' && (
               <div id="pick" popover>
                 <p>What are we working on?</p>
@@ -111,6 +113,7 @@ const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
                 {g.name !== 'Done' && (
                   <Fragment>
                   <small>
+                    {g.name === 'Now' && hasUndrawn(g.items) && <em class="undrawn key" title={undrawn}>not in EER</em>}
                     {(item.due || editable) && (
                       <span class:list={['due', !item.due && 'none', item.due && dueText(item.due).soon && 'soon']}>
                         {item.due ? dueText(item.due).text : '+ due date'}
@@ -128,8 +131,8 @@ const color = (name: string) => `--c: var(--p${list.team.indexOf(name) % 7})`;
                   {item.steps.map((s) => (
                     <li>
                       {editable
-                        ? <button class="step" role="checkbox" aria-checked={String(s.done)} name="toggle" value={s.text} title="Right-click to edit"><span class="words">{s.words}</span>{s.undrawn && ' '}{s.undrawn && <em class="undrawn" title={`${undrawn}. Drawn? Right-click and take [EER] off`}>not in EER</em>}</button>
-                        : <span class="step" data-done={String(s.done)}><span class="words">{s.words}</span>{s.undrawn && ' '}{s.undrawn && <em class="undrawn" title={undrawn}>not in EER</em>}{s.done && <span class="sr"> (done)</span>}</span>}
+                        ? <button class="step" role="checkbox" aria-checked={String(s.done)} name="toggle" value={s.text} title="Right-click to edit"><span class={s.undrawn ? 'undrawn' : undefined} title={s.undrawn ? `${undrawn}. Drawn? Right-click and take [EER] off` : undefined}><span class="words">{s.words}</span></span>{s.undrawn && <span class="sr"> (not in EER)</span>}</button>
+                        : <span class="step" data-done={String(s.done)}><span class={s.undrawn ? 'undrawn' : undefined} title={s.undrawn ? undrawn : undefined}><span class="words">{s.words}</span></span>{s.undrawn && <span class="sr"> (not in EER)</span>}{s.done && <span class="sr"> (done)</span>}</span>}
                     </li>
                   ))}
                   {editable && g.name !== 'Done' && (

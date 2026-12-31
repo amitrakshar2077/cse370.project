@@ -1,306 +1,463 @@
 ---
-import Base from '../layouts/Base.astro';
-import Quantity from '../components/Quantity.astro';
-import SqlNote from '../components/SqlNote.astro';
-import { text, whole } from '../lib/forms';
-import { stock, taka } from '../lib/format';
-import { appliedVoucher, dropVoucher, keepVoucher } from '../lib/voucher';
-import {
-  cartDiscount, cartItems, cartTotal, findVoucher, removeFromCart, setCartQuantity,
-  SQL_CART_DISCOUNT, SQL_CART_ITEMS, SQL_CART_REMOVE, SQL_CART_STOCK, SQL_CART_TOTAL, SQL_CART_UPDATE, SQL_VOUCHER,
-} from '../sql.queries';
+import type { DB_TActor, DB_TCartItem, DB_TVoucher }                                    from '../sql.queries';          // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { VOUCHER_TApplied }                                                        from '../lib/voucher';
 
-const actor = Astro.locals.actor;
-if (!actor) return Astro.redirect('/login?next=/cart');
-const isCustomer = actor.is_customer;
+import Base                                                                             from '../layouts/Base.astro';
+import Quantity                                                                         from '../components/Quantity.astro';
+import SqlNote                                                                          from '../components/SqlNote.astro';
 
-let error = '';
-let voucherError = '';
-let typedCode = '';
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  const action = text(form, 'action', 20);
-  const componentId = whole(form, 'component_id');
-  const quantity = whole(form, 'quantity');
-  if (!isCustomer) {
-    Astro.response.status = 403;
-  } else if (action === 'voucher') {
-    typedCode = text(form, 'code', 30).toUpperCase();
-    const found = typedCode ? await findVoucher(typedCode) : undefined;
-    if (found && !found.expired) {
-      keepVoucher(Astro, found.code);
-      return Astro.redirect('/cart', 303);
-    }
-    Astro.response.status = 400;
-    voucherError = !typedCode ? 'Type a voucher code first.'
-      : found ? `The voucher ${found.code} has expired.`
-      : `There is no voucher ${typedCode}.`;
-  } else if (action === 'voucher-remove') {
-    dropVoucher(Astro);
-    return Astro.redirect('/cart', 303);
-  } else if (action === 'remove' && componentId !== null) {
-    await removeFromCart(actor.user_id, componentId);
-    return Astro.redirect('/cart?done=removed', 303);
-  } else if (action === 'update' && componentId !== null && quantity !== null && quantity > 0) {
-    const left = await setCartQuantity(actor.user_id, componentId, quantity);
-    if (left === null) return Astro.redirect('/cart', 303);
-    Astro.response.status = 409;
-    error = left > 0 ? `Only ${left} in stock, so the quantity wasn’t changed.` : 'That part is out of stock, so the quantity wasn’t changed.';
-  } else {
-    Astro.response.status = 400;
-    error = 'The quantity must be a whole number, 1 or more.';
-  }
+import { cartDiscount, cartItems, cartTotal, findVoucher }                              from '../sql.queries';
+import { removeFromCart, setCartQuantity }                                              from '../sql.queries';
+import { SQL_CART_DISCOUNT, SQL_CART_ITEMS, SQL_CART_REMOVE, SQL_CART_STOCK }           from '../sql.queries';
+import { SQL_CART_TOTAL, SQL_CART_UPDATE, SQL_VOUCHER }                                 from '../sql.queries';
+import { appliedVoucher, dropVoucher, keepVoucher }                                     from '../lib/voucher';
+import { stock, taka }                                                                  from '../lib/format';
+import { text, whole }                                                                  from '../lib/forms';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /cart:  the parts, a voucher and the total           │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * Every button on this page sends a form, and "action" says what it is for:
+ *      update              another quantity for one part
+ *      remove              take one part out
+ *      voucher             a voucher code. It isn't saved in the cart, only in a cookie
+ *      voucher-remove
+ *
+ * With scripts, there is no Update button. The script at the bottom sends that same form by itself, shortly after the last click.
+ * Then it takes the cart out of the answer, and puts it in place of the old one. So the page never reloads.
+ *
+ * Nothing is reserved for you. The checkout looks at the stock again.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+/* In whole paisa, because 0.1 + 0.2 isn't 0.3 for a computer. */
+function taka_subtract(a: number, b: number): number { return (Math.round(a * 100) - Math.round(b * 100)) / 100; }
+
+/* Why the voucher can't be used.  undefined ==> there's no such code. */
+function voucher_refusal(code: string, found: undefined | DB_TVoucher): string
+{
+    if (code === '')         return 'Type a voucher code first.';
+    if (found === undefined) return `There is no voucher ${code}.`;
+    return                          `The voucher ${found.code} has expired.`;
 }
 
-const [items, total] = isCustomer
-  ? await Promise.all([cartItems(actor.user_id), cartTotal(actor.user_id)])
-  : [[], 0];
+function quantity_refusal(left: number): string
+{
+    if (left > 0) return `Only ${left} in stock, so the quantity wasn’t changed.`;
+    else          return 'That part is out of stock, so the quantity wasn’t changed.';
+}
 
-const { voucher, problem } = isCustomer ? await appliedVoucher(Astro) : {};
-voucherError ||= problem ?? '';
-const moneyOff = voucher ? await cartDiscount(actor.user_id, voucher.code) : 0;
-const done = Astro.url.searchParams.get('done');
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Cart Page
+
+const actor: null | DB_TActor = Astro.locals.actor;
+if (actor === null) return Astro.redirect('/login?next=/cart');
+
+let error:         string = '';
+let error_voucher: string = '';
+let typed_code:    string = '';                             // what was typed, so a mistake doesn't empty the box
+
+if (Astro.request.method === 'POST') {
+    const form:         FormData      = await Astro.request.formData();
+    const action:       string        = text(form, 'action', 20);
+    const component_id: null | number = whole(form, 'component_id');
+    const quantity:     null | number = whole(form, 'quantity');
+
+    if (!actor.is_customer) {
+        Astro.response.status = 403;
+    }
+    else if (action === 'voucher') {
+        typed_code = text(form, 'code', 30).toUpperCase();
+
+        const found: undefined | DB_TVoucher = (typed_code === '') ? undefined : await findVoucher(typed_code);
+        if (found !== undefined && !found.expired) {
+            keepVoucher(Astro, found.code);
+            return Astro.redirect('/cart', 303);
+        }
+        Astro.response.status = 400;
+        error_voucher = voucher_refusal(typed_code, found);
+    }
+    else if (action === 'voucher-remove') {
+        dropVoucher(Astro);
+        return Astro.redirect('/cart', 303);
+    }
+    else if (action === 'remove' && component_id !== null) {
+        await removeFromCart(actor.user_id, component_id);
+        return Astro.redirect('/cart?done=removed', 303);
+    }
+    else if (action === 'update' && component_id !== null && quantity !== null && quantity > 0) {
+        const left: null | number = await setCartQuantity(actor.user_id, component_id, quantity);
+        if (left === null) return Astro.redirect('/cart', 303);                         // null ==> it worked
+
+        Astro.response.status = 409;
+        error = quantity_refusal(left);
+    }
+    else {
+        Astro.response.status = 400;
+        error = 'The quantity must be a whole number, 1 or more.';
+    }
+}
+
+let data:    [DB_TCartItem[], number] = [[], 0];            // only customers have a cart
+let applied: VOUCHER_TApplied         = {};
+if (actor.is_customer) {
+    data    = await Promise.all([cartItems(actor.user_id), cartTotal(actor.user_id)]);
+    applied = await appliedVoucher(Astro);
+}
+const [items, parts_total]: [DB_TCartItem[], number] = data;
+const voucher:              undefined | DB_TVoucher  = applied.voucher;
+if (error_voucher === '') error_voucher = applied.problem ?? '';                        // like when the code has expired since yesterday
+
+const money_off: number  = (voucher === undefined) ? 0 : await cartDiscount(actor.user_id, voucher.code);
+const total:     number  = taka_subtract(parts_total, money_off);
+const removed:   boolean = (error === '') && Astro.url.searchParams.get('done') === 'removed';
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'The parts in your cart, at today’s prices',           sql: SQL_CART_ITEMS },
+    { label: 'The total',                                           sql: SQL_CART_TOTAL },
+    { label: 'Look up a voucher code',                              sql: SQL_VOUCHER },
+    { label: 'What the voucher takes off',                          sql: SQL_CART_DISCOUNT },
+    { label: 'Before a quantity changes: how many are in stock',    sql: SQL_CART_STOCK },
+    { label: 'Update a quantity',                                   sql: SQL_CART_UPDATE },
+    { label: 'Remove a part',                                       sql: SQL_CART_REMOVE },
+];
 ---
 
 <Base title="Your cart">
-  <h1 class="tape page-title">Your cart</h1>
+    <h1 class="tape page-title">Your cart</h1>
 
-  <p id="saved" class="visually-hidden" role="status"></p>
-  <div id="cart">
-  {error && <p class="flash error" role="alert">{error}</p>}
-  {!error && done === 'removed' && <p class="flash" role="status">Removed from your cart.</p>}
+    <p id="saved" class="visually-hidden" role="status"></p>
+    <div id="cart">
+    {error && <p class="flash error" role="alert">{error}</p>}
+    {removed && <p class="flash" role="status">Removed from your cart.</p>}
 
-  {!isCustomer ? (
-    <p class="empty">Only customer accounts have a cart.</p>
-  ) : items.length === 0 ? (
-    <p class="empty">Your cart is empty. <a href="/">Browse the drawers</a>.</p>
-  ) : (
-    <>
-      <div class="table-wrap">
-        <table>
-          <caption class="visually-hidden">Parts in your cart</caption>
-          <thead>
-            <tr>
-              <th scope="col">Part</th>
-              <th scope="col" class="num">Price</th>
-              <th scope="col">Quantity</th>
-              <th scope="col" class="num">Subtotal</th>
-              <th scope="col"><span class="visually-hidden">Remove</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((i) => {
-              const s = stock(i.stock_qty);
-              return (
-                <tr>
-                  <td>
-                    <a class="part" href={`/component/${i.component_id}`}>{i.name}</a>
-                    {/* Stock can drop after the part went into the cart. */}
-                    <span class="each">{taka(i.price)} each</span>
-                    {i.quantity > i.stock_qty && <span class="stock short" data-level="out">{s.text}</span>}
-                  </td>
-                  <td class="num">{taka(i.price)}</td>
-                  <td>
-                    <form method="post" action="/cart" class="qty-form" data-auto data-id={i.component_id} data-price={i.price}>
-                      <input type="hidden" name="component_id" value={i.component_id} />
-                      <Quantity label={`Quantity of ${i.name}`} max={Math.max(1, i.stock_qty)} value={i.quantity} />
-                      <button class="btn plain" type="submit" name="action" value="update" aria-label={`Update quantity of ${i.name}`}>Update</button>
-                    </form>
-                  </td>
-                  <td class="num"><strong data-subtotal>{taka(i.subtotal)}</strong></td>
-                  <td>
-                    <form method="post" action="/cart" class="inline-form">
-                      <input type="hidden" name="component_id" value={i.component_id} />
-                      <button class="btn danger" type="submit" name="action" value="remove" aria-label={`Remove ${i.name}`}>Remove</button>
-                    </form>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <div class="sum">
-        <form method="post" action="/cart" class="voucher">
-          {voucher ? (
-            <>
-              <span>Voucher <strong>{voucher.code}</strong>, {voucher.discount}% off</span>
-              <button class="btn plain" type="submit" name="action" value="voucher-remove" aria-label={`Remove voucher ${voucher.code}`}>Remove</button>
-            </>
-          ) : (
-            <>
-              <label for="code">Voucher code</label>
-              <input id="code" name="code" type="text" maxlength="30" required autocomplete="off" autocapitalize="characters" spellcheck="false"
-                value={typedCode} aria-invalid={voucherError ? 'true' : undefined} aria-describedby={voucherError ? 'code-error' : undefined} />
-              <button class="btn plain" type="submit" name="action" value="voucher">Apply</button>
-            </>
-          )}
-          {voucherError && <p id="code-error" class="code-error" role="alert">{voucherError}</p>}
-        </form>
-        <dl class="total" data-discount={voucher?.discount ?? 0}>
-          {voucher && (
-            <>
-              <div><dt>Parts</dt><dd id="items-total">{taka(total)}</dd></div>
-              <div><dt>Voucher</dt><dd>−<span id="money-off">{taka(moneyOff)}</span></dd></div>
-            </>
-          )}
-          <div class="pay"><dt>Total</dt><dd id="total">{taka((Math.round(total * 100) - Math.round(moneyOff * 100)) / 100)}</dd></div>
-        </dl>
-      </div>
-      <p class="next"><span class="muted">Delivery is added at checkout.</span> <a class="btn" id="checkout" href="/cart/checkout">Checkout</a></p>
-    </>
-  )}
-  </div>
+    {!actor.is_customer ? (
+        <p class="empty">Only customer accounts have a cart.</p>
+    ) : items.length === 0 ? (
+        <p class="empty">Your cart is empty. <a href="/">Browse the drawers</a>.</p>
+    ) : (
+        <>
+            <div class="table-wrap">
+                <table>
+                    <caption class="visually-hidden">Parts in your cart</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Part</th>
+                            <th scope="col" class="num">Price</th>
+                            <th scope="col">Quantity</th>
+                            <th scope="col" class="num">Subtotal</th>
+                            <th scope="col"><span class="visually-hidden">Remove</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {items.map((item: DB_TCartItem) => (
+                            <tr>
+                                <td>
+                                    <a class="part" href={`/component/${item.component_id}`}>{item.name}</a>
+                                    {/* Stock can drop after the part went into the cart. */}
+                                    <span class="each">{taka(item.price)} each</span>
+                                    {item.quantity > item.stock_qty && <span class="stock short" data-level="out">{stock(item.stock_qty).text}</span>}
+                                </td>
+                                <td class="num">{taka(item.price)}</td>
+                                <td>
+                                    <form method="post" action="/cart" class="qty-form" data-auto data-id={item.component_id} data-price={item.price}>
+                                        <input type="hidden" name="component_id" value={item.component_id} />
+                                        <Quantity label={`Quantity of ${item.name}`} max={Math.max(1, item.stock_qty)} value={item.quantity} />
+                                        <button class="btn plain" type="submit" name="action" value="update" aria-label={`Update quantity of ${item.name}`}>Update</button>
+                                    </form>
+                                </td>
+                                <td class="num"><strong data-subtotal>{taka(item.subtotal)}</strong></td>
+                                <td>
+                                    <form method="post" action="/cart" class="inline-form">
+                                        <input type="hidden" name="component_id" value={item.component_id} />
+                                        <button class="btn danger" type="submit" name="action" value="remove" aria-label={`Remove ${item.name}`}>Remove</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            <div class="sum">
+                <form method="post" action="/cart" class="voucher">
+                    {voucher ? (
+                        <>
+                            <span>Voucher <strong>{voucher.code}</strong>, {voucher.discount}% off</span>
+                            <button class="btn plain" type="submit" name="action" value="voucher-remove" aria-label={`Remove voucher ${voucher.code}`}>Remove</button>
+                        </>
+                    ) : (
+                        <>
+                            <label for="code">Voucher code</label>
+                            <input id="code" name="code" type="text" maxlength="30" required autocomplete="off" autocapitalize="characters" spellcheck="false"
+                                value={typed_code} aria-invalid={error_voucher ? 'true' : undefined} aria-describedby={error_voucher ? 'code-error' : undefined} />
+                            <button class="btn plain" type="submit" name="action" value="voucher">Apply</button>
+                        </>
+                    )}
+                    {error_voucher && <p id="code-error" class="code-error" role="alert">{error_voucher}</p>}
+                </form>
+                <dl class="total" data-discount={voucher?.discount ?? 0}>
+                    {voucher && (
+                        <>
+                            <div><dt>Parts</dt><dd id="items-total">{taka(parts_total)}</dd></div>
+                            <div><dt>Voucher</dt><dd>−<span id="money-off">{taka(money_off)}</span></dd></div>
+                        </>
+                    )}
+                    <div class="pay"><dt>Total</dt><dd id="total">{taka(total)}</dd></div>
+                </dl>
+            </div>
+            <p class="next"><span class="muted">Delivery is added at checkout.</span> <a class="btn" id="checkout" href="/cart/checkout">Checkout</a></p>
+        </>
+    )}
+    </div>
 
-  <SqlNote statements={[
-    { label: 'The parts in your cart, at today’s prices', sql: SQL_CART_ITEMS },
-    { label: 'The total', sql: SQL_CART_TOTAL },
-    { label: 'Look up a voucher code', sql: SQL_VOUCHER },
-    { label: 'What the voucher takes off', sql: SQL_CART_DISCOUNT },
-    { label: 'Before a quantity changes: how many are in stock', sql: SQL_CART_STOCK },
-    { label: 'Update a quantity', sql: SQL_CART_UPDATE },
-    { label: 'Remove a part', sql: SQL_CART_REMOVE },
-  ]} />
+    <SqlNote statements={statements} />
 </Base>
 
 <style>
-  .table-wrap, .empty { margin-top: 1.5rem; }
-  .table-wrap { position: relative; } /* keeps the hidden labels inside the scroll box */
-  td { vertical-align: middle; }
-  td:first-child { min-width: 12rem; }
-  .part { font-weight: 650; }
-  .each { display: none; font-size: var(--fs-small); color: var(--ink-soft); }
-  .short { display: block; font-size: var(--fs-small); }
-  .qty-form { display: flex; gap: 0.4rem; margin: 0; }
-  .qty-form .btn { padding: 0.25rem 0.7rem; }
-  @media (scripting: enabled) { .qty-form .btn { display: none; } } /* changes save themselves */
-  .sum { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem 2rem; margin-top: 1.25rem; }
-  .voucher { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
-  .voucher label { font-weight: 650; }
-  .voucher input { font: inherit; width: 11rem; padding: 0.25rem 0.5rem; text-transform: uppercase; color: var(--ink); background: var(--face); border: 1px solid var(--ink-soft); }
-  .voucher .btn { padding: 0.25rem 0.7rem; }
-  .code-error { flex-basis: 100%; margin: 0; color: var(--out); font-weight: 650; }
-  .total { margin: 0 0 0 auto; }
-  .total div { display: flex; justify-content: space-between; gap: 1.5rem; }
-  .total dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  .total .pay { font-size: var(--fs-h3); }
-  .pay dd { font-weight: 800; }
-  .next { margin: 1rem 0 0 auto; width: fit-content; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.5rem 1rem; }
+    .table-wrap, .empty { margin-top: 1.5rem; }
+    .table-wrap         { position: relative; }             /* keeps the hidden labels inside the scroll box */
+    td                  { vertical-align: middle; }
+    td:first-child      { min-width: 12rem; }
+    .part               { font-weight: 650; }
+    .each               { display: none; font-size: var(--fs-small); color: var(--ink-soft); }
+    .short              { display: block; font-size: var(--fs-small); }
+    .qty-form           { display: flex; gap: 0.4rem; margin: 0; }
+    .qty-form .btn      { padding: 0.25rem 0.7rem; }
+    @media (scripting: enabled) { .qty-form .btn { display: none; } }                   /* changes save themselves */
 
-  /* Phones: each part becomes a block, name and subtotal above its buttons, so nothing is off to the side. */
-  @media (max-width: 640px) {
-    table, tbody { display: block; }
-    thead, td:nth-child(2) { display: none; }
-    tr { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.6rem; padding: 0.8rem 0.9rem; }
-    tr + tr { border-top: 1px solid var(--steel); }
-    td { padding: 0; border: 0; }
-    .each { display: block; }
-    td:first-child { min-width: 0; }
-    td:nth-child(4) { grid-area: 1 / 2; }
-  }
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Voucher and total */
+
+    .sum            { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem 2rem; margin-top: 1.25rem; }
+    .voucher        { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; }
+    .voucher label  { font-weight: 650; }
+    .voucher input  { font: inherit; width: 11rem; padding: 0.25rem 0.5rem; text-transform: uppercase; color: var(--ink); background: var(--face); border: 1px solid var(--ink-soft); }
+    .voucher .btn   { padding: 0.25rem 0.7rem; }
+    .code-error     { flex-basis: 100%; margin: 0; color: var(--out); font-weight: 650; }
+    .total          { margin: 0 0 0 auto; }
+    .total div      { display: flex; justify-content: space-between; gap: 1.5rem; }
+    .total dd       { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+    .total .pay     { font-size: var(--fs-h3); }
+    .pay dd         { font-weight: 800; }
+    .next           { margin: 1rem 0 0 auto; width: fit-content; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.5rem 1rem; }
+
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Phones */
+
+    /* Each part becomes a block, name and subtotal above its buttons, so nothing is off to the side. */
+    @media (max-width: 640px) {
+        table, tbody           { display: block; }
+        thead, td:nth-child(2) { display: none; }
+        tr                     { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.6rem; padding: 0.8rem 0.9rem; }
+        tr + tr                { border-top: 1px solid var(--steel); }
+        td                     { padding: 0; border: 0; }
+        .each                  { display: block; }
+        td:first-child         { min-width: 0; }
+        td:nth-child(4)        { grid-area: 1 / 2; }
+    }
 </style>
 
 <script>
-  // A changed quantity is saved shortly after the last click, by sending the same form as the Update button.
-  // The answer is the whole page; its cart, total and header count replace the ones on screen.
-  import { taka } from '../lib/format';
+    import { taka }  from '../lib/format';
 
-  // Subtotals and the total follow the boxes at once. The saved answer then replaces them with the database's numbers.
-  document.addEventListener('input', recount);
-  document.addEventListener('change', recount);
-  function recount(e: Event) {
-    if (!(e.target as Element).closest('form[data-auto]')) return;
-    let total = 0;
-    document.querySelectorAll<HTMLFormElement>('form[data-auto]').forEach((form) => {
-      const quantity = Math.max(0, Math.trunc(Number(form.querySelector<HTMLInputElement>('[name="quantity"]')!.value)) || 0);
-      const paisa = Math.round(Number(form.dataset.price) * 100) * quantity; // whole paisa, so sums stay exact
-      form.closest('tr')!.querySelector('[data-subtotal]')!.textContent = taka(paisa / 100);
-      total += paisa;
-    });
-    // The same rounding as SQL_CART_DISCOUNT: to the nearest paisa.
-    const percent = Number(document.querySelector<HTMLElement>('[data-discount]')!.dataset.discount);
-    const off = Math.round((total * Math.round(percent * 100)) / 10000);
-    const show = (id: string, paisa: number) => {
-      const el = document.querySelector(id);
-      if (el) el.textContent = taka(paisa / 100);
-    };
-    show('#items-total', total);
-    show('#money-off', off);
-    show('#total', total - off);
-  }
+    /*
+     * A changed quantity is saved by itself, by sending the same form as the Update button.
+     *
+     * 1. recount() shows the new subtotals and the total at once, without asking the server.
+     * 2. 350 ms after the last click, send() puts the form in the queue. Only one is on its way at a time.
+     * 3. save() gets the whole page as the answer. Its cart, total and header count replace the ones on the screen,
+     *    so in the end you always see the numbers of the database.
+     *
+     * The listeners are on the document and not on the cart, because the cart gets replaced again and again.
+     */
 
-  const timers = new Map<string, number>();
-  const unsaved = new Map<string, URLSearchParams>();
-  let queue = Promise.resolve();
-  let waiting = 0;
 
-  async function save(id: string, body: URLSearchParams) {
-    try {
-      const res = await fetch('/cart', { method: 'POST', body });
-      const page = new DOMParser().parseFromString(await res.text(), 'text/html');
-      const fresh = page.querySelector('#cart');
-      if (!fresh) return location.reload(); // logged out in the meantime, or a server error
-      // More clicks came in while this was on its way: their answer will be newer.
-      if (waiting > 1 || timers.size > 0) return;
+    // ══════════════════════════════════════════════
+    // MARK: - What isn't saved yet
 
-      const hadFocus = document.activeElement?.closest(`form[data-auto][data-id="${id}"]`);
-      // A voucher code being typed stays in its box.
-      const typing = document.querySelector<HTMLInputElement>('#code');
-      const typingFocus = typing !== null && document.activeElement === typing;
-      document.querySelector('#cart')!.replaceWith(fresh);
-      const code = fresh.querySelector<HTMLInputElement>('#code');
-      if (typing && code) {
-        code.value = typing.value;
-        if (typingFocus) code.focus({ preventScroll: true });
-      }
-      const count = page.querySelector('#cart-count')?.textContent;
-      if (count) document.querySelector('#cart-count')!.textContent = count;
-      if (hadFocus) fresh.querySelector<HTMLElement>(`form[data-id="${id}"] [name="quantity"]`)?.focus({ preventScroll: true });
-      const total = fresh.querySelector('#total')?.textContent;
-      document.querySelector('#saved')!.textContent = total ? `Saved. Total ${total}` : '';
-    } catch {
-      location.reload(); // offline: show what is really saved
-    } finally {
-      waiting--;
+    const SAVE_AFTER_MS: number = 350;
+
+    const timers:  Map<string, number>          = new Map();            // component_id ==> its running timer
+    const unsaved: Map<string, URLSearchParams> = new Map();            // component_id ==> the form to send
+    let   queue:   Promise<void>                = Promise.resolve();
+    let   waiting: number                       = 0;                    // how many are in the queue, with the one on its way
+
+
+    // ══════════════════════════════════════════════
+    // MARK: - Helpers
+
+    /* The quantity form that something happened in.  null ==> it was somewhere else on the page. */
+    function form_of(e: Event): null | HTMLFormElement { return (e.target as Element).closest<HTMLFormElement>('form[data-auto]'); }
+
+    function paisa_show(selector: string, paisa: number): void
+    {
+        const element: null | Element = document.querySelector(selector);
+        if (element !== null) element.textContent = taka(paisa / 100);
     }
-  }
 
-  document.addEventListener('change', (e) => {
-    const form = (e.target as Element).closest<HTMLFormElement>('form[data-auto]');
-    if (!form) return;
-    const id = form.dataset.id!;
-    const body = new URLSearchParams(new FormData(form) as unknown as Record<string, string>);
-    body.set('action', 'update');
-    unsaved.set(id, body);
-    clearTimeout(timers.get(id));
-    timers.set(id, window.setTimeout(() => send(id), 350));
-  });
-  function send(id: string) {
-    const body = unsaved.get(id)!;
-    clearTimeout(timers.get(id));
-    timers.delete(id);
-    unsaved.delete(id);
-    waiting++;
-    queue = queue.then(() => save(id, body));
-  }
-  // Checkout right after a click: save first, so it opens with the new quantities. If one is refused, stay and show why.
-  document.addEventListener('click', async (e) => {
-    const link = (e.target as Element).closest<HTMLAnchorElement>('#checkout');
-    if (!link || e.ctrlKey || e.metaKey || e.shiftKey || (timers.size === 0 && waiting === 0)) return;
-    e.preventDefault();
-    [...unsaved.keys()].forEach(send);
-    await queue;
-    if (!document.querySelector('#cart .flash.error')) location.href = link.href;
-  });
-  // Leaving right after a click: send what hasn't been saved yet.
-  addEventListener('pagehide', () => {
-    timers.forEach((timer) => clearTimeout(timer));
-    timers.clear();
-    unsaved.forEach((body) => navigator.sendBeacon('/cart', body));
-    unsaved.clear();
-  });
-  // Enter in the box: the change above already saves it.
-  document.addEventListener('submit', (e) => {
-    if ((e.target as Element).matches('form[data-auto]')) e.preventDefault();
-  });
+    function recount(e: Event): void
+    {
+        if (form_of(e) === null) return;
+
+        let total: number = 0;                              // in whole paisa, so sums stay exact
+        for (const form of document.querySelectorAll<HTMLFormElement>('form[data-auto]')) {
+            const typed:    string = form.querySelector<HTMLInputElement>('[name="quantity"]')!.value;
+            const quantity: number = Math.max(0, Math.trunc(Number(typed)) || 0);
+            const paisa:    number = Math.round(Number(form.dataset.price) * 100) * quantity;
+
+            form.closest('tr')!.querySelector('[data-subtotal]')!.textContent = taka(paisa / 100);
+            total += paisa;
+        }
+
+        /* The same rounding as SQL_CART_DISCOUNT: to the nearest paisa. */
+        const percent:   number = Number(document.querySelector<HTMLElement>('[data-discount]')!.dataset.discount);
+        const money_off: number = Math.round((total * Math.round(percent * 100)) / 10000);
+
+        paisa_show('#items-total', total);
+        paisa_show('#money-off',   money_off);
+        paisa_show('#total',       total - money_off);
+    }
+
+
+    // ══════════════════════════════════════════════
+    // MARK: - Saving
+
+    /* Puts the cart of the answer into this page. What you are typing, and where the cursor is, stays the same. */
+    function cart_replace(id: string, page: Document, cart_new: Element): void
+    {
+        const had_focus:      boolean                 = Boolean(document.activeElement?.closest(`form[data-auto][data-id="${id}"]`));
+        const code_old:       null | HTMLInputElement = document.querySelector<HTMLInputElement>('#code');          // the voucher box
+        const code_had_focus: boolean                 = (code_old !== null && document.activeElement === code_old);
+
+        document.querySelector('#cart')!.replaceWith(cart_new);
+
+        const code_new: null | HTMLInputElement = cart_new.querySelector<HTMLInputElement>('#code');
+        if (code_old !== null && code_new !== null) {
+            code_new.value = code_old.value;
+            if (code_had_focus) code_new.focus({ preventScroll: true });
+        }
+
+        const count: undefined | null | string = page.querySelector('#cart-count')?.textContent;                    // in the header
+        if (count) document.querySelector('#cart-count')!.textContent = count;
+        if (had_focus) cart_new.querySelector<HTMLElement>(`form[data-id="${id}"] [name="quantity"]`)?.focus({ preventScroll: true });
+
+        const total: undefined | null | string = cart_new.querySelector('#total')?.textContent;                     // for screen readers
+        document.querySelector('#saved')!.textContent = total ? `Saved. Total ${total}` : '';
+    }
+
+    async function save(id: string, body: URLSearchParams): Promise<void>
+    {
+        try {
+            const answer:   Response       = await fetch('/cart', { method: 'POST', body: body });
+            const page:     Document       = new DOMParser().parseFromString(await answer.text(), 'text/html');
+            const cart_new: null | Element = page.querySelector('#cart');
+
+            if (cart_new === null) return location.reload();                            // logged out in the meantime, or a server error
+            if (waiting > 1 || timers.size > 0) return;                                 // more clicks came in while this was on its way, their answer will be newer
+
+            cart_replace(id, page, cart_new);
+        }
+        catch {
+            location.reload();                              // offline: show what is really saved
+        }
+        finally {
+            waiting--;
+        }
+    }
+
+    async function save_after(previous: Promise<void>, id: string, body: URLSearchParams): Promise<void>
+    {
+        await previous;
+        await save(id, body);
+    }
+
+    function send(id: string): void
+    {
+        const body: URLSearchParams = unsaved.get(id)!;
+
+        clearTimeout(timers.get(id));
+        timers.delete(id);
+        unsaved.delete(id);
+
+        waiting++;
+        queue = save_after(queue, id, body);
+    }
+
+
+    // ══════════════════════════════════════════════
+    // MARK: - Events
+
+    function on_change(e: Event): void
+    {
+        const form: null | HTMLFormElement = form_of(e);
+        if (form === null) return;
+
+        const id:   string          = form.dataset.id!;
+        const body: URLSearchParams = new URLSearchParams(new FormData(form) as unknown as Record<string, string>);
+        body.set('action', 'update');
+
+        unsaved.set(id, body);
+        clearTimeout(timers.get(id));                       // another click ==> start waiting again
+        timers.set(id, window.setTimeout(send, SAVE_AFTER_MS, id));
+    }
+
+    /* Checkout right after a click: save first, so it opens with the new quantities. If one is refused, stay and show why. */
+    async function on_click(e: MouseEvent): Promise<void>
+    {
+        const link:         null | HTMLAnchorElement = (e.target as Element).closest<HTMLAnchorElement>('#checkout');
+        const is_new_tab:   boolean                  = e.ctrlKey || e.metaKey || e.shiftKey;
+        const is_all_saved: boolean                  = (timers.size === 0 && waiting === 0);
+        if (link === null || is_new_tab || is_all_saved) return;
+
+        e.preventDefault();
+        for (const id of [...unsaved.keys()]) send(id);
+        await queue;
+        if (document.querySelector('#cart .flash.error') === null) location.href = link.href;
+    }
+
+    /* Leaving right after a click: send what hasn't been saved yet. A beacon still arrives when the page is already gone. */
+    function on_pagehide(): void
+    {
+        for (const timer of timers.values())  clearTimeout(timer);
+        for (const body  of unsaved.values()) navigator.sendBeacon('/cart', body);
+        timers.clear();
+        unsaved.clear();
+    }
+
+    /* Enter in the box: the change event already saves it. */
+    function on_submit(e: SubmitEvent): void { if ((e.target as Element).matches('form[data-auto]')) e.preventDefault(); }
+
+    document.addEventListener('input',  recount);
+    document.addEventListener('change', recount);
+    document.addEventListener('change', on_change);
+    document.addEventListener('click',  on_click);
+    document.addEventListener('submit', on_submit);
+    addEventListener('pagehide', on_pagehide);
 </script>

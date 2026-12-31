@@ -1,13 +1,29 @@
 ---
-import Base from '../layouts/Base.astro';
+import Base  from '../layouts/Base.astro';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  404:  there is no such page                          │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * Astro shows this for every address that doesn't exist. Our own pages use it too, with Astro.rewrite('/404'),
+ * like when somebody opens /component/999.
+ */
+
+
 Astro.response.status = 404;
 ---
 
 <Base title="Not found">
-  <h1>That drawer doesn’t exist.</h1>
-  <p class="muted msg">The part or category may have been removed, or the link has a typo. <a href="/">Go back to all drawers</a>.</p>
+    <h1>That drawer doesn’t exist.</h1>
+    <p class="muted msg">The part or category may have been removed, or the link has a typo. <a href="/">Go back to all drawers</a>.</p>
 </Base>
 
 <style>
-  h1 { margin-bottom: 0.75rem; }
+    h1 { margin-bottom: 0.75rem; }
 </style>

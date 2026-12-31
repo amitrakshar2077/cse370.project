@@ -1,15 +1,15 @@
 ---
-import type { DB_TCategoryCount, DB_TPartRow, DB_TPriceChange }  from '../sql.queries';
-import type { FORMAT_TStock, FORMAT_TStockLevel }                from '../lib/format';
+import type { DB_TBestSeller, DB_TCategoryCount, DB_TPartRow, DB_TPriceChange }  from '../sql.queries';
+import type { FORMAT_TStock, FORMAT_TStockLevel }                                from '../lib/format';
     // import "type" ==> only the declarations, nothing is loaded while the code runs
 
 import Base     from '../layouts/Base.astro';
 import Drawer   from '../components/Drawer.astro';
 import SqlNote  from '../components/SqlNote.astro';
 
-import { categoryDrawers, lowStock, recentPriceChanges, totals }                                             from '../sql.queries';
-import { sqlCategoryDrawers, SQL_CHILD_NAMES, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS }          from '../sql.queries';
-import { date, stock, taka }                                                                                 from '../lib/format';
+import { bestSellers, categoryDrawers, lowStock, recentPriceChanges, totals }                                       from '../sql.queries';
+import { sqlCategoryDrawers, SQL_BEST_SELLERS, SQL_CHILD_NAMES, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS } from '../sql.queries';
+import { date, stock, taka }                                                                                        from '../lib/format';
 
 
 
@@ -18,10 +18,10 @@ import { date, stock, taka }                                                    
 
 /*
  * ┌───────────────────────────────────────────────────────┐
- * │  HOME PAGE:  drawers, low stock, new prices           │
+ * │  HOME PAGE:  drawers, best sellers, stock, prices     │
  * └───────────────────────────────────────────────────────┘
  *
- * 1. Somebody opens the website. We ask the database for four things, all at the same time.
+ * 1. Somebody opens the website. We ask the database for five things, all at the same time.
  * 2. MakeTable_StockLow() and MakeTable_PriceChanged() turn the rows from the database into the text that we show.
  * 3. The HTML below only draws them.
  *
@@ -37,7 +37,7 @@ type T_Totals = {
     categories: number;
 };
 
-type T_HomeData = [DB_TCategoryCount[], DB_TPartRow[], DB_TPriceChange[], T_Totals];
+type T_HomeData = [DB_TCategoryCount[], DB_TBestSeller[], DB_TPartRow[], DB_TPriceChange[], T_Totals];
 
 type T_Row_StockLow = {
     name:  string;
@@ -106,8 +106,9 @@ function MakeTable_PriceChanged(changes: DB_TPriceChange[]): T_Row_PriceChanged[
 // ══════════════════════════════════════════════
 // MARK: - Actual Home Page
 
-const [drawers, low_parts, price_changes, count]: T_HomeData = await Promise.all([      // all ==> they run together, we wait for the slowest one
+const [drawers, sellers, low_parts, price_changes, count]: T_HomeData = await Promise.all([     // all ==> they run together, we wait for the slowest one
     categoryDrawers(null),                                  // null ==> no parent, so only the top categories
+    bestSellers(),
     lowStock(),
     recentPriceChanges(),
     totals(),
@@ -121,6 +122,7 @@ const statements: T_Statement[] = [
     { label: 'Top-level drawers, with part counts across each subtree (parent_id IS NULL)', sql: sqlCategoryDrawers(true) },
     { label: 'Subcategory names printed on each drawer',                                    sql: SQL_CHILD_NAMES },
     { label: 'Totals',                                                                      sql: SQL_TOTALS },
+    { label: 'Best sellers (every order except the cancelled ones)',                        sql: SQL_BEST_SELLERS },
     { label: 'Running low (the long SELECT also works out each part’s subtype)',            sql: SQL_LOW_STOCK },
     { label: 'Recent price changes',                                                        sql: SQL_RECENT_PRICE_CHANGES },
 ];
@@ -141,6 +143,23 @@ const statements: T_Statement[] = [
     </section>
 
     <div class="lists">
+        <section class="section">
+            <h2>Best sellers</h2>
+            {sellers.length === 0 ? (
+                <p class="muted">Nobody has ordered anything yet.</p>
+            ) : (
+                <ul class="rows panel">
+                    {sellers.map((seller: DB_TBestSeller) => (
+                        <li>
+                            <a href={`/component/${seller.component_id}`}>{seller.name}</a>
+                            <span class="sold">{seller.sold} sold</span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <p class="more"><a href="/search?sort=sold">All parts by sales</a></p>
+        </section>
+
         <section class="section">
             <h2>Running low</h2>
             {low_rows.length === 0 ? (
@@ -206,12 +225,14 @@ const statements: T_Statement[] = [
         gap: 0.75rem;
     }
 
-    /* The two lists below it. */
+    /* The three lists below it. */
     .lists {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-        column-gap: 2rem;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+        column-gap: 1.5rem;
     }
+    .sold { font-weight: 650; white-space: nowrap; }
+    .more { margin-top: 0.6rem; font-size: 0.95rem; }
     .rows {
         list-style: none;
         margin: 0;

@@ -72,7 +72,8 @@
 // Two files must never import from each other, or one of them starts before the other is ready. Only "import type" can go both ways.
 
 export * from './parts';                // categories, parts, the lists on the home page, reviews
-export * from './.subtypes';            // the six kinds of parts, with the table and columns of each
+export * from './search';               // the search page and the lists in the categories: filters, sorting
+export * from './.subtypes';           // the six kinds of parts, with the table and columns of each
 export * from './users';                // accounts, sessions, phone numbers, educators
 export * from './tutorials';            // tutorials, and how their educator changes them
 export * from './projects';             // projects
@@ -83,4 +84,5 @@ export * from './orders';               // orders, shipments, the orders page of
 export * from './checkout';             // placeOrder(): turns the cart into an order
 export * from './tickets';              // refunds and support messages
 
+export * from './companies';            // brands and manufacturers, and the names of all companies
 export * from './staff';                // inventory, editing parts, restocks, suppliers

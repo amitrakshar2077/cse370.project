@@ -1,282 +1,425 @@
 ---
-import Base from '../layouts/Base.astro';
-import OrderSteps from '../components/OrderSteps.astro';
-import SqlNote from '../components/SqlNote.astro';
-import { date, phoneText, taka } from '../lib/format';
-import { parsePhone, text, whole } from '../lib/forms';
-import {
-  addPhone, PHONES_MAX, removePhone, SQL_PHONE_DELETE, SQL_PHONE_INSERT, SQL_PHONES, SQL_USER_LOCK, userPhones,
-  educator, educatorTutorials, SQL_EDUCATOR, SQL_EDUCATOR_TUTORIALS,
-  cancelOrder, courierName, customerOrders, METHODS, rewardPoints, SQL_ORDER_LINES, SQL_ORDERS, SQL_POINTS, SQL_WALLET_BALANCE, walletBalance,
-  SQL_CART_LOCK, SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT, SQL_ORDER_STATUS, SQL_STOCK_RETURN, SQL_WALLET_REFUND,
-} from '../sql.queries';
+import type { DB_TActor, DB_TEducator, DB_TOrder, DB_TOrderLine }                       from '../sql.queries';          // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TOrderStatus, DB_TTicketStatus, DB_TTutorialLink }                     from '../sql.queries';
 
-const actor = Astro.locals.actor;
-if (!actor) return Astro.redirect('/login?next=/account');
+import Base                                                                             from '../layouts/Base.astro';
+import OrderSteps                                                                       from '../components/OrderSteps.astro';
+import SqlNote                                                                          from '../components/SqlNote.astro';
 
-let error = '';
-let phoneError = '';
-let typedPhone = '';
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  if (form.has('remove_phone')) {
-    await removePhone(actor.user_id, text(form, 'remove_phone', 16));
-    return Astro.redirect('/account?phone=removed', 303);
-  }
-  if (form.has('phone')) {
-    typedPhone = text(form, 'phone', 30);
-    const phone = parsePhone(typedPhone);
-    const result = phone && (await addPhone(actor.user_id, phone));
-    if (result === 'ok') return Astro.redirect('/account?phone=added', 303);
-    Astro.response.status = result ? 409 : 400;
-    phoneError = result === 'have' ? 'You already have that number.'
-      : result === 'full' ? `You can save up to ${PHONES_MAX} numbers. Remove one first.`
-      : 'Enter a full phone number, like 01712-345678. For other countries, start with + and the country code.';
-  } else {
-    const id = whole(form, 'cancel');
-    if (actor.is_customer && id !== null && (await cancelOrder(actor.user_id, id))) return Astro.redirect(`/account?cancelled=${id}`, 303);
-    Astro.response.status = 409;
-    error = 'That order can’t be cancelled any more. Check its status below.';
-  }
+import { addPhone, educator, educatorTutorials, PHONES_MAX, removePhone, userPhones }   from '../sql.queries';
+import { cancelOrder, courierName, customerOrders, METHODS }                            from '../sql.queries';
+import { rewardPoints, walletBalance }                                                  from '../sql.queries';
+import { SQL_CART_LOCK, SQL_EDUCATOR, SQL_EDUCATOR_TUTORIALS }                          from '../sql.queries';
+import { SQL_ORDER_LINES, SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT }     from '../sql.queries';
+import { SQL_ORDER_STATUS, SQL_ORDERS, SQL_POINTS, SQL_STOCK_RETURN }                   from '../sql.queries';
+import { SQL_PHONE_DELETE, SQL_PHONE_INSERT, SQL_PHONES, SQL_USER_LOCK }                from '../sql.queries';
+import { SQL_WALLET_BALANCE, SQL_WALLET_REFUND }                                        from '../sql.queries';
+import { date, phoneText, taka }                                                        from '../lib/format';
+import { parsePhone, text, whole }                                                      from '../lib/forms';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /account:  you, your phone numbers and your orders   │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      name, email, wallet money and points
+ *      Educator            only if you are one, with the tutorials you wrote
+ *      Phone numbers       add and remove them
+ *      Order history       only customers have orders
+ *
+ * There are three forms, and each one has a different input in it:
+ *      remove_phone        takes a number off
+ *      phone               adds one
+ *      cancel              cancels an order that hasn't been sent yet. If it was paid, the money goes to the wallet
+ *
+ * Everything is asked with your own user_id, never with one from the address. So nobody can look at somebody else's orders.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_CustomerData = [DB_TOrder[], number, number];
+type T_EducatorData = [undefined | DB_TEducator, DB_TTutorialLink[]];
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+const STATUS: Record<DB_TOrderStatus, string> = {
+    pending:   'Pending',
+    shipped:   'Shipped',
+    delivered: 'Delivered',
+    cancelled: 'Cancelled',
+};
+
+const REFUND: Record<DB_TTicketStatus, string> = {
+    open:     'waiting for an answer',
+    approved: 'approved',
+    rejected: 'rejected',
+    answered: '',                                           // only messages can be answered, a refund never is
+};
+
+function full_name(user: DB_TActor): string
+{
+    if (user.last_name === null || user.last_name === '') return user.first_name;
+    return                                                       `${user.first_name} ${user.last_name}`;
 }
 
-// Always the logged-in user's own id, so nobody can ask for someone else's orders.
-const [orders, balance, points] = actor.is_customer
-  ? await Promise.all([customerOrders(actor.user_id), walletBalance(actor.user_id), rewardPoints(actor.user_id)])
-  : [[], 0, 0];
-const phones = await userPhones(actor.user_id);
-const [teacher, tutorials] = actor.is_educator
-  ? await Promise.all([educator(actor.user_id), educatorTutorials(actor.user_id)])
-  : [undefined, []];
-const phoneDone = { added: 'The number is saved.', removed: 'The number is removed.' }[Astro.url.searchParams.get('phone') ?? ''];
-// Only an order in their own list, so the address bar can't make this say something untrue.
-const placed = orders.find((o) => String(o.order_id) === Astro.url.searchParams.get('placed'));
-const cancelled = orders.find((o) => o.status === 'cancelled' && String(o.order_id) === Astro.url.searchParams.get('cancelled'));
-const REFUND = { open: 'waiting for an answer', approved: 'approved', rejected: 'rejected', answered: '' };
-const STATUS = { pending: 'Pending', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' };
+/* Why the number wasn't added.  null ==> we couldn't even read it as a phone number. */
+function phone_error(result: null | 'have' | 'full'): string
+{
+    if (result === 'have') return 'You already have that number.';
+    if (result === 'full') return `You can save up to ${PHONES_MAX} numbers. Remove one first.`;
+    return                        'Enter a full phone number, like 01712-345678. For other countries, start with + and the country code.';
+}
+
+/* What just happened, from the address:  ?phone=added */
+function phone_done_text(done: null | string): string
+{
+    if (done === 'added')   return 'The number is saved.';
+    if (done === 'removed') return 'The number is removed.';
+    return                         '';
+}
+
+/* ?placed=7 ==> order 7. Only one from their own list, so the address can't make this page say something untrue. */
+function order_find(orders: DB_TOrder[], id: null | string): undefined | DB_TOrder
+{
+    for (const order of orders) {
+        if (String(order.order_id) === id) return order;
+    }
+    return undefined;
+}
+
+/* 'bKash, ৳1,400 paid on 20 May 2026' */
+function payment_text(order: DB_TOrder): string
+{
+    const paid: string = `${METHODS[order.method!]}, ${taka(order.amount!)}`;
+
+    if (order.paid_at)                return `${paid} paid on ${date(order.paid_at)}`;
+    if (order.status === 'cancelled') return `${paid} never paid`;
+    return                                   `${paid} not paid yet`;
+}
+
+/* What happens to the money, before you press "Yes, cancel it". */
+function cancel_text(order: DB_TOrder): string
+{
+    if (order.paid_at) return `This can’t be undone. ${taka(order.amount!)} goes to your wallet.`;
+    else               return 'This can’t be undone. You haven’t paid yet, so there is nothing to refund.';
+}
+
+function earns_points(order: DB_TOrder):    boolean { return (order.status === 'pending' || order.status === 'shipped') && Boolean(order.points);         }
+function can_ask_refund(order: DB_TOrder):  boolean { return order.status === 'delivered' && order.refund_status === null && order.method !== null;       }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Account Page
+
+const actor: null | DB_TActor = Astro.locals.actor;
+if (actor === null) return Astro.redirect('/login?next=/account');
+
+let error:       string = '';
+let error_phone: string = '';
+let typed_phone: string = '';                               // what was typed, so a mistake doesn't empty the box
+
+if (Astro.request.method === 'POST') {
+    const form: FormData = await Astro.request.formData();
+
+    if (form.has('remove_phone')) {
+        await removePhone(actor.user_id, text(form, 'remove_phone', 16));
+        return Astro.redirect('/account?phone=removed', 303);
+    }
+    else if (form.has('phone')) {
+        typed_phone = text(form, 'phone', 30);
+
+        const phone:  null | string                   = parsePhone(typed_phone);
+        const result: null | 'ok' | 'have' | 'full'   = (phone === null) ? null : await addPhone(actor.user_id, phone);
+        if (result === 'ok') return Astro.redirect('/account?phone=added', 303);
+
+        Astro.response.status = (result === null) ? 400 : 409;
+        error_phone = phone_error(result);
+    }
+    else {
+        const order_id: null | number = whole(form, 'cancel');
+
+        if (actor.is_customer && order_id !== null && await cancelOrder(actor.user_id, order_id)) {
+            return Astro.redirect(`/account?cancelled=${order_id}`, 303);
+        }
+        Astro.response.status = 409;
+        error = 'That order can’t be cancelled any more. Check its status below.';
+    }
+}
+
+/* One user can be a customer and an educator at the same time, or neither. */
+let customer_data: T_CustomerData = [[], 0, 0];
+let educator_data: T_EducatorData = [undefined, []];
+
+if (actor.is_customer) customer_data = await Promise.all([customerOrders(actor.user_id), walletBalance(actor.user_id), rewardPoints(actor.user_id)]);
+if (actor.is_educator) educator_data = await Promise.all([educator(actor.user_id), educatorTutorials(actor.user_id)]);
+
+const [orders, balance, points]: T_CustomerData = customer_data;
+const [teacher, tutorials]:      T_EducatorData = educator_data;
+const phones:                    string[]       = await userPhones(actor.user_id);
+
+/* What just happened, from the address */
+const params:     URLSearchParams       = Astro.url.searchParams;
+const phone_done: string                = (error_phone === '') ? phone_done_text(params.get('phone')) : '';
+const placed:     undefined | DB_TOrder = order_find(orders, params.get('placed'));
+const cancelled:  undefined | DB_TOrder = order_find(orders, params.get('cancelled'));
+
+/* For "SQL behind this page", at the bottom. */
+const statements_educator: T_Statement[] = [
+    { label: 'You as an educator',                                                                      sql: SQL_EDUCATOR },
+    { label: 'The tutorials you wrote',                                                                 sql: SQL_EDUCATOR_TUTORIALS },
+];
+const statements_phone: T_Statement[] = [
+    { label: 'Your phone numbers',                                                                      sql: SQL_PHONES },
+    { label: 'Adding one: lock your account, so two clicks can’t go over the limit',                    sql: SQL_USER_LOCK },
+    { label: 'Save the number',                                                                         sql: SQL_PHONE_INSERT },
+    { label: 'Remove a number',                                                                         sql: SQL_PHONE_DELETE },
+];
+const statements_customer: T_Statement[] = [
+    { label: 'Your orders, newest first, with each total added up from its parts, less any voucher, plus delivery, with its payment and shipment', sql: SQL_ORDERS },
+    { label: 'The parts in those orders, at the price on that day',                                     sql: SQL_ORDER_LINES },
+    { label: 'What is in your wallet',                                                                  sql: SQL_WALLET_BALANCE },
+    { label: 'Your reward points',                                                                      sql: SQL_POINTS },
+    { label: 'Cancelling an order is one transaction: lock it and check that it is still pending',      sql: SQL_ORDER_LOCK },
+    { label: 'Lock the customer',                                                                       sql: SQL_CART_LOCK },
+    { label: 'Lock its parts',                                                                          sql: SQL_ORDER_PARTS_LOCK },
+    { label: 'Change the status',                                                                       sql: SQL_ORDER_STATUS },
+    { label: 'Put the parts back in stock',                                                             sql: SQL_STOCK_RETURN },
+    { label: 'Was it paid?',                                                                            sql: SQL_ORDER_PAYMENT },
+    { label: 'If so, the money goes to the wallet',                                                     sql: SQL_WALLET_REFUND },
+];
+
+const statements: T_Statement[] = [];
+if (teacher !== undefined) statements.push(...statements_educator);
+statements.push(...statements_phone);
+if (actor.is_customer)     statements.push(...statements_customer);
 ---
 
 <Base title="Your account">
-  <h1 class="tape page-title">Your account</h1>
-  {placed && <p class="flash" role="status">Order {placed.order_id} is placed. Thank you!</p>}
-  {error && <p class="flash error" role="alert">{error}</p>}
-  {cancelled && (
-    <p class="flash" role="status">
-      Order {cancelled.order_id} is cancelled.{cancelled.refunded && <> {taka(cancelled.refunded)} is back in your <a href="/wallet">wallet</a>.</>}
-    </p>
-  )}
-  <p class="person">
-    <strong>{[actor.first_name, actor.last_name].filter(Boolean).join(' ')}</strong>
-    <span class="muted">{actor.email}</span>
-  </p>
-  {actor.is_customer && (
+    <h1 class="tape page-title">Your account</h1>
+    {placed && <p class="flash" role="status">Order {placed.order_id} is placed. Thank you!</p>}
+    {error && <p class="flash error" role="alert">{error}</p>}
+    {cancelled?.status === 'cancelled' && (
+        <p class="flash" role="status">
+            Order {cancelled.order_id} is cancelled.{cancelled.refunded && <> {taka(cancelled.refunded)} is back in your <a href="/wallet">wallet</a>.</>}
+        </p>
+    )}
     <p class="person">
-      <a href="/wallet">Wallet</a>
-      <span>{taka(balance)}</span>
-      <span>{points.toLocaleString('en-IN')} reward points</span>
-      <a href="/requests">Support tickets and refunds</a>
+        <strong>{full_name(actor)}</strong>
+        <span class="muted">{actor.email}</span>
     </p>
-  )}
-
-  {teacher && (
-    <section class="section" aria-labelledby="educator">
-      <h2 id="educator">Educator</h2>
-      <p><strong>{teacher.expertise}</strong></p>
-      {teacher.bio && <p>{teacher.bio}</p>}
-      <h3>Your tutorials</h3>
-      {tutorials.length === 0 ? <p>None yet.</p> : <ul class="tutorials">{tutorials.map((t) => <li><a href={`/tutorials/${t.tutorial_id}`}>{t.title}</a></li>)}</ul>}
-    </section>
-  )}
-
-  <section class="section" aria-labelledby="phones">
-    <h2 id="phones">Phone numbers</h2>
-    {phoneError && <p class="flash error" role="alert">{phoneError}</p>}
-    {!phoneError && phoneDone && <p class="flash" role="status">{phoneDone}</p>}
-    {phones.length === 0 ? (
-      <p>No numbers yet. Add one so we can call you about a delivery.</p>
-    ) : (
-      <ul class="phones">
-        {phones.map((p) => (
-          <li>
-            <span>{phoneText(p)}</span>
-            <form method="post" action="/account">
-              <button class="btn danger" type="submit" name="remove_phone" value={p} aria-label={`Remove ${phoneText(p)}`}>Remove</button>
-            </form>
-          </li>
-        ))}
-      </ul>
+    {actor.is_customer && (
+        <p class="person">
+            <a href="/wallet">Wallet</a>
+            <span>{taka(balance)}</span>
+            <span>{points.toLocaleString('en-IN')} reward points</span>
+            <a href="/requests">Support tickets and refunds</a>
+        </p>
     )}
-    {(phones.length < PHONES_MAX || phoneError) && (
-      <form method="post" action="/account" class="form add-phone">
-        <label>New number
-          <input name="phone" type="tel" value={typedPhone} maxlength="30" autocomplete="tel" placeholder="01712-345678" required />
-        </label>
-        <button class="btn" type="submit">Add</button>
-      </form>
-    )}
-  </section>
 
-  <section class="section" aria-labelledby="orders">
-    <h2 id="orders">Order history</h2>
-    {!actor.is_customer ? (
-      <p>Only customer accounts have orders.</p>
-    ) : orders.length === 0 ? (
-      <p>You have no orders yet.</p>
-    ) : (
-      <ol class="orders">
-        {orders.map((o) => (
-          <li class="order">
-            <header>
-              <h3>Order {o.order_id}</h3>
-              <span class="status" data-status={o.status}>{STATUS[o.status]}</span>
-              <span class="when">{date(o.order_date)}</span>
-              <span class="to">Ship to: {o.ship_to}</span>
-              {o.method && (
-                <span class="to">
-                  Payment: {METHODS[o.method]}, {taka(o.amount!)} {o.paid_at ? `paid on ${date(o.paid_at)}` : o.status === 'cancelled' ? 'never paid' : 'not paid yet'}
-                </span>
-              )}
-              {o.tracking_no && (
-                <span class="to">
-                  Delivery: {courierName(o.courier!)}, tracking number <a href={`/track?no=${o.tracking_no}`}>{o.tracking_no}</a>
-                </span>
-              )}
-              {(o.status === 'pending' || o.status === 'shipped') && !!o.points && (
-                <span class="to">Earns {o.points} reward {o.points === 1 ? 'point' : 'points'} when it’s delivered</span>
-              )}
-              {o.refund_status && <span class="to">Refund request: <a href="/requests">{REFUND[o.refund_status]}</a></span>}
-              {o.refunded && <span class="to">{taka(o.refunded)} went back to your wallet</span>}
-              <OrderSteps status={o.status} />
-              {o.status === 'pending' && (
-                <details class="to">
-                  <summary>Cancel order {o.order_id}</summary>
-                  <form method="post" action="/account">
-                    <p>{o.paid_at ? `This can’t be undone. ${taka(o.amount!)} goes to your wallet.` : 'This can’t be undone. You haven’t paid yet, so there is nothing to refund.'}</p>
-                    <button class="btn danger" type="submit" name="cancel" value={o.order_id}>Yes, cancel it</button>
-                  </form>
-                </details>
-              )}
-              {o.status === 'delivered' && !o.refund_status && o.method && (
-                <span class="to"><a href={`/requests?order=${o.order_id}#refund`}>Ask for a refund<span class="visually-hidden"> for order {o.order_id}</span></a></span>
-              )}
-            </header>
-            <table>
-              <caption class="visually-hidden">Parts in order {o.order_id}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Part</th>
-                  <th scope="col" class="num">Price then</th>
-                  <th scope="col" class="num">Quantity</th>
-                  <th scope="col" class="num">Subtotal</th>
-                </tr>
-              </thead>
-              <tbody>
-                {o.lines.map((l) => (
-                  <tr>
-                    <td><a href={`/component/${l.component_id}`}>{l.name}</a></td>
-                    <td class="num">{taka(l.unit_price)}</td>
-                    <td class="num">{l.quantity}</td>
-                    <td class="num">{taka(l.subtotal)}</td>
-                  </tr>
+    {teacher && (
+        <section class="section" aria-labelledby="educator">
+            <h2 id="educator">Educator</h2>
+            <p><strong>{teacher.expertise}</strong></p>
+            {teacher.bio && <p>{teacher.bio}</p>}
+            <h3>Your tutorials</h3>
+            {tutorials.length === 0 ? <p>None yet.</p> : <ul class="tutorials">{tutorials.map((tutorial: DB_TTutorialLink) => <li><a href={`/tutorials/${tutorial.tutorial_id}`}>{tutorial.title}</a></li>)}</ul>}
+        </section>
+    )}
+
+    <section class="section" aria-labelledby="phones">
+        <h2 id="phones">Phone numbers</h2>
+        {error_phone && <p class="flash error" role="alert">{error_phone}</p>}
+        {phone_done && <p class="flash" role="status">{phone_done}</p>}
+        {phones.length === 0 ? (
+            <p>No numbers yet. Add one so we can call you about a delivery.</p>
+        ) : (
+            <ul class="phones">
+                {phones.map((phone: string) => (
+                    <li>
+                        <span>{phoneText(phone)}</span>
+                        <form method="post" action="/account">
+                            <button class="btn danger" type="submit" name="remove_phone" value={phone} aria-label={`Remove ${phoneText(phone)}`}>Remove</button>
+                        </form>
+                    </li>
                 ))}
-              </tbody>
-              <tfoot>
-                {(o.voucher_code || o.delivery_charge > 0) && (
-                  <tr>
-                    <th scope="row" colspan="3">Parts</th>
-                    <td class="num">{taka(o.items_total)}</td>
-                  </tr>
-                )}
-                {o.voucher_code && (
-                  <tr>
-                    <th scope="row" colspan="3">Voucher {o.voucher_code}</th>
-                    <td class="num">−{taka(o.money_off)}</td>
-                  </tr>
-                )}
-                {o.delivery_charge > 0 && (
-                  <tr>
-                    <th scope="row" colspan="3">Delivery</th>
-                    <td class="num">{taka(o.delivery_charge)}</td>
-                  </tr>
-                )}
-                <tr>
-                  <th scope="row" colspan="3">Total</th>
-                  <td class="num"><strong>{taka(o.order_total)}</strong></td>
-                </tr>
-              </tfoot>
-            </table>
-          </li>
-        ))}
-      </ol>
-    )}
-  </section>
+            </ul>
+        )}
+        {(phones.length < PHONES_MAX || error_phone) && (
+            <form method="post" action="/account" class="form add-phone">
+                <label>New number
+                    <input name="phone" type="tel" value={typed_phone} maxlength="30" autocomplete="tel" placeholder="01712-345678" required />
+                </label>
+                <button class="btn" type="submit">Add</button>
+            </form>
+        )}
+    </section>
 
-  <SqlNote statements={[
-    ...(teacher ? [
-      { label: 'You as an educator', sql: SQL_EDUCATOR },
-      { label: 'The tutorials you wrote', sql: SQL_EDUCATOR_TUTORIALS },
-    ] : []),
-    { label: 'Your phone numbers', sql: SQL_PHONES },
-    { label: 'Adding one: lock your account, so two clicks can’t go over the limit', sql: SQL_USER_LOCK },
-    { label: 'Save the number', sql: SQL_PHONE_INSERT },
-    { label: 'Remove a number', sql: SQL_PHONE_DELETE },
-    ...(actor.is_customer ? [
-      { label: 'Your orders, newest first, with each total added up from its parts, less any voucher, plus delivery, with its payment and shipment', sql: SQL_ORDERS },
-      { label: 'The parts in those orders, at the price on that day', sql: SQL_ORDER_LINES },
-      { label: 'What is in your wallet', sql: SQL_WALLET_BALANCE },
-      { label: 'Your reward points', sql: SQL_POINTS },
-      { label: 'Cancelling an order is one transaction: lock it and check that it is still pending', sql: SQL_ORDER_LOCK },
-      { label: 'Lock the customer', sql: SQL_CART_LOCK },
-      { label: 'Lock its parts', sql: SQL_ORDER_PARTS_LOCK },
-      { label: 'Change the status', sql: SQL_ORDER_STATUS },
-      { label: 'Put the parts back in stock', sql: SQL_STOCK_RETURN },
-      { label: 'Was it paid?', sql: SQL_ORDER_PAYMENT },
-      { label: 'If so, the money goes to the wallet', sql: SQL_WALLET_REFUND },
-    ] : []),
-  ]} />
+    <section class="section" aria-labelledby="orders">
+        <h2 id="orders">Order history</h2>
+        {!actor.is_customer ? (
+            <p>Only customer accounts have orders.</p>
+        ) : orders.length === 0 ? (
+            <p>You have no orders yet.</p>
+        ) : (
+            <ol class="orders">
+                {orders.map((order: DB_TOrder) => (
+                    <li class="order">
+                        <header>
+                            <h3>Order {order.order_id}</h3>
+                            <span class="status" data-status={order.status}>{STATUS[order.status]}</span>
+                            <span class="when">{date(order.order_date)}</span>
+                            <span class="to">Ship to: {order.ship_to}</span>
+                            {order.method && (
+                                <span class="to">
+                                    Payment: {payment_text(order)}
+                                </span>
+                            )}
+                            {order.tracking_no && (
+                                <span class="to">
+                                    Delivery: {courierName(order.courier!)}, tracking number <a href={`/track?no=${order.tracking_no}`}>{order.tracking_no}</a>
+                                </span>
+                            )}
+                            {earns_points(order) && (
+                                <span class="to">Earns {order.points} reward {order.points === 1 ? 'point' : 'points'} when it’s delivered</span>
+                            )}
+                            {order.refund_status && <span class="to">Refund request: <a href="/requests">{REFUND[order.refund_status]}</a></span>}
+                            {order.refunded && <span class="to">{taka(order.refunded)} went back to your wallet</span>}
+                            <OrderSteps status={order.status} />
+                            {order.status === 'pending' && (
+                                <details class="to">
+                                    <summary>Cancel order {order.order_id}</summary>
+                                    <form method="post" action="/account">
+                                        <p>{cancel_text(order)}</p>
+                                        <button class="btn danger" type="submit" name="cancel" value={order.order_id}>Yes, cancel it</button>
+                                    </form>
+                                </details>
+                            )}
+                            {can_ask_refund(order) && (
+                                <span class="to"><a href={`/requests?order=${order.order_id}#refund`}>Ask for a refund<span class="visually-hidden"> for order {order.order_id}</span></a></span>
+                            )}
+                        </header>
+                        <table>
+                            <caption class="visually-hidden">Parts in order {order.order_id}</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Part</th>
+                                    <th scope="col" class="num">Price then</th>
+                                    <th scope="col" class="num">Quantity</th>
+                                    <th scope="col" class="num">Subtotal</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {order.lines.map((line: DB_TOrderLine) => (
+                                    <tr>
+                                        <td><a href={`/component/${line.component_id}`}>{line.name}</a></td>
+                                        <td class="num">{taka(line.unit_price)}</td>
+                                        <td class="num">{line.quantity}</td>
+                                        <td class="num">{taka(line.subtotal)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                            <tfoot>
+                                {(order.voucher_code || order.delivery_charge > 0) && (
+                                    <tr>
+                                        <th scope="row" colspan="3">Parts</th>
+                                        <td class="num">{taka(order.items_total)}</td>
+                                    </tr>
+                                )}
+                                {order.voucher_code && (
+                                    <tr>
+                                        <th scope="row" colspan="3">Voucher {order.voucher_code}</th>
+                                        <td class="num">−{taka(order.money_off)}</td>
+                                    </tr>
+                                )}
+                                {order.delivery_charge > 0 && (
+                                    <tr>
+                                        <th scope="row" colspan="3">Delivery</th>
+                                        <td class="num">{taka(order.delivery_charge)}</td>
+                                    </tr>
+                                )}
+                                <tr>
+                                    <th scope="row" colspan="3">Total</th>
+                                    <td class="num"><strong>{taka(order.order_total)}</strong></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </li>
+                ))}
+            </ol>
+        )}
+    </section>
+
+    <SqlNote statements={statements} />
 </Base>
 
 <style>
-  .person { margin-top: 1.25rem; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
-  .person span { overflow-wrap: anywhere; }
+    .person      { margin-top: 1.25rem; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; }
+    .person span { overflow-wrap: anywhere; }
 
-  .section h3 { margin: 1.25rem 0 0.4rem; }
-  .order h3 { margin: 0; }
-  .tutorials { margin: 0; padding-left: 1.2rem; }
+    .section h3  { margin: 1.25rem 0 0.4rem; }
+    .order h3    { margin: 0; }
+    .tutorials   { margin: 0; padding-left: 1.2rem; }
 
-  .phones { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
-  .phones li { display: flex; align-items: center; gap: 1rem; }
-  .phones span { min-width: 11rem; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .phones form { margin: 0; }
-  .add-phone { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-top: 1rem; }
 
-  .orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.5rem; }
-  .order {
-    position: relative; /* holds the hidden caption */
-    background: var(--face);
-    border: 1px solid var(--steel-deep);
-    border-radius: var(--radius-drawer);
-    overflow: hidden;
-  }
-  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; padding: 0.9rem; }
-  .when { margin-left: auto; }
-  .to { flex-basis: 100%; color: var(--ink-soft); }
-  summary { cursor: pointer; width: fit-content; }
-  details form { margin: 0.6rem 0 0; display: grid; gap: 0.6rem; justify-items: start; }
-  .status { font-weight: 650; }
-  .status[data-status='pending'] { color: var(--low); }
-  .status[data-status='shipped'] { color: var(--link); }
-  .status[data-status='delivered'] { color: var(--ok); }
-  .status[data-status='cancelled'] { color: var(--out); }
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Phone numbers */
 
-  table { border-width: 1px 0 0; }
-  tfoot th, tfoot td { background: none; border-bottom: 0; border-top: 1px solid var(--steel-deep); }
-  tfoot th { text-align: right; font-size: inherit; color: inherit; }
-  tbody tr:last-child td { border-bottom: 0; }
+    .phones      { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+    .phones li   { display: flex; align-items: center; gap: 1rem; }
+    .phones span { min-width: 11rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .phones form { margin: 0; }
+    .add-phone   { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; margin-top: 1rem; }
 
-  @media (max-width: 640px) {
-    th, td { padding: 0.55rem 0.5rem; }
-    th:first-child, td:first-child { padding-left: 0.9rem; }
-    th:last-child, td:last-child { padding-right: 0.9rem; }
-  }
+
+    /* ══════════════════════════════════════════════ */
+    /* MARK: - Orders */
+
+    .orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.5rem; }
+    .order {
+        position: relative;                                 /* holds the hidden caption */
+        background: var(--face);
+        border: 1px solid var(--steel-deep);
+        border-radius: var(--radius-drawer);
+        overflow: hidden;
+    }
+    header       { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 1rem; padding: 0.9rem; }
+    .when        { margin-left: auto; }
+    .to          { flex-basis: 100%; color: var(--ink-soft); }
+    summary      { cursor: pointer; width: fit-content; }
+    details form { margin: 0.6rem 0 0; display: grid; gap: 0.6rem; justify-items: start; }
+
+    .status                          { font-weight: 650; }
+    .status[data-status='pending']   { color: var(--low); }
+    .status[data-status='shipped']   { color: var(--link); }
+    .status[data-status='delivered'] { color: var(--ok); }
+    .status[data-status='cancelled'] { color: var(--out); }
+
+    table                  { border-width: 1px 0 0; }
+    tfoot th, tfoot td     { background: none; border-bottom: 0; border-top: 1px solid var(--steel-deep); }
+    tfoot th               { text-align: right; font-size: inherit; color: inherit; }
+    tbody tr:last-child td { border-bottom: 0; }
+
+    @media (max-width: 640px) {
+        th, td                         { padding: 0.55rem 0.5rem; }
+        th:first-child, td:first-child { padding-left: 0.9rem; }
+        th:last-child, td:last-child   { padding-right: 0.9rem; }
+    }
 </style>

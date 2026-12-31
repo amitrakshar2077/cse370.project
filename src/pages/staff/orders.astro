@@ -1,109 +1,194 @@
 ---
-import Base from '../../layouts/Base.astro';
-import OrderSteps from '../../components/OrderSteps.astro';
-import SqlNote from '../../components/SqlNote.astro';
-import { text, whole } from '../../lib/forms';
-import { date, phoneText, taka } from '../../lib/format';
-import {
-  advanceOrder, courierName, METHODS, sqlStaffOrderLines, sqlStaffOrders, staffOrders,
-  SQL_CART_LOCK, SQL_ORDER_LOCK, SQL_ORDER_POINTS, SQL_ORDER_STATUS, SQL_POINTS_ADD, SQL_TXN_COLLECT,
-} from '../../sql.queries';
+import type { DB_TActor, DB_TOrderLine, DB_TStaffOrder }                               from '../../sql.queries';        // import "type" ==> only the declarations, nothing is loaded while the code runs
 
-const actor = Astro.locals.actor;
-if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);
+import Base                                                                            from '../../layouts/Base.astro';
+import OrderSteps                                                                      from '../../components/OrderSteps.astro';
+import SqlNote                                                                         from '../../components/SqlNote.astro';
 
-let error = '';
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData();
-  const id = whole(form, 'order_id');
-  const to = text(form, 'to', 10);
-  if (id !== null && id > 0 && (to === 'shipped' || to === 'delivered')) {
-    if (await advanceOrder(id, to)) return Astro.redirect(`/staff/orders?order=${id}&done=${to}`, 303);
-    Astro.response.status = 409;
-    error = `Order ${id} wasn’t changed: someone may have updated it already. The list below is up to date.`;
-  } else {
-    Astro.response.status = 400;
-    error = 'That didn’t work. Try again from the list below.';
-  }
+import { advanceOrder, courierName, METHODS, staffOrders }                             from '../../sql.queries';
+import { sqlStaffOrderLines, sqlStaffOrders }                                          from '../../sql.queries';
+import { SQL_CART_LOCK, SQL_ORDER_LOCK, SQL_ORDER_POINTS, SQL_ORDER_STATUS }           from '../../sql.queries';
+import { SQL_POINTS_ADD, SQL_TXN_COLLECT }                                             from '../../sql.queries';
+import { date, phoneText, taka }                                                       from '../../lib/format';
+import { text, whole }                                                                 from '../../lib/forms';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  /staff/orders:  send them, then mark them delivered  │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      /staff/orders                   the ones to send or deliver
+ *      /staff/orders?show=finished     the delivered and the cancelled ones
+ *
+ * An order moves one step at a time:  pending ==> shipped ==> delivered.  advanceOrder() does that.
+ * When it is delivered, the cash is taken in, and the customer gets their reward points.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type T_NextStatus = 'shipped' | 'delivered';
+
+type T_Statement = {
+    label: string;
+    sql:   string;
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+function is_next_status(value: null | string): value is T_NextStatus { return value === 'shipped' || value === 'delivered'; }
+
+function full_name(order: DB_TStaffOrder): string
+{
+    if (order.last_name === null || order.last_name === '') return order.first_name;
+    return                                                         `${order.first_name} ${order.last_name}`;
 }
 
-const finished = Astro.url.searchParams.get('show') === 'finished';
-const orders = await staffOrders(finished);
-const done = Astro.url.searchParams.get('done');
-const doneId = Number(Astro.url.searchParams.get('order'));
+function phones_of(order: DB_TStaffOrder): string[]
+{
+    if (order.phones === null) return [];
+    else                       return order.phones.split(',');
+}
+
+/* ', bKash, paid', it stands right after the total. '' ==> cancelled before there was a payment. */
+function payment_text(order: DB_TStaffOrder): string
+{
+    if (order.method === null) return '';
+    const method: string = ', ' + METHODS[order.method];
+
+    if (order.refunded)               return `${method}, ${taka(order.refunded)} refunded`;
+    if (order.paid_at)                return `${method}, paid`;
+    if (order.status === 'cancelled') return `${method}, never paid`;
+    return                                   `${method}, not paid yet`;
+}
+
+/* The button that marks it delivered also says how much cash the courier has to bring. */
+function delivered_text(order: DB_TStaffOrder): string
+{
+    const is_cash_due: boolean = (order.method === 'cash' && !order.paid_at);
+
+    if (is_cash_due) return `Mark delivered, ${taka(order.amount!)} cash received`;
+    else             return 'Mark delivered';
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Orders Page
+
+const actor: null | DB_TActor = Astro.locals.actor;
+if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
+
+let error: string = '';
+
+if (Astro.request.method === 'POST') {
+    const form: FormData      = await Astro.request.formData();
+    const id:   null | number = whole(form, 'order_id');
+    const to:   string        = text(form, 'to', 10);
+
+    if (id !== null && id > 0 && is_next_status(to)) {
+        if (await advanceOrder(id, to)) return Astro.redirect(`/staff/orders?order=${id}&done=${to}`, 303);
+
+        Astro.response.status = 409;
+        error = `Order ${id} wasn’t changed: someone may have updated it already. The list below is up to date.`;
+    }
+    else {
+        Astro.response.status = 400;
+        error = 'That didn’t work. Try again from the list below.';
+    }
+}
+
+const finished: boolean          = Astro.url.searchParams.get('show') === 'finished';
+const orders:   DB_TStaffOrder[] = await staffOrders(finished);
+
+/* What just happened, from the address:  ?order=5&done=shipped */
+const done:       null | string = Astro.url.searchParams.get('done');
+const done_id:    number        = Number(Astro.url.searchParams.get('order'));
+const shows_done: boolean       = error === '' && Number.isInteger(done_id) && done_id > 0 && is_next_status(done);
+
+/* For "SQL behind this page", at the bottom. */
+const statements: T_Statement[] = [
+    { label: 'The orders, with totals, payment, shipment and customer',        sql: sqlStaffOrders(finished) },
+    { label: 'The parts in them',                                              sql: sqlStaffOrderLines(finished) },
+    { label: 'Before a status changes: lock the order and check its status',   sql: SQL_ORDER_LOCK },
+    { label: 'Change the status',                                              sql: SQL_ORDER_STATUS },
+    { label: 'On delivery: lock the customer',                                 sql: SQL_CART_LOCK },
+    { label: 'Cash is now paid',                                               sql: SQL_TXN_COLLECT },
+    { label: 'Work out the reward points',                                     sql: SQL_ORDER_POINTS },
+    { label: 'Give them to the customer',                                      sql: SQL_POINTS_ADD },
+];
 ---
 
 <Base title="Orders">
-  <h1 class="tape page-title">Orders</h1>
+    <h1 class="tape page-title">Orders</h1>
 
-  <div class="actions" style="margin-top: 1.25rem">
-    <a class:list={['btn', { plain: finished }]} href="/staff/orders" aria-current={finished ? undefined : 'page'}>To send or deliver</a>
-    <a class:list={['btn', { plain: !finished }]} href="/staff/orders?show=finished" aria-current={finished ? 'page' : undefined}>Finished</a>
-  </div>
+    <div class="actions" style="margin-top: 1.25rem">
+        <a class:list={['btn', { plain: finished }]} href="/staff/orders" aria-current={finished ? undefined : 'page'}>To send or deliver</a>
+        <a class:list={['btn', { plain: !finished }]} href="/staff/orders?show=finished" aria-current={finished ? 'page' : undefined}>Finished</a>
+    </div>
 
-  {error && <p class="flash error" role="alert">{error}</p>}
-  {!error && Number.isInteger(doneId) && doneId > 0 && (done === 'shipped' || done === 'delivered') && (
-    <p class="flash" role="status">Order {doneId} is marked {done}.</p>
-  )}
+    {error && <p class="flash error" role="alert">{error}</p>}
+    {shows_done && (
+        <p class="flash" role="status">Order {done_id} is marked {done}.</p>
+    )}
 
-  {orders.length === 0 ? (
-    <p style="margin-top: 1.5rem">{finished ? 'No finished orders yet.' : 'Nothing to send or deliver.'}</p>
-  ) : (
-    <ol class="orders">
-      {orders.map((o) => {
-        const cashDue = o.method === 'cash' && !o.paid_at;
-        return (
-          <li class="panel">
-            <div class="top">
-              <h2>Order {o.order_id}</h2>
-              <span class="muted">{date(o.order_date)}</span>
-            </div>
-            {o.status === 'cancelled' ? <p><strong>Cancelled</strong></p> : <OrderSteps status={o.status} />}
-            <div class="facts">
-              <p><strong>{[o.first_name, o.last_name].filter(Boolean).join(' ')}</strong><br />{o.ship_to}{o.phones?.split(',').map((p) => <><br /><a href={`tel:${p}`}>{phoneText(p)}</a></>)}</p>
-              <ul>{o.lines.map((l) => <li>{l.quantity} × {l.name}</li>)}</ul>
-              <p>
-                {o.tracking_no && <>{courierName(o.courier!)}, <a href={`/track?no=${o.tracking_no}`}>{o.tracking_no}</a><br /></>}
-                {taka(o.order_total)}{o.method && <>, {METHODS[o.method]}{o.refunded ? `, ${taka(o.refunded)} refunded` : o.paid_at ? ', paid' : o.status === 'cancelled' ? ', never paid' : ', not paid yet'}</>}
-              </p>
-            </div>
-            {(o.status === 'pending' || o.status === 'shipped') && (
-              <form method="post" action="/staff/orders">
-                <input type="hidden" name="order_id" value={o.order_id} />
-                {o.status === 'pending' ? (
-                  <button class="btn" type="submit" name="to" value="shipped" aria-label={`Mark order ${o.order_id} shipped`}>Mark shipped</button>
-                ) : (
-                  <button class="btn" type="submit" name="to" value="delivered">
-                    Mark delivered{cashDue && `, ${taka(o.amount!)} cash received`}<span class="visually-hidden"> (order {o.order_id})</span>
-                  </button>
-                )}
-              </form>
-            )}
-          </li>
-        );
-      })}
-    </ol>
-  )}
+    {orders.length === 0 ? (
+        <p style="margin-top: 1.5rem">{finished ? 'No finished orders yet.' : 'Nothing to send or deliver.'}</p>
+    ) : (
+        <ol class="orders">
+            {orders.map((order: DB_TStaffOrder) => (
+                <li class="panel">
+                    <div class="top">
+                        <h2>Order {order.order_id}</h2>
+                        <span class="muted">{date(order.order_date)}</span>
+                    </div>
+                    {order.status === 'cancelled' ? <p><strong>Cancelled</strong></p> : <OrderSteps status={order.status} />}
+                    <div class="facts">
+                        <p><strong>{full_name(order)}</strong><br />{order.ship_to}{phones_of(order).map((phone: string) => <><br /><a href={`tel:${phone}`}>{phoneText(phone)}</a></>)}</p>
+                        <ul>{order.lines.map((line: DB_TOrderLine) => <li>{line.quantity} × {line.name}</li>)}</ul>
+                        <p>
+                            {order.tracking_no && <>{courierName(order.courier!)}, <a href={`/track?no=${order.tracking_no}`}>{order.tracking_no}</a><br /></>}
+                            {taka(order.order_total)}{payment_text(order)}
+                        </p>
+                    </div>
+                    {(order.status === 'pending' || order.status === 'shipped') && (
+                        <form method="post" action="/staff/orders">
+                            <input type="hidden" name="order_id" value={order.order_id} />
+                            {order.status === 'pending' ? (
+                                <button class="btn" type="submit" name="to" value="shipped" aria-label={`Mark order ${order.order_id} shipped`}>Mark shipped</button>
+                            ) : (
+                                <button class="btn" type="submit" name="to" value="delivered">
+                                    {delivered_text(order)}<span class="visually-hidden"> (order {order.order_id})</span>
+                                </button>
+                            )}
+                        </form>
+                    )}
+                </li>
+            ))}
+        </ol>
+    )}
 
-  <SqlNote statements={[
-    { label: 'The orders, with totals, payment, shipment and customer', sql: sqlStaffOrders(finished) },
-    { label: 'The parts in them', sql: sqlStaffOrderLines(finished) },
-    { label: 'Before a status changes: lock the order and check its status', sql: SQL_ORDER_LOCK },
-    { label: 'Change the status', sql: SQL_ORDER_STATUS },
-    { label: 'On delivery: lock the customer', sql: SQL_CART_LOCK },
-    { label: 'Cash is now paid', sql: SQL_TXN_COLLECT },
-    { label: 'Work out the reward points', sql: SQL_ORDER_POINTS },
-    { label: 'Give them to the customer', sql: SQL_POINTS_ADD },
-  ]} />
+    <SqlNote statements={statements} />
 </Base>
 
 <style>
-  .orders { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; gap: 1rem; }
-  .panel { position: relative; display: grid; gap: 0.9rem; } /* relative: holds the hidden labels */
-  .top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; }
-  h2 { font-size: var(--fs-h3); }
-  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.8rem 1.5rem; }
-  .facts p { overflow-wrap: anywhere; }
-  .facts ul { margin: 0; padding: 0; list-style: none; }
-  form { margin: 0; }
+    .orders   { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; gap: 1rem; }
+    .panel    { position: relative; display: grid; gap: 0.9rem; }            /* relative: holds the hidden labels */
+    .top      { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; }
+    h2        { font-size: var(--fs-h3); }
+    .facts    { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 0.8rem 1.5rem; }
+    .facts p  { overflow-wrap: anywhere; }
+    .facts ul { margin: 0; padding: 0; list-style: none; }
+    form      { margin: 0; }
 </style>

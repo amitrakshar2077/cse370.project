@@ -1,5 +1,5 @@
 -- Electro2077 · tables: components
--- Runs after schema.tables.sql, which lists all the files.
+-- Runs after companies. schema.tables.sql lists all the files.
 
 USE electro2077;
 
@@ -11,6 +11,7 @@ USE electro2077;
 -- CATEGORY:        recursive: subcategory_of, 1:n.
 --
 -- COMPONENT:       belongs to one CATEGORY; alternative_of is a recursive 1:n.
+--                  brand_id and manufacturer_id are not in the diagram. NULL = nobody knows, like most cheap modules.
 --
 -- COMPONENT_IMAGE: multivalued attribute.
 --
@@ -35,22 +36,28 @@ CREATE TABLE category (
 );
 
 CREATE TABLE component (
-  component_id   INT            NOT NULL AUTO_INCREMENT,
-  name           VARCHAR(120)   NOT NULL,
-  price          DECIMAL(10,2)  NOT NULL,
-  stock_qty      INT            NOT NULL DEFAULT 0,
-  description    TEXT           NULL,
-  package        VARCHAR(40)    NULL,
-  datasheet      VARCHAR(255)   NULL,
-  category_id    INT            NOT NULL,
-  alternative_of INT            NULL,
+  component_id    INT            NOT NULL AUTO_INCREMENT,
+  name            VARCHAR(120)   NOT NULL,
+  price           DECIMAL(10,2)  NOT NULL,
+  stock_qty       INT            NOT NULL DEFAULT 0,
+  description     TEXT           NULL,
+  package         VARCHAR(40)    NULL,
+  datasheet       VARCHAR(255)   NULL,
+  category_id     INT            NOT NULL,
+  alternative_of  INT            NULL,
+  brand_id        INT            NULL,
+  manufacturer_id INT            NULL,
   PRIMARY KEY (component_id),
   CONSTRAINT chk_component_price CHECK (price >= 0),
   CONSTRAINT chk_component_stock CHECK (stock_qty >= 0),
   CONSTRAINT fk_component_category FOREIGN KEY (category_id)
     REFERENCES category (category_id) ON DELETE RESTRICT,
   CONSTRAINT fk_component_alternative FOREIGN KEY (alternative_of)
-    REFERENCES component (component_id) ON DELETE SET NULL
+    REFERENCES component (component_id) ON DELETE SET NULL,
+  CONSTRAINT fk_component_brand FOREIGN KEY (brand_id)
+    REFERENCES brand (company_id) ON DELETE SET NULL,
+  CONSTRAINT fk_component_manufacturer FOREIGN KEY (manufacturer_id)
+    REFERENCES manufacturer (company_id) ON DELETE SET NULL
 );
 
 CREATE TABLE component_image (

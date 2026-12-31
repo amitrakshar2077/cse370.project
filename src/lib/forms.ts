@@ -167,9 +167,9 @@ export function parseRegistration(form: FormData): FORM_TResult<FORM_TRegistrati
 
 
 // ══════════════════════════════════════════════
-// MARK: - Suppliers
+// MARK: - Companies
 
-const BRAND_MAX: number = 60;
+export const COMPANY_MAX: number = 100;                     // same as company.name
 
 /* "a, b ,A"  ==>  ['a', 'b'].  Nothing empty, and nothing twice. "A" and "a" are the same brand. */
 export function parseBrands(raw: string): string[]
@@ -178,7 +178,7 @@ export function parseBrands(raw: string): string[]
     const brands: string[]    = [];
 
     for (const part of raw.split(',')) {
-        const brand: string = part.trim().slice(0, BRAND_MAX);
+        const brand: string = part.trim().slice(0, COMPANY_MAX).trim();
         const lower: string = brand.toLowerCase();
 
         if (brand === '' || seen.has(lower)) continue;
@@ -232,6 +232,8 @@ export function parseComponent(form: FormData, choices: FORM_TChoices, selfId?: 
             datasheet:      datasheet,
             category_id:    category_id!,
             alternative_of: alternative_of,
+            brand:          optional(form, 'brand',        COMPANY_MAX),
+            manufacturer:   optional(form, 'manufacturer', COMPANY_MAX),
         },
         errors: errors,
     };
