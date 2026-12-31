@@ -11,8 +11,8 @@
  * └───────────────────────────────────────────────────────┘
  *
  * 1. A page needs something from the database, for example the parts that are running low.
- * 2. It calls a function from this folder, like get_LowStock().
- * 3. That function gives the SQL to query(), and query() sends it to MariaDB (.db.ts).
+ * 2. It calls a function from this folder, like G12_get_LowStock().
+ * 3. That function gives the SQL to G12_query(), and G12_query() sends it to MariaDB (.db.ts).
  * 4. The rows come back, and the page draws them.
  *
  * Pages import everything from '../sql.queries', which is this file. It only passes on what the files below have.
@@ -28,11 +28,13 @@
  * Names
  *
  *      SQL_LOW_STOCK           the text of one SQL command
- *      sqlInventory()          makes that text, when it isn't always the same
- *      get_LowStock()          runs it, and only reads. It gives back what is in the tables
- *      calc_CartTotal()        the answer is a number that MariaDB works out, with SUM(), COUNT() or AVG()
- *      removeFrom_Cart()       everything else: what it does, _, then what it does that to
+ *      G12_sqlInventory()      makes that text, when it isn't always the same
+ *      G12_get_LowStock()      runs it, and only reads. It gives back what is in the tables
+ *      G12_calc_CartTotal()    the answer is a number that MariaDB works out, with SUM(), COUNT() or AVG()
+ *      G12_removeFrom_Cart()   everything else: what it does, _, then what it does that to
  *      DB_TPartRow             a type. Named like in Blender's GHOST (GHOST_TEventType): where it's from, _T, then the name
+ *
+ * G12_ is in front of every function in this folder. We are Group 12, so it means: we made this one, it isn't from a library.
  *
  *
  * How do we write the SQL?
@@ -52,14 +54,14 @@
  * We write a ? there, and send the value next to it, in a list. The first ? gets the first value, and so on.
  *
  *
- * What is transaction()?
+ * What is G12_transaction()?
  *
  * Some things need more than one command, like an order: save it, take the money, lower the stock.
- * transaction() runs all of them together. If one fails, none of them is saved.
+ * G12_transaction() runs all of them together. If one fails, none of them is saved.
  *
- * 1. We write the commands in a function called work(), and give it to transaction().
- * 2. work() has to use db.query(), not query(). Only db belongs to the transaction.
- * 3. transaction() can run work() again from the start, if two customers got in each other's way.
+ * 1. We write the commands in a function called work(), and give it to G12_transaction().
+ * 2. work() has to use db.G12_query(), not G12_query(). Only db belongs to the transaction.
+ * 3. G12_transaction() can run work() again from the start, if two customers got in each other's way.
  *    So work() must only touch the database, and never change anything outside of itself.
  *
  *
@@ -85,7 +87,7 @@ export * from './cart';                 // the cart
 export * from './voucher';              // voucher codes, and what they take off the cart
 export * from './wallet';               // the wallet and reward points
 export * from './orders';               // orders, shipments, the orders page of the staff, cancelling
-export * from './checkout';             // place_Order(): turns the cart into an order
+export * from './checkout';             // G12_place_Order(): turns the cart into an order
 export * from './tickets';              // refunds and support messages
 
 export * from './companies';            // brands and manufacturers, and the names of all companies

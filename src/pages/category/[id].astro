@@ -9,8 +9,10 @@ import PartFilters                                                              
 import PartTable                                                                from '../../components/PartTable.astro';
 import SqlNote                                                                  from '../../components/SqlNote.astro';
 
-import { find_Parts, get_CategoryDrawers, get_CategoryPath, get_PartChoices }   from '../../sql.queries';
-import { sqlCategoryDrawers, sqlFindParts, sqlPartChoices, SQL_CATEGORY_PATH }  from '../../sql.queries';
+import { G12_find_Parts, G12_get_PartChoices }                                  from '../../sql.queries';
+import { G12_get_CategoryDrawers, G12_get_CategoryPath }                        from '../../sql.queries';
+import { G12_sqlCategoryDrawers, G12_sqlFindParts, G12_sqlPartChoices }         from '../../sql.queries';
+import { SQL_CATEGORY_PATH }                                                    from '../../sql.queries';
 import { filters_read, sort_read, tally_make }                                  from '../../lib/filters';
 
 
@@ -55,10 +57,10 @@ const filters: DB_TFilters = filters_read(Astro.url.searchParams);
 const sort:    DB_TSortKey = sort_read(Astro.url.searchParams, 'name');
 
 const [path, children, choices, parts]: T_CategoryData = await Promise.all([
-    get_CategoryPath(id),                                   // Semiconductors > ICs > Timers
-    get_CategoryDrawers(id),
-    get_PartChoices(place),
-    find_Parts(place, filters, sort),
+    G12_get_CategoryPath(id),                               // Semiconductors > ICs > Timers
+    G12_get_CategoryDrawers(id),
+    G12_get_PartChoices(place),
+    G12_find_Parts(place, filters, sort),
 ]);
 if (path.length === 0) return Astro.rewrite('/404');
 
@@ -69,9 +71,9 @@ const has_parts:    boolean   = choices.length > 0;         // before the filter
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [
     { label: 'Breadcrumb: walk up the parent_id chain',                 sql: SQL_CATEGORY_PATH },
-    { label: 'Subcategory drawers (parent_id = this category)',         sql: sqlCategoryDrawers(false) },
-    { label: 'What the filters can offer, and how many parts have it',  sql: sqlPartChoices(place) },
-    { label: 'Parts in this category and every category below it',      sql: sqlFindParts(place, filters, sort) },
+    { label: 'Subcategory drawers (parent_id = this category)',         sql: G12_sqlCategoryDrawers(false) },
+    { label: 'What the filters can offer, and how many parts have it',  sql: G12_sqlPartChoices(place) },
+    { label: 'Parts in this category and every category below it',      sql: G12_sqlFindParts(place, filters, sort) },
 ];
 ---
 

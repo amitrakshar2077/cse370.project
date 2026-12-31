@@ -6,7 +6,7 @@
 
 
 import type { DB_TOrderStatus }   from './orders';          // import "type" ==> only the declarations, nothing is loaded while the code runs
-import { query }                  from './.db';
+import { G12_query }              from './.db';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -50,14 +50,14 @@ export type DB_TError = {
 // ══════════════════════════════════════════════
 // MARK: - Helpers
 
-/* query() always gives a list. These two give only its first row. */
-export async function queryOne  <T>(sql: string, params: unknown[]): Promise<T>              { return (await query<T>(sql, params))[0]; }     // there's always one, like when counting
-export async function queryMaybe<T>(sql: string, params: unknown[]): Promise<undefined | T>  { return (await query<T>(sql, params))[0]; }     // undefined ==> no such row
+/* G12_query() always gives a list. These two give only its first row. */
+export async function G12_queryOne  <T>(sql: string, params: unknown[]): Promise<T>              { return (await G12_query<T>(sql, params))[0]; }     // there's always one, like when counting
+export async function G12_queryMaybe<T>(sql: string, params: unknown[]): Promise<undefined | T>  { return (await G12_query<T>(sql, params))[0]; }     // undefined ==> no such row
 
 /* One column of every row, as a plain list. */
-export async function queryColumn(sql: string, params: unknown[], column: string): Promise<string[]>
+export async function G12_queryColumn(sql: string, params: unknown[], column: string): Promise<string[]>
 {
-    const rows:   Record<string, string>[] = await query<Record<string, string>>(sql, params);
+    const rows:   Record<string, string>[] = await G12_query<Record<string, string>>(sql, params);
     const values: string[]                 = [];
 
     for (const row of rows) {
@@ -67,7 +67,7 @@ export async function queryColumn(sql: string, params: unknown[], column: string
 }
 
 /* ৳12.50 ==> 1250. Whole numbers, because 0.1 + 0.2 isn't exactly 0.3 on a computer. */
-export function paisa(taka: number): number { return Math.round(taka * 100); }
+export function G12_paisa(taka: number): number { return Math.round(taka * 100); }
 
 
 

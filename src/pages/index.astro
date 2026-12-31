@@ -7,9 +7,11 @@ import Base     from '../layouts/Base.astro';
 import Drawer   from '../components/Drawer.astro';
 import SqlNote  from '../components/SqlNote.astro';
 
-import { calc_Totals, get_BestSellers, get_CategoryDrawers, get_LowStock, get_RecentPriceChanges }                  from '../sql.queries';
-import { sqlCategoryDrawers, SQL_BEST_SELLERS, SQL_CHILD_NAMES, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS } from '../sql.queries';
-import { date, stock, taka }                                                                                        from '../lib/format';
+import { G12_calc_Totals, G12_get_BestSellers, G12_get_CategoryDrawers }               from '../sql.queries';
+import { G12_get_LowStock, G12_get_RecentPriceChanges, G12_sqlCategoryDrawers }        from '../sql.queries';
+import { SQL_BEST_SELLERS, SQL_CHILD_NAMES, SQL_LOW_STOCK }                            from '../sql.queries';
+import { SQL_RECENT_PRICE_CHANGES, SQL_TOTALS }                                        from '../sql.queries';
+import { date, stock, taka }                                                           from '../lib/format';
 
 
 
@@ -107,11 +109,11 @@ function MakeTable_PriceChanged(changes: DB_TPriceChange[]): T_Row_PriceChanged[
 // MARK: - Actual Home Page
 
 const [drawers, sellers, low_parts, price_changes, count]: T_HomeData = await Promise.all([     // all ==> they run together, we wait for the slowest one
-    get_CategoryDrawers(null),                              // null ==> no parent, so only the top categories
-    get_BestSellers(),
-    get_LowStock(),
-    get_RecentPriceChanges(),
-    calc_Totals(),
+    G12_get_CategoryDrawers(null),                          // null ==> no parent, so only the top categories
+    G12_get_BestSellers(),
+    G12_get_LowStock(),
+    G12_get_RecentPriceChanges(),
+    G12_calc_Totals(),
 ]);
 
 const low_rows:    T_Row_StockLow[]     = MakeTable_StockLow(low_parts);
@@ -119,7 +121,7 @@ const change_rows: T_Row_PriceChanged[] = MakeTable_PriceChanged(price_changes);
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [
-    { label: 'Top-level drawers, with part counts across each subtree (parent_id IS NULL)', sql: sqlCategoryDrawers(true) },
+    { label: 'Top-level drawers, with part counts across each subtree (parent_id IS NULL)', sql: G12_sqlCategoryDrawers(true) },
     { label: 'Subcategory names printed on each drawer',                                    sql: SQL_CHILD_NAMES },
     { label: 'Totals',                                                                      sql: SQL_TOTALS },
     { label: 'Best sellers (every order except the cancelled ones)',                        sql: SQL_BEST_SELLERS },

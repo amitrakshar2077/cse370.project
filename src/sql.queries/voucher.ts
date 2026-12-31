@@ -6,14 +6,14 @@
 
 
 import type { DB_TMoneyOff }   from './shared';             // import "type" ==> only the declarations, nothing is loaded while the code runs
-import { queryMaybe }          from './shared';
+import { G12_queryMaybe }      from './shared';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
  * │  VOUCHER:  codes that take a percentage off the cart  │
  * └───────────────────────────────────────────────────────┘
  *
- * find_Voucher() looks a code up, calc_CartDiscount() says how much it takes off.
+ * G12_find_Voucher() looks a code up, G12_calc_CartDiscount() says how much it takes off.
  * Which code a customer applied isn't in the database. It's in a cookie, see src/lib/voucher.ts.
  * checkout.ts runs the same SQL again, and saves the code on the order.
  */
@@ -49,12 +49,12 @@ export const SQL_CART_DISCOUNT: string = `
 `;
 
 /* Codes are stored in capitals, so any casing works. */
-export async function find_Voucher(code: string): Promise<undefined | DB_TVoucher> { return queryMaybe<DB_TVoucher>(SQL_VOUCHER, [code.toUpperCase()]); }
+export async function G12_find_Voucher(code: string): Promise<undefined | DB_TVoucher> { return G12_queryMaybe<DB_TVoucher>(SQL_VOUCHER, [code.toUpperCase()]); }
 
 /* What the voucher takes off the cart: 0 if the cart is empty or the code isn't valid. */
-export async function calc_CartDiscount(customerId: number, code: string): Promise<number>
+export async function G12_calc_CartDiscount(customerId: number, code: string): Promise<number>
 {
-    const row: undefined | DB_TMoneyOff = await queryMaybe<DB_TMoneyOff>(SQL_CART_DISCOUNT, [customerId, code]);
+    const row: undefined | DB_TMoneyOff = await G12_queryMaybe<DB_TMoneyOff>(SQL_CART_DISCOUNT, [customerId, code]);
 
     if (row === undefined) return 0;
     else                   return row.money_off ?? 0;

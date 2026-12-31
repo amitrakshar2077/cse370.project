@@ -10,8 +10,8 @@ import type { DB_TBalance, DB_TMoneyOff, DB_TTotal }   from './shared';
 import type { DB_TTopUps }                             from './wallet';
 import type { DB_TVoucher }                            from './voucher';
 import * as crypto                                     from 'node:crypto';
-import { transaction }                                 from './.db';
-import { paisa, queryMaybe }                           from './shared';
+import { G12_transaction }                             from './.db';
+import { G12_paisa, G12_queryMaybe }                   from './shared';
 import { SQL_CART_LOCK, SQL_CART_TOTAL }               from './cart';
 import { SQL_CART_DISCOUNT, SQL_VOUCHER }              from './voucher';
 import { SQL_WALLET_BALANCE, TOP_UPS }                 from './wallet';
@@ -22,7 +22,7 @@ import { COURIERS }                                    from './orders';
  * │  CHECKOUT:  turns the cart into an order              │
  * └───────────────────────────────────────────────────────┘
  *
- * place_Order() is the most important function of the website, and everything here is for it.
+ * G12_place_Order() is the most important function of the website, and everything here is for it.
  *
  * 1. Lock             nobody else can buy or reprice these parts until we are done
  * 2. Stock            is there enough of everything?
@@ -58,7 +58,7 @@ export const METHODS: DB_TMethods = {
 
 export const SQL_ADDRESS: string = `SELECT street, area, district FROM customer WHERE user_id = ?`;
 
-export function get_CustomerAddress(customerId: number): Promise<undefined | DB_TAddress> { return queryMaybe<DB_TAddress>(SQL_ADDRESS, [customerId]); }
+export function G12_get_CustomerAddress(customerId: number): Promise<undefined | DB_TAddress> { return G12_queryMaybe<DB_TAddress>(SQL_ADDRESS, [customerId]); }
 
 
 
@@ -152,20 +152,20 @@ export const SQL_ADDRESS_FILL: string = `
     WHERE user_id = ? AND street IS NULL AND area IS NULL AND district IS NULL
 `;
 
-function newTrackingNo(): string { return 'E77-' + crypto.randomBytes(5).toString('hex').toUpperCase(); }      // 'E77-3FA09C71B2'
+function G12_newTrackingNo(): string { return 'E77-' + crypto.randomBytes(5).toString('hex').toUpperCase(); }      // 'E77-3FA09C71B2'
 
 /*
  * Turns the cart into a paid order: ORDER, ORDER_ITEM, TRANSACTION and SHIPMENT are saved, the stock goes down and
  * the cart is emptied, all together or not at all. Every refusal comes before the first change.
  */
-export function place_Order(customerId: number, checkout: DB_TCheckout): Promise<DB_TCheckoutResult>
+export function G12_place_Order(customerId: number, checkout: DB_TCheckout): Promise<DB_TCheckoutResult>
 {
     async function work(db: DB_TConn): Promise<DB_TCheckoutResult>
     {
         // ======== 1. Lock ========
         // Both locks come first. A second click waits here, then finds the cart empty.
-                                          await db.query                  (SQL_CART_LOCK,      [customerId]);
-        const lines: DB_TCheckoutLine[] = await db.query<DB_TCheckoutLine>(SQL_CHECKOUT_LINES, [customerId]);
+                                          await db.G12_query                  (SQL_CART_LOCK,      [customerId]);
+        const lines: DB_TCheckoutLine[] = await db.G12_query<DB_TCheckoutLine>(SQL_CHECKOUT_LINES, [customerId]);
 
         // ======== 2. Is everything in stock? ========
         if (lines.length === 0) {
@@ -186,7 +186,7 @@ export function place_Order(customerId: number, checkout: DB_TCheckout): Promise
         let voucher: undefined | DB_TVoucher = undefined;
 
         if (checkout.voucherCode) {
-            const vouchers: DB_TVoucher[] = await db.query<DB_TVoucher>(SQL_VOUCHER, [checkout.voucherCode]);
+            const vouchers: DB_TVoucher[] = await db.G12_query<DB_TVoucher>(SQL_VOUCHER, [checkout.voucherCode]);
             voucher = vouchers[0];
 
             if (voucher === undefined || voucher.expired) {
@@ -195,27 +195,27 @@ export function place_Order(customerId: number, checkout: DB_TCheckout): Promise
         }
 
         // ======== 4. How much is it? ========
-        const totals_found: DB_TTotal[] = await db.query<DB_TTotal>(SQL_CART_TOTAL, [customerId]);
+        const totals_found: DB_TTotal[] = await db.G12_query<DB_TTotal>(SQL_CART_TOTAL, [customerId]);
         const total:        number      = totals_found[0].total;
         let   money_off:    number      = 0;
 
         if (voucher !== undefined) {
-            const discounts: DB_TMoneyOff[] = await db.query<DB_TMoneyOff>(SQL_CART_DISCOUNT, [customerId, voucher.code]);
+            const discounts: DB_TMoneyOff[] = await db.G12_query<DB_TMoneyOff>(SQL_CART_DISCOUNT, [customerId, voucher.code]);
             if (discounts.length > 0) {
                 money_off = discounts[0].money_off ?? 0;
             }
         }
 
         const charge: number = COURIERS[checkout.courier].charge;
-        const amount: number = (paisa(total) - paisa(money_off) + paisa(charge)) / 100;
+        const amount: number = (G12_paisa(total) - G12_paisa(money_off) + G12_paisa(charge)) / 100;
 
-        if (paisa(amount) !== paisa(checkout.expected)) {               // a price changed since the customer saw the total
+        if (G12_paisa(amount) !== G12_paisa(checkout.expected)) {       // a price changed since the customer saw the total
             return { ok: false, reason: 'total' };
         }
         if (checkout.method === 'wallet') {
             // The customer is locked, so no other order can spend this money meanwhile.
-            const balances: DB_TBalance[] = await db.query<DB_TBalance>(SQL_WALLET_BALANCE, [customerId]);
-            if (paisa(balances[0].balance) < paisa(amount)) {
+            const balances: DB_TBalance[] = await db.G12_query<DB_TBalance>(SQL_WALLET_BALANCE, [customerId]);
+            if (G12_paisa(balances[0].balance) < G12_paisa(amount)) {
                 return { ok: false, reason: 'wallet' };
             }
         }
@@ -225,17 +225,17 @@ export function place_Order(customerId: number, checkout: DB_TCheckout): Promise
 
         const ship_to:      string        = street + ', ' + area + ', ' + district;
         const voucher_code: null | string = (voucher === undefined) ? null : voucher.code;
-        const order_id:     number        = await db.insert(SQL_ORDER_INSERT, [ship_to, customerId, voucher_code]);
+        const order_id:     number        = await db.G12_insert(SQL_ORDER_INSERT, [ship_to, customerId, voucher_code]);
 
-                                          await db.query(SQL_ORDER_ITEMS_INSERT, [order_id]);
-        if (checkout.method === 'cash')   await db.query(SQL_TXN_CASH,           [checkout.method, amount, order_id]);      // not paid yet
-        else                              await db.query(SQL_TXN_PAID,           [checkout.method, amount, order_id]);
-        if (checkout.method === 'wallet') await db.query(SQL_WALLET_PAY,         [customerId, -amount, order_id]);
-                                          await db.query(SQL_SHIPMENT_INSERT,    [newTrackingNo(), checkout.courier, charge, order_id]);
-                                          await db.query(SQL_STOCK_TAKE,         [order_id, order_id]);
-                                          await db.query(SQL_CART_EMPTY,         [customerId]);
-                                          await db.query(SQL_ADDRESS_FILL,       [street, area, district, customerId]);
+                                          await db.G12_query(SQL_ORDER_ITEMS_INSERT, [order_id]);
+        if (checkout.method === 'cash')   await db.G12_query(SQL_TXN_CASH,           [checkout.method, amount, order_id]);      // not paid yet
+        else                              await db.G12_query(SQL_TXN_PAID,           [checkout.method, amount, order_id]);
+        if (checkout.method === 'wallet') await db.G12_query(SQL_WALLET_PAY,         [customerId, -amount, order_id]);
+                                          await db.G12_query(SQL_SHIPMENT_INSERT,    [G12_newTrackingNo(), checkout.courier, charge, order_id]);
+                                          await db.G12_query(SQL_STOCK_TAKE,         [order_id, order_id]);
+                                          await db.G12_query(SQL_CART_EMPTY,         [customerId]);
+                                          await db.G12_query(SQL_ADDRESS_FILL,       [street, area, district, customerId]);
         return { ok: true, orderId: order_id };
     }
-    return transaction(work);
+    return G12_transaction(work);
 }

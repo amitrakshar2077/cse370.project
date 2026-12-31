@@ -6,8 +6,9 @@ import Base                                                                     
 import Quantity                                                                         from '../components/Quantity.astro';
 import SqlNote                                                                          from '../components/SqlNote.astro';
 
-import { calc_CartDiscount, calc_CartTotal, find_Voucher, get_CartItems }               from '../sql.queries';
-import { removeFrom_Cart, set_CartQuantity }                                            from '../sql.queries';
+import { G12_calc_CartDiscount, G12_calc_CartTotal }                                    from '../sql.queries';
+import { G12_find_Voucher, G12_get_CartItems }                                          from '../sql.queries';
+import { G12_removeFrom_Cart, G12_set_CartQuantity }                                    from '../sql.queries';
 import { SQL_CART_DISCOUNT, SQL_CART_ITEMS, SQL_CART_REMOVE, SQL_CART_STOCK }           from '../sql.queries';
 import { SQL_CART_TOTAL, SQL_CART_UPDATE, SQL_VOUCHER }                                 from '../sql.queries';
 import { appliedVoucher, dropVoucher, keepVoucher }                                     from '../lib/voucher';
@@ -140,7 +141,7 @@ async function change_quantity_of_part(customer_id: number, form: FormData): Pro
         return answer_error(400, ERROR_QUANTITY);
     }
 
-    const left_in_stock: null | number = await set_CartQuantity(customer_id, component_id, quantity);
+    const left_in_stock: null | number = await G12_set_CartQuantity(customer_id, component_id, quantity);
 
     if (left_in_stock === null) return answer_open_page('/cart');                       // null ==> it worked
     else                        return answer_error(409, why_quantity_was_refused(left_in_stock));
@@ -153,14 +154,14 @@ async function remove_part_from_cart(customer_id: number, form: FormData): Promi
     if (component_id === null) {                            // our own button always sends one
         return answer_error(400, ERROR_QUANTITY);
     }
-    await removeFrom_Cart(customer_id, component_id);
+    await G12_removeFrom_Cart(customer_id, component_id);
     return answer_open_page('/cart?done=removed');
 }
 
 async function apply_voucher_code(form: FormData): Promise<T_Answer>
 {
     const typed_code: string                  = text(form, 'code', 30).toUpperCase();
-    const found:      undefined | DB_TVoucher = (typed_code === '') ? undefined : await find_Voucher(typed_code);
+    const found:      undefined | DB_TVoucher = (typed_code === '') ? undefined : await G12_find_Voucher(typed_code);
 
     if (found === undefined || found.expired) {
         return answer_voucher_error(typed_code, why_voucher_was_refused(typed_code, found));
@@ -203,13 +204,13 @@ function make_empty_cart(): T_Cart
 async function load_cart_from_database(customer_id: number): Promise<T_Cart>
 {
     const [items, parts_total]: [DB_TCartItem[], number] = await Promise.all([          // all ==> they run together, we wait for the slower one
-        get_CartItems(customer_id),
-        calc_CartTotal(customer_id),
+        G12_get_CartItems(customer_id),
+        G12_calc_CartTotal(customer_id),
     ]);
 
     const applied:   VOUCHER_TApplied        = await appliedVoucher(Astro);             // reads the cookie, and checks the code again
     const voucher:   undefined | DB_TVoucher = applied.voucher;
-    const money_off: number                  = (voucher === undefined) ? 0 : await calc_CartDiscount(customer_id, voucher.code);
+    const money_off: number                  = (voucher === undefined) ? 0 : await G12_calc_CartDiscount(customer_id, voucher.code);
 
     return {
         items:           items,

@@ -4,7 +4,7 @@ import type { DB_TProjectRow }     from '../../sql.queries';                // i
 import Base                        from '../../layouts/Base.astro';
 import SqlNote                     from '../../components/SqlNote.astro';
 
-import { get_Projects }            from '../../sql.queries';
+import { G12_get_Projects }        from '../../sql.queries';
 import { SQL_PROJECTS }            from '../../sql.queries';
 import { taka }                    from '../../lib/format';
 
@@ -39,7 +39,7 @@ function parts_text(project: DB_TProjectRow): string
 // ══════════════════════════════════════════════
 // MARK: - Actual Projects Page
 
-const list: DB_TProjectRow[] = await get_Projects();
+const list: DB_TProjectRow[] = await G12_get_Projects();
 ---
 
 <Base title="Projects" description="Electronics projects to build, with the parts, tools, steps and cost.">

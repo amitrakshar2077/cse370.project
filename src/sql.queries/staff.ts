@@ -5,15 +5,15 @@
 
 
 
-import type { DB_TConn }                from './.db';   // import "type" ==> only the declarations, nothing is loaded while the code runs
-import type { DB_TKind, DB_TPartRow }   from './parts';
-import type { DB_TError }               from './shared';
-import { query, transaction }           from './.db';
-import { save_Brand, save_Company }     from './companies';
-import { save_Manufacturer }            from './companies';
-import { PART_SELECT }                  from './shared';
-import { queryColumn, queryMaybe }      from './shared';
-import { SUBTYPES }                     from './.subtypes';
+import type { DB_TConn }                      from './.db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TKind, DB_TPartRow }         from './parts';
+import type { DB_TError }                     from './shared';
+import { G12_query, G12_transaction }         from './.db';
+import { G12_save_Brand, G12_save_Company }   from './companies';
+import { G12_save_Manufacturer }              from './companies';
+import { PART_SELECT }                        from './shared';
+import { G12_queryColumn, G12_queryMaybe }    from './shared';
+import { SUBTYPES }                           from './.subtypes';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -49,7 +49,7 @@ export const SQL_CATEGORY_OPTIONS: string = `
 export const SQL_COMPONENT_OPTIONS: string = `SELECT component_id, name FROM component ORDER BY name`;
 
 /* Every part, emptiest shelf first. lowOnly keeps the ones under 10. */
-export function sqlInventory(lowOnly: boolean): string
+export function G12_sqlInventory(lowOnly: boolean): string
 {
     return `
     ${PART_SELECT}
@@ -58,9 +58,9 @@ export function sqlInventory(lowOnly: boolean): string
     `;
 }
 
-export function  get_CategoryOptions():                 Promise<DB_TCategoryOption[]>   { return query<DB_TCategoryOption> (SQL_CATEGORY_OPTIONS);  }
-export function get_ComponentOptions():                 Promise<DB_TComponentOption[]>  { return query<DB_TComponentOption>(SQL_COMPONENT_OPTIONS); }
-export function        get_Inventory(lowOnly: boolean): Promise<DB_TPartRow[]>          { return query<DB_TPartRow>        (sqlInventory(lowOnly)); }
+export function  G12_get_CategoryOptions():                 Promise<DB_TCategoryOption[]>   { return G12_query<DB_TCategoryOption> (SQL_CATEGORY_OPTIONS);  }
+export function G12_get_ComponentOptions():                 Promise<DB_TComponentOption[]>  { return G12_query<DB_TComponentOption>(SQL_COMPONENT_OPTIONS); }
+export function        G12_get_Inventory(lowOnly: boolean): Promise<DB_TPartRow[]>          { return G12_query<DB_TPartRow>        (G12_sqlInventory(lowOnly)); }
 
 
 
@@ -91,10 +91,10 @@ export const SQL_COMPONENT_UPDATE: string = `
 `;
 
 /* The values for the ? in the two commands above, in the same order. Saves the brand and the manufacturer first, to get their ids. */
-async function componentValues(db: DB_TConn, component: DB_TComponentInput): Promise<unknown[]>
+async function G12_componentValues(db: DB_TConn, component: DB_TComponentInput): Promise<unknown[]>
 {
-    const brand_id:        null | number = await        save_Brand(db, component.brand);
-    const manufacturer_id: null | number = await save_Manufacturer(db, component.manufacturer);
+    const brand_id:        null | number = await        G12_save_Brand(db, component.brand);
+    const manufacturer_id: null | number = await G12_save_Manufacturer(db, component.manufacturer);
 
     return [
         component.name,
@@ -110,7 +110,7 @@ async function componentValues(db: DB_TConn, component: DB_TComponentInput): Pro
 }
 
 /* For a resistor: INSERT INTO resistor (component_id, resistance, tolerance) VALUES (?, ?, ?) */
-export function sqlSubtypeInsert(kind: DB_TKind): string
+export function G12_sqlSubtypeInsert(kind: DB_TKind): string
 {
     let columns: string = 'component_id';
     let values:  string = '?';
@@ -126,31 +126,31 @@ export function sqlSubtypeInsert(kind: DB_TKind): string
 }
 
 /* A new part and its one subtype row go in together (disjoint, total specialization). Returns the new id. */
-export function create_Component(component: DB_TComponentInput, kind: DB_TKind, sub: Record<string, string | number>): Promise<number>
+export function G12_create_Component(component: DB_TComponentInput, kind: DB_TKind, sub: Record<string, string | number>): Promise<number>
 {
     async function work(db: DB_TConn): Promise<number>
     {
-        const id:         number              = await db.insert(SQL_COMPONENT_INSERT, await componentValues(db, component));
+        const id:         number              = await db.G12_insert(SQL_COMPONENT_INSERT, await G12_componentValues(db, component));
         const sub_values: (string | number)[] = [id];
 
         for (const field of SUBTYPES[kind].fields) {
             sub_values.push(sub[field.name]);
         }
-        await db.query(sqlSubtypeInsert(kind), sub_values);
+        await db.G12_query(G12_sqlSubtypeInsert(kind), sub_values);
         return id;
     }
-    return transaction(work);
+    return G12_transaction(work);
 }
 
 /* A changed price is logged by the trigger trg_component_price_log, so there's nothing extra to do here. */
-export function update_Component(id: number, component: DB_TComponentInput): Promise<void>
+export function G12_update_Component(id: number, component: DB_TComponentInput): Promise<void>
 {
     async function work(db: DB_TConn): Promise<void>
     {
-        const values: unknown[] = await componentValues(db, component);
-        await db.query(SQL_COMPONENT_UPDATE, [...values, id]);
+        const values: unknown[] = await G12_componentValues(db, component);
+        await db.G12_query(SQL_COMPONENT_UPDATE, [...values, id]);
     }
-    return transaction(work);
+    return G12_transaction(work);
 }
 
 
@@ -204,10 +204,10 @@ export const SQL_SUPPLIERS_OF_PART: string = `
     ORDER BY c.name
 `;
 
-export function   get_RecentRestocks():           Promise<DB_TRestockRow[]>      { return query<DB_TRestockRow>    (SQL_RECENT_RESTOCKS);         }
-export function     get_PartRestocks(id: number): Promise<DB_TRestockRow[]>      { return query<DB_TRestockRow>    (SQL_PART_RESTOCKS,     [id]); }
-export function get_SupplierRestocks(id: number): Promise<DB_TRestockRow[]>      { return query<DB_TRestockRow>    (SQL_SUPPLIER_RESTOCKS, [id]); }
-export function  get_SuppliersOfPart(id: number): Promise<DB_TSupplierOption[]>  { return query<DB_TSupplierOption>(SQL_SUPPLIERS_OF_PART, [id]); }
+export function   G12_get_RecentRestocks():           Promise<DB_TRestockRow[]>      { return G12_query<DB_TRestockRow>    (SQL_RECENT_RESTOCKS);         }
+export function     G12_get_PartRestocks(id: number): Promise<DB_TRestockRow[]>      { return G12_query<DB_TRestockRow>    (SQL_PART_RESTOCKS,     [id]); }
+export function G12_get_SupplierRestocks(id: number): Promise<DB_TRestockRow[]>      { return G12_query<DB_TRestockRow>    (SQL_SUPPLIER_RESTOCKS, [id]); }
+export function  G12_get_SuppliersOfPart(id: number): Promise<DB_TSupplierOption[]>  { return G12_query<DB_TSupplierOption>(SQL_SUPPLIERS_OF_PART, [id]); }
 
 
 export const SQL_RESTOCK_INSERT: string = `
@@ -221,14 +221,14 @@ export const SQL_STOCK_ADD: string = `
 `;
 
 /* The delivery is logged and the shelf count goes up together, or neither happens. */
-export function record_Restock(componentId: number, supplierId: number, staffId: number, quantity: number): Promise<void>
+export function G12_record_Restock(componentId: number, supplierId: number, staffId: number, quantity: number): Promise<void>
 {
     async function work(db: DB_TConn): Promise<void>
     {
-        await db.query(SQL_RESTOCK_INSERT, [componentId, supplierId, staffId, quantity]);
-        await db.query(SQL_STOCK_ADD,      [quantity, componentId]);
+        await db.G12_query(SQL_RESTOCK_INSERT, [componentId, supplierId, staffId, quantity]);
+        await db.G12_query(SQL_STOCK_ADD,      [quantity, componentId]);
     }
-    return transaction(work);
+    return G12_transaction(work);
 }
 
 
@@ -295,12 +295,12 @@ export const SQL_UNSUPPLIED_PARTS: string = `
     ORDER BY co.name
 `;
 
-export function get_Suppliers      ():           Promise<DB_TSupplier[]>            { return query<DB_TSupplier>       (SQL_SUPPLIERS);                      }
-export function get_Supplier       (id: number): Promise<undefined | DB_TSupplier>  { return queryMaybe<DB_TSupplier>  (SQL_SUPPLIER,         [id]);          }
-export function get_AllBrands      ():           Promise<DB_TBrand[]>               { return query<DB_TBrand>          (SQL_ALL_BRANDS);                     }
-export function get_SupplierBrands (id: number): Promise<string[]>                  { return queryColumn               (SQL_SUPPLIER_BRANDS,  [id], 'brand'); }
-export function   get_SuppliedParts(id: number): Promise<DB_TPartRow[]>             { return query<DB_TPartRow>        (SQL_SUPPLIED_PARTS,   [id]);          }
-export function get_UnsuppliedParts(id: number): Promise<DB_TComponentOption[]>     { return query<DB_TComponentOption>(SQL_UNSUPPLIED_PARTS, [id]);          }
+export function G12_get_Suppliers      ():           Promise<DB_TSupplier[]>            { return G12_query<DB_TSupplier>       (SQL_SUPPLIERS);                      }
+export function G12_get_Supplier       (id: number): Promise<undefined | DB_TSupplier>  { return G12_queryMaybe<DB_TSupplier>  (SQL_SUPPLIER,         [id]);          }
+export function G12_get_AllBrands      ():           Promise<DB_TBrand[]>               { return G12_query<DB_TBrand>          (SQL_ALL_BRANDS);                     }
+export function G12_get_SupplierBrands (id: number): Promise<string[]>                  { return G12_queryColumn               (SQL_SUPPLIER_BRANDS,  [id], 'brand'); }
+export function   G12_get_SuppliedParts(id: number): Promise<DB_TPartRow[]>             { return G12_query<DB_TPartRow>        (SQL_SUPPLIED_PARTS,   [id]);          }
+export function G12_get_UnsuppliedParts(id: number): Promise<DB_TComponentOption[]>     { return G12_query<DB_TComponentOption>(SQL_UNSUPPLIED_PARTS, [id]);          }
 
 
 export const SQL_SUPPLIER_INSERT: string = `INSERT INTO supplier (supplier_id, phone) VALUES (?, ?)`;
@@ -311,23 +311,23 @@ export const SQL_BRANDS_CLEAR:    string = `DELETE FROM supplier_brand WHERE sup
 export const SQL_SUPPLIES_INSERT: string = `INSERT INTO supplier_component (supplier_id, available_component) VALUES (?, ?)`;
 export const SQL_SUPPLIES_DELETE: string = `DELETE FROM supplier_component WHERE supplier_id = ? AND available_component = ?`;
 
-export async function        supply_Part(supplierId: number, componentId: number): Promise<void>  { await query(SQL_SUPPLIES_INSERT, [supplierId, componentId]); }
-export async function stopSupplying_Part(supplierId: number, componentId: number): Promise<void>  { await query(SQL_SUPPLIES_DELETE, [supplierId, componentId]); }
+export async function        G12_supply_Part(supplierId: number, componentId: number): Promise<void>  { await G12_query(SQL_SUPPLIES_INSERT, [supplierId, componentId]); }
+export async function G12_stopSupplying_Part(supplierId: number, componentId: number): Promise<void>  { await G12_query(SQL_SUPPLIES_DELETE, [supplierId, componentId]); }
 
 /* Which brands this supplier sells. A brand that nobody typed before becomes a new company. */
-async function supplierBrandsSave(db: DB_TConn, supplierId: number, brands: string[]): Promise<void>
+async function G12_supplierBrandsSave(db: DB_TConn, supplierId: number, brands: string[]): Promise<void>
 {
     for (const brand of brands) {
-        const brand_id: null | number = await save_Brand(db, brand);
-        await db.query(SQL_BRAND_INSERT, [supplierId, brand_id]);
+        const brand_id: null | number = await G12_save_Brand(db, brand);
+        await db.G12_query(SQL_BRAND_INSERT, [supplierId, brand_id]);
     }
 }
 
 /* Runs it in a transaction. null ==> a unique key said no, so the name is already taken. */
-async function unlessTaken<T>(work: (db: DB_TConn) => Promise<T>): Promise<null | T>
+async function G12_unlessTaken<T>(work: (db: DB_TConn) => Promise<T>): Promise<null | T>
 {
     try {
-        return await transaction(work);                     // keep the await, without it the catch below never sees the error
+        return await G12_transaction(work);                 // keep the await, without it the catch below never sees the error
     }
     catch (error: unknown) {
         const db_error: DB_TError = error as DB_TError;
@@ -340,29 +340,29 @@ async function unlessTaken<T>(work: (db: DB_TConn) => Promise<T>): Promise<null 
 }
 
 /* Returns the id, or null if there already is a supplier with that name. It's fine if a brand has that name, then that company is both from now on. */
-export function create_Supplier(name: string, phone: string, brands: string[]): Promise<null | number>
+export function G12_create_Supplier(name: string, phone: string, brands: string[]): Promise<null | number>
 {
     async function work(db: DB_TConn): Promise<number>
     {
-        const id: number = await save_Company(db, name);
+        const id: number = await G12_save_Company(db, name);
 
-        await db.query(SQL_SUPPLIER_INSERT, [id, phone]);
-        await supplierBrandsSave(db, id, brands);
+        await db.G12_query(SQL_SUPPLIER_INSERT, [id, phone]);
+        await G12_supplierBrandsSave(db, id, brands);
         return id;
     }
-    return unlessTaken<number>(work);
+    return G12_unlessTaken<number>(work);
 }
 
 /* Returns the id, or null if another company has that name. The brand list is replaced as a whole: clear it, then insert the new one. */
-export function update_Supplier(id: number, name: string, phone: string, brands: string[]): Promise<null | number>
+export function G12_update_Supplier(id: number, name: string, phone: string, brands: string[]): Promise<null | number>
 {
     async function work(db: DB_TConn): Promise<number>
     {
-        await db.query(SQL_COMPANY_RENAME,  [name, id]);
-        await db.query(SQL_SUPPLIER_UPDATE, [phone, id]);
-        await db.query(SQL_BRANDS_CLEAR,    [id]);
-        await supplierBrandsSave(db, id, brands);
+        await db.G12_query(SQL_COMPANY_RENAME,  [name, id]);
+        await db.G12_query(SQL_SUPPLIER_UPDATE, [phone, id]);
+        await db.G12_query(SQL_BRANDS_CLEAR,    [id]);
+        await G12_supplierBrandsSave(db, id, brands);
         return id;
     }
-    return unlessTaken<number>(work);
+    return G12_unlessTaken<number>(work);
 }

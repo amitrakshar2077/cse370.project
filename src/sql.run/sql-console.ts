@@ -7,7 +7,7 @@
 
 import type * as mysql2         from 'mysql2/promise';      // import "type" ==> only the declarations, nothing is loaded while the code runs
 import { canEdit }              from '../pages.wip/todo';
-import { connectAlone }         from '../sql.queries/.db';
+import { G12_connectAlone }     from '../sql.queries/.db';
 import { sql_split, sql_without_comments }  from './sql-split';
 
 
@@ -316,7 +316,7 @@ function history_note(text: string): void
 
 async function session_new(): Promise<T_Session>
 {
-    const conn:    mysql2.Connection = await connectAlone();
+    const conn:    mysql2.Connection = await G12_connectAlone();
     const session: T_Session         = {
         id:       crypto.randomUUID(),
         conn:     conn,

@@ -9,7 +9,7 @@ import type { DB_TKind, DB_TPartRow }        from './parts';            // impor
 import type { DB_TProjectLink }              from './ed.projects';
 import type { DB_TTutorialLink }             from './ed.tutorials';
 import type { SUBTYPE_TField, SUBTYPE_THow } from './.subtypes';
-import { query }                             from './.db';
+import { G12_query }                         from './.db';
 import { PART_SELECT }                       from './shared';
 import { KINDS, SUBTYPES }                   from './.subtypes';
 
@@ -19,12 +19,12 @@ import { KINDS, SUBTYPES }                   from './.subtypes';
  * └───────────────────────────────────────────────────────┘
  *
  * The search page and the category pages both show a list of parts, with the same filters and the same "Sort by".
- * So both use find_Parts():
+ * So both use G12_find_Parts():
  *
  * 1. DB_TPlace says where to look: in a category, or for a word, or in the whole shop.
- * 2. found_make() makes the first piece of the SQL from that. It's called `found`, and has every part of that place.
- * 3. filters_make() makes the WHERE, only from the filters that somebody picked.
- * 4. get_PartChoices() counts what is in `found`, so the page only offers filters that can find something.
+ * 2. G12_found_make() makes the first piece of the SQL from that. It's called `found`, and has every part of that place.
+ * 3. G12_filters_make() makes the WHERE, only from the filters that somebody picked.
+ * 4. G12_get_PartChoices() counts what is in `found`, so the page only offers filters that can find something.
  *
  * Tutorials and projects are searched too, at the bottom of this file.
  */
@@ -94,13 +94,13 @@ const ORDER_BY: Record<DB_TSortKey, string> = {
 
 const COMPARE: Record<SUBTYPE_THow, string> = { is: '=', min: '>=', max: '<=' };
 
-export function isSortKey(value: null | string): value is DB_TSortKey { return value !== null && Object.hasOwn(ORDER_BY, value); }
+export function G12_isSortKey(value: null | string): value is DB_TSortKey { return value !== null && Object.hasOwn(ORDER_BY, value); }
 
 /* For LIKE. % ==> anything can be before and after the word. The % and _ that somebody typed are only letters, so they get a \ */
-function like_make(term: string): string { return '%' + term.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%'; }
+function G12_like_make(term: string): string { return '%' + term.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%'; }
 
 /* Every part of the place, before any filter. Lowercase on both sides, so the search ignores case. */
-function found_make(place: DB_TPlace): DB_TPiece
+function G12_found_make(place: DB_TPlace): DB_TPiece
 {
     const params: unknown[] = [];
     const where:  string[]  = [];
@@ -117,7 +117,7 @@ function found_make(place: DB_TPlace): DB_TPiece
         params.push(place.category_id);
     }
     if (place.term !== '') {
-        const like: string = like_make(place.term);
+        const like: string = G12_like_make(place.term);
 
         where.push(`(LOWER(co.name) LIKE ? OR LOWER(co.description) LIKE ?
         OR LOWER(co.package) LIKE ? OR LOWER(cat.name) LIKE ?)`);
@@ -134,7 +134,7 @@ function found_make(place: DB_TPlace): DB_TPiece
 }
 
 /* The names of the columns come from SUBTYPES, never from the visitor. */
-function filters_make(filters: DB_TFilters): DB_TPiece
+function G12_filters_make(filters: DB_TFilters): DB_TPiece
 {
     const params: unknown[] = [];
     const where:  string[]  = [];
@@ -175,10 +175,10 @@ function filters_make(filters: DB_TFilters): DB_TPiece
 // ══════════════════════════════════════════════
 // MARK: - Parts
 
-function parts_command(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): DB_TPiece
+function G12_parts_command(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): DB_TPiece
 {
-    const found: DB_TPiece = found_make(place);
-    const where: DB_TPiece = filters_make(filters);
+    const found: DB_TPiece = G12_found_make(place);
+    const where: DB_TPiece = G12_filters_make(filters);
 
     const sql: string = `${found.sql}
     SELECT found.*,
@@ -197,9 +197,9 @@ function parts_command(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey
 }
 
 /* One SELECT for each filter, all of them put together with UNION ALL. */
-function choices_command(place: DB_TPlace): DB_TPiece
+function G12_choices_command(place: DB_TPlace): DB_TPiece
 {
-    const found:   DB_TPiece = found_make(place);
+    const found:   DB_TPiece = G12_found_make(place);
     const columns: string[]  = ['kind', 'package'];
     const counts:  string[]  = [];
 
@@ -218,20 +218,20 @@ function choices_command(place: DB_TPlace): DB_TPiece
     return { sql: sql, params: found.params };
 }
 
-export function sqlFindParts  (place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): string { return parts_command(place, filters, sort).sql; }
-export function sqlPartChoices(place: DB_TPlace):                                          string { return choices_command(place).sql;              }
+export function G12_sqlFindParts  (place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): string { return G12_parts_command(place, filters, sort).sql; }
+export function G12_sqlPartChoices(place: DB_TPlace):                                          string { return G12_choices_command(place).sql;              }
 
-export function find_Parts(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): Promise<DB_TFoundPart[]>
+export function G12_find_Parts(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): Promise<DB_TFoundPart[]>
 {
-    const command: DB_TPiece = parts_command(place, filters, sort);
-    return query<DB_TFoundPart>(command.sql, command.params);
+    const command: DB_TPiece = G12_parts_command(place, filters, sort);
+    return G12_query<DB_TFoundPart>(command.sql, command.params);
 }
 
 /* Counted before the filters. So after picking one package, the other packages can still be picked. */
-export function get_PartChoices(place: DB_TPlace): Promise<DB_TChoice[]>
+export function G12_get_PartChoices(place: DB_TPlace): Promise<DB_TChoice[]>
 {
-    const command: DB_TPiece = choices_command(place);
-    return query<DB_TChoice>(command.sql, command.params);
+    const command: DB_TPiece = G12_choices_command(place);
+    return G12_query<DB_TChoice>(command.sql, command.params);
 }
 
 
@@ -266,5 +266,5 @@ export const SQL_FIND_PROJECTS: string = `
     ORDER BY LOWER(p.title) LIKE ? DESC, p.title
 `;
 
-export function find_Tutorials(term: string): Promise<DB_TFoundTutorial[]> { return query<DB_TFoundTutorial>(SQL_FIND_TUTORIALS, Array(4).fill(like_make(term))); }
-export function find_Projects (term: string): Promise<DB_TProjectLink[]>   { return query<DB_TProjectLink>  (SQL_FIND_PROJECTS,  Array(4).fill(like_make(term))); }
+export function G12_find_Tutorials(term: string): Promise<DB_TFoundTutorial[]> { return G12_query<DB_TFoundTutorial>(SQL_FIND_TUTORIALS, Array(4).fill(G12_like_make(term))); }
+export function G12_find_Projects (term: string): Promise<DB_TProjectLink[]>   { return G12_query<DB_TProjectLink>  (SQL_FIND_PROJECTS,  Array(4).fill(G12_like_make(term))); }

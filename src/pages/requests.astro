@@ -7,8 +7,8 @@ import AttachFiles                                                              
 import SqlNote                                                                  from '../components/SqlNote.astro';
 import TicketCard                                                               from '../components/TicketCard.astro';
 
-import { ask_Help, ask_Refund, find_Ticket }                                    from '../sql.queries';
-import { get_CustomerOrders, get_CustomerTickets }                              from '../sql.queries';
+import { G12_ask_Help, G12_ask_Refund, G12_find_Ticket }                        from '../sql.queries';
+import { G12_get_CustomerOrders, G12_get_CustomerTickets }                      from '../sql.queries';
 import { SQL_ORDER_LOCK, SQL_TICKET_FILE_ADD, SQL_TICKET_HELP }                 from '../sql.queries';
 import { SQL_TICKET_OF_ORDER, SQL_TICKET_REFUND, SQL_TICKETS }                  from '../sql.queries';
 import { date, taka }                                                           from '../lib/format';
@@ -66,8 +66,8 @@ async function wanted_find(wanted: string, actor: DB_TActor): Promise<null | num
     if (match === null) return null;
 
     const id: number = Number(match[1]);
-    if (await find_Ticket(id, actor) === undefined) return null;
-    else                                            return id;
+    if (await G12_find_Ticket(id, actor) === undefined) return null;
+    else                                                return id;
 }
 
 /* Saves a new ticket. Only the refund form has an order_id. */
@@ -81,8 +81,8 @@ async function ticket_start(customer_id: number, form: FormData, message: string
     if (uploads.error !== '') return answer_error(400, `${uploads.error} Pick your files again.`);
 
     let ticket_id: null | number = null;
-    if      (!is_refund)        ticket_id = await ask_Help  (customer_id,           message, uploads.files);
-    else if (order_id !== null) ticket_id = await ask_Refund(customer_id, order_id, message, uploads.files);
+    if      (!is_refund)        ticket_id = await G12_ask_Help  (customer_id,           message, uploads.files);
+    else if (order_id !== null) ticket_id = await G12_ask_Refund(customer_id, order_id, message, uploads.files);
 
     if (ticket_id === null) return answer_error(409, 'You can ask for a refund once per order, after it is delivered.');
     else                    return { ticket_id: ticket_id, status: 303, error: '' };
@@ -145,7 +145,7 @@ if (Astro.request.method === 'POST' && actor.is_customer) {
 /* 3. The page */
 let data: [DB_TTicket[], DB_TOrder[]] = [[], []];           // only customers have any
 if (actor.is_customer) {
-    data = await Promise.all([get_CustomerTickets(actor.user_id), get_CustomerOrders(actor.user_id)]);
+    data = await Promise.all([G12_get_CustomerTickets(actor.user_id), G12_get_CustomerOrders(actor.user_id)]);
 }
 const [tickets, orders]: [DB_TTicket[], DB_TOrder[]] = data;
 const refundable:        DB_TOrder[]                 = refundable_find(orders);

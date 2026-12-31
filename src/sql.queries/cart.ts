@@ -5,10 +5,10 @@
 
 
 
-import type { DB_TConn }        from './.db';               // import "type" ==> only the declarations, nothing is loaded while the code runs
-import type { DB_TTotal }       from './shared';
-import { query, transaction }   from './.db';
-import { queryOne }             from './shared';
+import type { DB_TConn }                from './.db';       // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TTotal }               from './shared';
+import { G12_query, G12_transaction }   from './.db';
+import { G12_queryOne }                 from './shared';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -85,26 +85,26 @@ export const SQL_CART_REMOVE: string = `
     WHERE component_id = ? AND cart_id = (SELECT cart_id FROM cart WHERE customer_id = ?)
 `;
 
-export       function  get_CartItems (customerId: number):                      Promise<DB_TCartItem[]>  { return query<DB_TCartItem>        (SQL_CART_ITEMS,  [customerId]);              }
-export async function calc_CartTotal (customerId: number):                      Promise<number>          { return (await queryOne<DB_TTotal> (SQL_CART_TOTAL,  [customerId])).total;       }
-export async function removeFrom_Cart(customerId: number, componentId: number): Promise<void>            { await  query                      (SQL_CART_REMOVE, [componentId, customerId]); }
+export       function  G12_get_CartItems (customerId: number):                      Promise<DB_TCartItem[]>  { return G12_query<DB_TCartItem>        (SQL_CART_ITEMS,  [customerId]);              }
+export async function G12_calc_CartTotal (customerId: number):                      Promise<number>          { return (await G12_queryOne<DB_TTotal> (SQL_CART_TOTAL,  [customerId])).total;       }
+export async function G12_removeFrom_Cart(customerId: number, componentId: number): Promise<void>            { await  G12_query                      (SQL_CART_REMOVE, [componentId, customerId]); }
 
 /* Add pieces of a part, on top of any already in the cart. If that is more than the stock, nothing changes. */
-export function addTo_Cart(customerId: number, componentId: number, quantity: number): Promise<DB_TCartAdded>
+export function G12_addTo_Cart(customerId: number, componentId: number, quantity: number): Promise<DB_TCartAdded>
 {
     async function work(db: DB_TConn): Promise<DB_TCartAdded>
     {
-        await db.query(SQL_CART_LOCK, [customerId]);
+        await db.G12_query(SQL_CART_LOCK, [customerId]);
 
-        const parts:     DB_TStock[]            = await db.query<DB_TStock> (SQL_CART_STOCK, [componentId]);
+        const parts:     DB_TStock[]            = await db.G12_query<DB_TStock> (SQL_CART_STOCK, [componentId]);
         const stock_qty: number                 = parts[0].stock_qty;
-        const carts:     DB_TCartId[]           = await db.query<DB_TCartId>(SQL_CART_FIND,  [customerId]);
+        const carts:     DB_TCartId[]           = await db.G12_query<DB_TCartId>(SQL_CART_FIND,  [customerId]);
         const cart:      undefined | DB_TCartId = carts[0];         // undefined ==> they never added anything before
 
         let item: undefined | DB_TQuantity = undefined;             // undefined ==> this part isn't in the cart yet
 
         if (cart !== undefined) {
-            const items: DB_TQuantity[] = await db.query<DB_TQuantity>(SQL_CART_QUANTITY, [cart.cart_id, componentId]);
+            const items: DB_TQuantity[] = await db.G12_query<DB_TQuantity>(SQL_CART_QUANTITY, [cart.cart_id, componentId]);
             item = items[0];
         }
 
@@ -116,32 +116,32 @@ export function addTo_Cart(customerId: number, componentId: number, quantity: nu
         }
 
         if (item !== undefined) {
-            await db.query(SQL_CART_UPDATE, [new_quantity, componentId, customerId]);
+            await db.G12_query(SQL_CART_UPDATE, [new_quantity, componentId, customerId]);
         }
         else {
-            const cart_id: number = (cart === undefined) ? await db.insert(SQL_CART_INSERT, [customerId]) : cart.cart_id;
-            await db.query(SQL_CART_ADD, [cart_id, componentId, quantity]);
+            const cart_id: number = (cart === undefined) ? await db.G12_insert(SQL_CART_INSERT, [customerId]) : cart.cart_id;
+            await db.G12_query(SQL_CART_ADD, [cart_id, componentId, quantity]);
         }
         return { added: true, inCart: new_quantity, stock_qty: stock_qty };
     }
-    return transaction(work);
+    return G12_transaction(work);
 }
 
 /* Set the quantity and return null, or change nothing and return the stock if there isn't enough. */
-export function set_CartQuantity(customerId: number, componentId: number, quantity: number): Promise<null | number>
+export function G12_set_CartQuantity(customerId: number, componentId: number, quantity: number): Promise<null | number>
 {
     async function work(db: DB_TConn): Promise<null | number>
     {
-        await db.query(SQL_CART_LOCK, [customerId]);
+        await db.G12_query(SQL_CART_LOCK, [customerId]);
 
-        const parts: DB_TStock[]           = await db.query<DB_TStock>(SQL_CART_STOCK, [componentId]);
+        const parts: DB_TStock[]           = await db.G12_query<DB_TStock>(SQL_CART_STOCK, [componentId]);
         const part:  undefined | DB_TStock = parts[0];
 
         if (part === undefined)        return 0;
         if (quantity > part.stock_qty) return part.stock_qty;
 
-        await db.query(SQL_CART_UPDATE, [quantity, componentId, customerId]);
+        await db.G12_query(SQL_CART_UPDATE, [quantity, componentId, customerId]);
         return null;
     }
-    return transaction(work);
+    return G12_transaction(work);
 }

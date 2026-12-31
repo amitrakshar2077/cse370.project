@@ -6,9 +6,10 @@
 
 
 import type { DB_TConn }                      from './.db';         // import "type" ==> only the declarations, nothing is loaded while the code runs
-import { query, transaction }                 from './.db';
+import { G12_query, G12_transaction }         from './.db';
 import { PART_SELECT }                        from './shared';
-import { queryColumn, queryMaybe, queryOne }  from './shared';
+import { G12_queryColumn, G12_queryMaybe }    from './shared';
+import { G12_queryOne }                       from './shared';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -53,7 +54,7 @@ export const SQL_CATEGORY_PATH: string = `
     ORDER BY depth DESC
 `;
 
-export function get_CategoryPath(categoryId: number): Promise<DB_TCrumb[]> { return query<DB_TCrumb>(SQL_CATEGORY_PATH, [categoryId]); }
+export function G12_get_CategoryPath(categoryId: number): Promise<DB_TCrumb[]> { return G12_query<DB_TCrumb>(SQL_CATEGORY_PATH, [categoryId]); }
 
 
 /* The direct children of each drawer, listed on its front. */
@@ -66,7 +67,7 @@ export const SQL_CHILD_NAMES: string = `
 `;
 
 /* For every category under one parent (or every top-level one): how many parts sit anywhere in its subtree. */
-export function sqlCategoryDrawers(topLevel: boolean): string
+export function G12_sqlCategoryDrawers(topLevel: boolean): string
 {
     return `
     WITH RECURSIVE tree AS (
@@ -90,10 +91,10 @@ export function sqlCategoryDrawers(topLevel: boolean): string
 }
 
 /* The drawers inside one category. null ==> the top-level ones, and only those show the names of their children. */
-export async function get_CategoryDrawers(parentId: null | number): Promise<DB_TCategoryCount[]>
+export async function G12_get_CategoryDrawers(parentId: null | number): Promise<DB_TCategoryCount[]>
 {
     if (parentId !== null) {
-        const inner_drawers: DB_TCategoryCount[] = await query<DB_TCategoryCount>(sqlCategoryDrawers(false), [parentId]);
+        const inner_drawers: DB_TCategoryCount[] = await G12_query<DB_TCategoryCount>(G12_sqlCategoryDrawers(false), [parentId]);
 
         for (const drawer of inner_drawers) {
             drawer.child_names = null;
@@ -102,8 +103,8 @@ export async function get_CategoryDrawers(parentId: null | number): Promise<DB_T
     }
 
     const [drawers, children]: [DB_TCategoryCount[], DB_TChildName[]] = await Promise.all([     // all ==> they run together
-        query<DB_TCategoryCount>(sqlCategoryDrawers(true)),
-        query<DB_TChildName>    (SQL_CHILD_NAMES),
+        G12_query<DB_TCategoryCount>(G12_sqlCategoryDrawers(true)),
+        G12_query<DB_TChildName>    (SQL_CHILD_NAMES),
     ]);
 
     for (const drawer of drawers) {
@@ -238,12 +239,12 @@ export const SQL_ALTERNATIVES: string = `
     ORDER BY co.price
 `;
 
-export function get_Part            (id: number): Promise<undefined | DB_TPartDetail>  { return queryMaybe<DB_TPartDetail>(SQL_PART,          [id]);          }
-export function get_PartImages      (id: number): Promise<string[]>                    { return queryColumn               (SQL_IMAGES,        [id], 'image'); }
-export function get_PartPins        (id: number): Promise<DB_TPin[]>                   { return query<DB_TPin>            (SQL_PINS,          [id]);          }
-export function get_PartPriceHistory(id: number): Promise<DB_TPartPrice[]>             { return query<DB_TPartPrice>      (SQL_PRICE_HISTORY, [id]);          }
-export function get_PartLowestPrice (id: number): Promise<DB_TLowestPrice>             { return queryOne<DB_TLowestPrice>(SQL_LOWEST_PRICE,  [id, id]);      }
-export function get_PartAlternatives(id: number): Promise<DB_TPartRow[]>               { return query<DB_TPartRow>        (SQL_ALTERNATIVES,  [id, id]);      }
+export function G12_get_Part            (id: number): Promise<undefined | DB_TPartDetail>  { return G12_queryMaybe<DB_TPartDetail>(SQL_PART,          [id]);          }
+export function G12_get_PartImages      (id: number): Promise<string[]>                    { return G12_queryColumn               (SQL_IMAGES,        [id], 'image'); }
+export function G12_get_PartPins        (id: number): Promise<DB_TPin[]>                   { return G12_query<DB_TPin>            (SQL_PINS,          [id]);          }
+export function G12_get_PartPriceHistory(id: number): Promise<DB_TPartPrice[]>             { return G12_query<DB_TPartPrice>      (SQL_PRICE_HISTORY, [id]);          }
+export function G12_get_PartLowestPrice (id: number): Promise<DB_TLowestPrice>             { return G12_queryOne<DB_TLowestPrice>(SQL_LOWEST_PRICE,  [id, id]);      }
+export function G12_get_PartAlternatives(id: number): Promise<DB_TPartRow[]>               { return G12_query<DB_TPartRow>        (SQL_ALTERNATIVES,  [id, id]);      }
 
 
 
@@ -294,10 +295,10 @@ export const SQL_BEST_SELLERS: string = `
     LIMIT 5
 `;
 
-export function get_BestSellers       (): Promise<DB_TBestSeller[]>   { return query<DB_TBestSeller> (SQL_BEST_SELLERS);         }
-export function get_LowStock          (): Promise<DB_TPartRow[]>      { return query<DB_TPartRow>    (SQL_LOW_STOCK);            }
-export function get_RecentPriceChanges(): Promise<DB_TPriceChange[]>  { return query<DB_TPriceChange>(SQL_RECENT_PRICE_CHANGES); }
-export function calc_Totals           (): Promise<DB_TTotals>         { return queryOne<DB_TTotals>  (SQL_TOTALS, []);           }
+export function G12_get_BestSellers       (): Promise<DB_TBestSeller[]>   { return G12_query<DB_TBestSeller> (SQL_BEST_SELLERS);         }
+export function G12_get_LowStock          (): Promise<DB_TPartRow[]>      { return G12_query<DB_TPartRow>    (SQL_LOW_STOCK);            }
+export function G12_get_RecentPriceChanges(): Promise<DB_TPriceChange[]>  { return G12_query<DB_TPriceChange>(SQL_RECENT_PRICE_CHANGES); }
+export function G12_calc_Totals           (): Promise<DB_TTotals>         { return G12_queryOne<DB_TTotals>  (SQL_TOTALS, []);           }
 
 
 
@@ -354,21 +355,21 @@ export const SQL_REVIEW_UPDATE: string = `
 `;
 export const SQL_REVIEW_DELETE: string = `DELETE FROM review WHERE customer_id = ? AND component_id = ?`;
 
-export function get_PartReviews   (id: number): Promise<DB_TReview[]>  { return query<DB_TReview>   (SQL_REVIEWS, [id]); }
-export function calc_RatingSummary(id: number): Promise<DB_TRating>    { return queryOne<DB_TRating>(SQL_RATING,  [id]); }
+export function G12_get_PartReviews   (id: number): Promise<DB_TReview[]>  { return G12_query<DB_TReview>   (SQL_REVIEWS, [id]); }
+export function G12_calc_RatingSummary(id: number): Promise<DB_TRating>    { return G12_queryOne<DB_TRating>(SQL_RATING,  [id]); }
 
-export       function  get_MyReview(customerId: number, componentId: number): Promise<undefined | DB_TMyReview>  { return queryMaybe<DB_TMyReview>(SQL_MY_REVIEW,     [customerId, componentId]); }
-export async function delete_Review(customerId: number, componentId: number): Promise<void>                      { await  query                   (SQL_REVIEW_DELETE, [customerId, componentId]); }
+export       function  G12_get_MyReview(customerId: number, componentId: number): Promise<undefined | DB_TMyReview>  { return G12_queryMaybe<DB_TMyReview>(SQL_MY_REVIEW,     [customerId, componentId]); }
+export async function G12_delete_Review(customerId: number, componentId: number): Promise<void>                      { await  G12_query                   (SQL_REVIEW_DELETE, [customerId, componentId]); }
 
 /* One review per customer per part: update the row if it's there, otherwise insert it. */
-export function save_Review(customerId: number, componentId: number, rating: number, comment: null | string): Promise<void>
+export function G12_save_Review(customerId: number, componentId: number, rating: number, comment: null | string): Promise<void>
 {
     async function work(db: DB_TConn): Promise<void>
     {
-        const existing: unknown[] = await db.query(SQL_MY_REVIEW, [customerId, componentId]);
+        const existing: unknown[] = await db.G12_query(SQL_MY_REVIEW, [customerId, componentId]);
 
-        if (existing.length > 0) await db.query(SQL_REVIEW_UPDATE, [rating, comment, customerId, componentId]);
-        else                     await db.query(SQL_REVIEW_INSERT, [customerId, componentId, rating, comment]);
+        if (existing.length > 0) await db.G12_query(SQL_REVIEW_UPDATE, [rating, comment, customerId, componentId]);
+        else                     await db.G12_query(SQL_REVIEW_INSERT, [customerId, componentId, rating, comment]);
     }
-    return transaction(work);
+    return G12_transaction(work);
 }

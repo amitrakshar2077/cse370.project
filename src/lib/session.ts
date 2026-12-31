@@ -9,8 +9,10 @@ import type * as astro                           from 'astro';                  
 import type { DB_TActor, DB_TLogin }             from '../sql.queries';
 import * as crypto                               from 'node:crypto';
 import { checkPassword, hashPassword }           from './password';
-import { create_Session, delete_Session }        from '../sql.queries';
-import { get_ActorBySession, get_UserByLogin }   from '../sql.queries';
+import { G12_create_Session }                    from '../sql.queries';
+import { G12_delete_Session }                    from '../sql.queries';
+import { G12_get_ActorBySession }                from '../sql.queries';
+import { G12_get_UserByLogin }                   from '../sql.queries';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -55,7 +57,7 @@ export async function currentActor(context: SESSION_TCookies): Promise<null | DB
 {
     const token: undefined | string = token_read(context);
 
-    if (token) return get_ActorBySession(sha256(token));
+    if (token) return G12_get_ActorBySession(sha256(token));
     else       return null;
 }
 
@@ -65,7 +67,7 @@ export async function logIn(context: SESSION_TContext, userId: number): Promise<
     const old_token: undefined | string = token_read(context);
     const new_token: string             = crypto.randomBytes(32).toString('base64url');
 
-    await create_Session(sha256(new_token), userId, old_token ? sha256(old_token) : null);
+    await G12_create_Session(sha256(new_token), userId, old_token ? sha256(old_token) : null);
 
     context.cookies.set(COOKIE, new_token, {
         path:     '/',
@@ -81,7 +83,7 @@ export async function logOut(context: SESSION_TCookies): Promise<void>
     const token: undefined | string = token_read(context);
 
     context.cookies.delete(COOKIE, { path: '/' });
-    if (token) await delete_Session(sha256(token));
+    if (token) await G12_delete_Session(sha256(token));
 }
 
 
@@ -109,7 +111,7 @@ function decoy_hash(): Promise<string>
  */
 export async function checkLogin(login: string, password: string): Promise<null | number>
 {
-    const user:   undefined | DB_TLogin = await get_UserByLogin(login);
+    const user:   undefined | DB_TLogin = await G12_get_UserByLogin(login);
     const stored: string                = user?.password ?? await decoy_hash();
     const ok:     boolean               = await checkPassword(password, stored);
 

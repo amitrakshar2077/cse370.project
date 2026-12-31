@@ -22,7 +22,7 @@ import { specChoice }                                                           
  * For the search page and the category pages.
  *
  * 1. "Apply" puts everything into the address, like ?kind=Resistor&max=50. src/lib/filters.ts reads it from there.
- * 2. The menus only have what is really in the list, get_PartChoices() counted it. A menu with one choice is left out.
+ * 2. The menus only have what is really in the list, G12_get_PartChoices() counted it. A menu with one choice is left out.
  * 3. The spec menus of all the kinds are in the HTML, and only the ones of the picked kind are shown.
  *    The others are disabled, so the browser doesn't send them.
  */

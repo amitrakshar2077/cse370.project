@@ -6,7 +6,7 @@
 
 
 import type { DB_TFilters, DB_TFoundPart, DB_TKind, DB_TSortKey }   from '../sql.queries';      // import "type" ==> only the declarations, nothing is loaded while the code runs
-import { isSortKey, KINDS, SUBTYPES }                               from '../sql.queries';
+import { G12_isSortKey, KINDS, SUBTYPES }                           from '../sql.queries';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -108,8 +108,8 @@ export function sort_read(params: URLSearchParams, fallback: DB_TSortKey): DB_TS
 {
     const sort: null | string = params.get('sort');
 
-    if (isSortKey(sort)) return sort;
-    else                 return fallback;
+    if (G12_isSortKey(sort)) return sort;
+    else                     return fallback;
 }
 
 /* Is anything picked? The sorting doesn't count, it never hides a part. */

@@ -7,8 +7,10 @@ import PartFilters                                                              
 import PartTable                                                                    from '../components/PartTable.astro';
 import SqlNote                                                                      from '../components/SqlNote.astro';
 
-import { find_Parts, find_Projects, find_Tutorials, get_PartChoices }               from '../sql.queries';
-import { sqlFindParts, sqlPartChoices, SQL_FIND_PROJECTS, SQL_FIND_TUTORIALS }      from '../sql.queries';
+import { G12_find_Parts, G12_get_PartChoices }                                      from '../sql.queries';
+import { G12_find_Projects, G12_find_Tutorials }                                    from '../sql.queries';
+import { G12_sqlFindParts, G12_sqlPartChoices }                                     from '../sql.queries';
+import { SQL_FIND_PROJECTS, SQL_FIND_TUTORIALS }                                    from '../sql.queries';
 import { filters_read, sort_read, tally_make }                                      from '../lib/filters';
 
 
@@ -68,10 +70,10 @@ const filters:  DB_TFilters     = filters_read(params);
 const sort:     DB_TSortKey     = sort_read(params, 'in-stock');
 
 const [choices, parts, tutorials, projects]: T_SearchData = await Promise.all([
-    get_PartChoices(place),
-    find_Parts(place, filters, sort),
-    has_term ? find_Tutorials(term) : [],
-    has_term ? find_Projects(term)  : [],
+    G12_get_PartChoices(place),
+    G12_find_Parts(place, filters, sort),
+    has_term ? G12_find_Tutorials(term) : [],
+    has_term ? G12_find_Projects(term)  : [],
 ]);
 
 const has_parts:   boolean = choices.length > 0;            // before the filters. Every part has a kind, so there's always a choice
@@ -80,8 +82,8 @@ const all_parts:   string  = has_term ? '/search?q=' + encodeURIComponent(term) 
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [
-    { label: 'Parts, with the filters (what you type is bound as a parameter, never pasted into the SQL)',  sql: sqlFindParts(place, filters, sort) },
-    { label: 'What the filters can offer, and how many parts have it',                                      sql: sqlPartChoices(place) },
+    { label: 'Parts, with the filters (what you type is bound as a parameter, never pasted into the SQL)',  sql: G12_sqlFindParts(place, filters, sort) },
+    { label: 'What the filters can offer, and how many parts have it',                                      sql: G12_sqlPartChoices(place) },
 ];
 if (has_term) {
     statements.push({ label: 'Tutorials: title, text, or a part they need',     sql: SQL_FIND_TUTORIALS });

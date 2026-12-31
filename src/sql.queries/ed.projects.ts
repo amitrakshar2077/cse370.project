@@ -7,9 +7,10 @@
 
 import type { DB_TCostRow, DB_TExtraRow }     from './ed.tutorials';    // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TPartRow }                   from './parts';
-import { query }                              from './.db';
+import { G12_query }                          from './.db';
 import { PART_SELECT }                        from './shared';
-import { queryColumn, queryMaybe, queryOne }  from './shared';
+import { G12_queryColumn, G12_queryMaybe }    from './shared';
+import { G12_queryOne }                       from './shared';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -95,12 +96,12 @@ export const SQL_PART_PROJECTS: string = `
     ORDER BY p.title
 `;
 
-export function     get_Projects       ():                    Promise<DB_TProjectRow[]>         { return query<DB_TProjectRow>   (SQL_PROJECTS);                         }
-export function     get_Project        (id: number):          Promise<undefined | DB_TProject>  { return queryMaybe<DB_TProject> (SQL_PROJECT,           [id]);          }
-export function     get_ProjectsBasedOn(id: number):          Promise<DB_TProjectLink[]>        { return query<DB_TProjectLink>  (SQL_PROJECTS_BASED_ON, [id]);          }
-export function     get_ProjectSteps   (id: number):          Promise<string[]>                 { return queryColumn             (SQL_PROJECT_STEPS,     [id], 'step');  }
-export function     get_ProjectTutorials(projectId: number):  Promise<DB_TTutorialPart[]>       { return query<DB_TTutorialPart> (SQL_PROJECT_TUTORIALS, [projectId]);   }
-export function get_PartProjects       (componentId: number): Promise<DB_TProjectLink[]>        { return query<DB_TProjectLink>  (SQL_PART_PROJECTS,     [componentId]); }
+export function     G12_get_Projects       ():                    Promise<DB_TProjectRow[]>         { return G12_query<DB_TProjectRow>   (SQL_PROJECTS);                         }
+export function     G12_get_Project        (id: number):          Promise<undefined | DB_TProject>  { return G12_queryMaybe<DB_TProject> (SQL_PROJECT,           [id]);          }
+export function     G12_get_ProjectsBasedOn(id: number):          Promise<DB_TProjectLink[]>        { return G12_query<DB_TProjectLink>  (SQL_PROJECTS_BASED_ON, [id]);          }
+export function     G12_get_ProjectSteps   (id: number):          Promise<string[]>                 { return G12_queryColumn             (SQL_PROJECT_STEPS,     [id], 'step');  }
+export function     G12_get_ProjectTutorials(projectId: number):  Promise<DB_TTutorialPart[]>       { return G12_query<DB_TTutorialPart> (SQL_PROJECT_TUTORIALS, [projectId]);   }
+export function G12_get_PartProjects       (componentId: number): Promise<DB_TProjectLink[]>        { return G12_query<DB_TProjectLink>  (SQL_PART_PROJECTS,     [componentId]); }
 
 
 
@@ -170,13 +171,13 @@ export const SQL_PROJECT_EXTRA_TOTAL: string = `
     WHERE project_id = ?
 `;
 
-export function get_RequiredParts(projectId: number):                 Promise<DB_TPartRow[]>         { return query<DB_TPartRow>        (SQL_REQUIRED_PARTS, [projectId]);                         }
-export function get_ProjectCost  (projectId: number, builds: number): Promise<DB_TProjectCostRow[]>  { return query<DB_TProjectCostRow> (SQL_PROJECT_COST,   [builds, builds, builds, projectId]); }
-export function calc_ProjectTotal(projectId: number, builds: number): Promise<DB_TProjectTotal>      { return queryOne<DB_TProjectTotal>(SQL_PROJECT_TOTAL,  [builds, builds, builds, projectId]); }
-export function get_ProjectTools (projectId: number, builds: number): Promise<DB_TExtraRow[]>        { return query<DB_TExtraRow>       (SQL_PROJECT_TOOLS,  [builds, projectId]);                 }
+export function G12_get_RequiredParts(projectId: number):                 Promise<DB_TPartRow[]>         { return G12_query<DB_TPartRow>        (SQL_REQUIRED_PARTS, [projectId]);                         }
+export function G12_get_ProjectCost  (projectId: number, builds: number): Promise<DB_TProjectCostRow[]>  { return G12_query<DB_TProjectCostRow> (SQL_PROJECT_COST,   [builds, builds, builds, projectId]); }
+export function G12_calc_ProjectTotal(projectId: number, builds: number): Promise<DB_TProjectTotal>      { return G12_queryOne<DB_TProjectTotal>(SQL_PROJECT_TOTAL,  [builds, builds, builds, projectId]); }
+export function G12_get_ProjectTools (projectId: number, builds: number): Promise<DB_TExtraRow[]>        { return G12_query<DB_TExtraRow>       (SQL_PROJECT_TOOLS,  [builds, projectId]);                 }
 
-export async function calc_ProjectExtraTotal(projectId: number, builds: number): Promise<number>
+export async function G12_calc_ProjectExtraTotal(projectId: number, builds: number): Promise<number>
 {
-    const row: DB_TExtraTotal = await queryOne<DB_TExtraTotal>(SQL_PROJECT_EXTRA_TOTAL, [builds, projectId]);
+    const row: DB_TExtraTotal = await G12_queryOne<DB_TExtraTotal>(SQL_PROJECT_EXTRA_TOTAL, [builds, projectId]);
     return row.extra_total;
 }

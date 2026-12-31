@@ -7,10 +7,11 @@ import ExtraRows                                                                
 import PartTable                                                                        from '../../components/PartTable.astro';
 import SqlNote                                                                          from '../../components/SqlNote.astro';
 
-import { addProjectTo_Cart, calc_ProjectExtraTotal, calc_ProjectTotal }                 from '../../sql.queries';
-import { get_Project, get_ProjectCost, get_ProjectsBasedOn, get_ProjectSteps }          from '../../sql.queries';
-import { get_ProjectTools, get_ProjectTutorials, get_RequiredParts }                    from '../../sql.queries';
-import { sqlCartAddAll, sqlCartAllShort }                                               from '../../sql.queries';
+import { G12_addProjectTo_Cart, G12_calc_ProjectExtraTotal, G12_calc_ProjectTotal }     from '../../sql.queries';
+import { G12_get_Project, G12_get_ProjectCost, G12_get_ProjectsBasedOn }                from '../../sql.queries';
+import { G12_get_ProjectSteps, G12_get_ProjectTools, G12_get_ProjectTutorials }         from '../../sql.queries';
+import { G12_get_RequiredParts }                                                        from '../../sql.queries';
+import { G12_sqlCartAddAll, G12_sqlCartAllShort }                                       from '../../sql.queries';
 import { SQL_PROJECT, SQL_PROJECT_COST, SQL_PROJECT_EXTRA_TOTAL, SQL_PROJECT_STEPS }    from '../../sql.queries';
 import { SQL_PROJECT_TOOLS, SQL_PROJECT_TOTAL, SQL_PROJECT_TUTORIALS }                  from '../../sql.queries';
 import { SQL_PROJECTS_BASED_ON, SQL_REQUIRED_PARTS }                                    from '../../sql.queries';
@@ -145,7 +146,7 @@ function change_text(change: number): string
 const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
-const found: undefined | DB_TProject = await get_Project(id);
+const found: undefined | DB_TProject = await G12_get_Project(id);
 if (found === undefined) return Astro.rewrite('/404');
 
 const actor:       null | DB_TActor = Astro.locals.actor;
@@ -169,7 +170,7 @@ if (Astro.request.method === 'POST') {
         error = 'Only customer accounts have a cart.';
     }
     else if (text(form, 'action', 20) === 'cart' && is_good_builds(times)) {
-        const short:  number[] = await addProjectTo_Cart(actor.user_id, id, times);     // the parts it had to leave out
+        const short:  number[] = await G12_addProjectTo_Cart(actor.user_id, id, times); // the parts it had to leave out
         const result: string   = (short.length > 0) ? 'short=' + short.join('-') : 'done=cart';
         return Astro.redirect(`/projects/${id}?builds=${times}&${result}#parts`, 303);
     }
@@ -180,14 +181,14 @@ if (Astro.request.method === 'POST') {
 }
 
 const [parts, costs, totals, extra_total, tools, steps, children, tutorial_parts]: T_ProjectData = await Promise.all([
-    get_RequiredParts(id),
-    get_ProjectCost(id, builds),
-    calc_ProjectTotal(id, builds),
-    calc_ProjectExtraTotal(id, builds),
-    get_ProjectTools(id, builds),
-    get_ProjectSteps(id),
-    get_ProjectsBasedOn(id),
-    get_ProjectTutorials(id),
+    G12_get_RequiredParts(id),
+    G12_get_ProjectCost(id, builds),
+    G12_calc_ProjectTotal(id, builds),
+    G12_calc_ProjectExtraTotal(id, builds),
+    G12_get_ProjectTools(id, builds),
+    G12_get_ProjectSteps(id),
+    G12_get_ProjectsBasedOn(id),
+    G12_get_ProjectTutorials(id),
 ]);
 
 const quantities: Map<number, number> = quantities_of(costs);
@@ -211,8 +212,8 @@ const statements: T_Statement[] = [
     { label: 'Projects based on this one',                                          sql: SQL_PROJECTS_BASED_ON },
 ];
 const statements_cart: T_Statement[] = [
-    { label: '“Add all to cart”: parts without enough stock',                       sql: sqlCartAllShort('project') },
-    { label: '“Add all to cart”: the rest, in one go',                              sql: sqlCartAddAll('project') },
+    { label: '“Add all to cart”: parts without enough stock',                       sql: G12_sqlCartAllShort('project') },
+    { label: '“Add all to cart”: the rest, in one go',                              sql: G12_sqlCartAddAll('project') },
 ];
 if (can_buy) statements.push(...statements_cart);
 ---

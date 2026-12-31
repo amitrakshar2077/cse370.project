@@ -6,10 +6,10 @@ import Base                                                                     
 import OrderSteps                                                                       from '../components/OrderSteps.astro';
 import SqlNote                                                                          from '../components/SqlNote.astro';
 
-import { add_Phone, get_Educator, get_EducatorTutorials, get_UserPhones, PHONES_MAX }   from '../sql.queries';
-import { remove_Phone }                                                                 from '../sql.queries';
-import { cancel_Order, courierName, get_CustomerOrders, METHODS }                       from '../sql.queries';
-import { calc_WalletBalance, get_RewardPoints }                                         from '../sql.queries';
+import { G12_add_Phone, G12_get_UserPhones, G12_remove_Phone, PHONES_MAX }              from '../sql.queries';
+import { G12_get_Educator, G12_get_EducatorTutorials }                                  from '../sql.queries';
+import { G12_cancel_Order, G12_courierName, G12_get_CustomerOrders, METHODS }           from '../sql.queries';
+import { G12_calc_WalletBalance, G12_get_RewardPoints }                                 from '../sql.queries';
 import { SQL_CART_LOCK, SQL_EDUCATOR, SQL_EDUCATOR_TUTORIALS }                          from '../sql.queries';
 import { SQL_ORDER_LINES, SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT }     from '../sql.queries';
 import { SQL_ORDER_STATUS, SQL_ORDERS, SQL_POINTS, SQL_STOCK_RETURN }                   from '../sql.queries';
@@ -141,14 +141,14 @@ if (Astro.request.method === 'POST') {
     const form: FormData = await Astro.request.formData();
 
     if (form.has('remove_phone')) {
-        await remove_Phone(actor.user_id, text(form, 'remove_phone', 16));
+        await G12_remove_Phone(actor.user_id, text(form, 'remove_phone', 16));
         return Astro.redirect('/account?phone=removed', 303);
     }
     else if (form.has('phone')) {
         typed_phone = text(form, 'phone', 30);
 
         const phone:  null | string                   = parsePhone(typed_phone);
-        const result: null | 'ok' | 'have' | 'full'   = (phone === null) ? null : await add_Phone(actor.user_id, phone);
+        const result: null | 'ok' | 'have' | 'full'   = (phone === null) ? null : await G12_add_Phone(actor.user_id, phone);
         if (result === 'ok') return Astro.redirect('/account?phone=added', 303);
 
         Astro.response.status = (result === null) ? 400 : 409;
@@ -157,7 +157,7 @@ if (Astro.request.method === 'POST') {
     else {
         const order_id: null | number = whole(form, 'cancel');
 
-        if (actor.is_customer && order_id !== null && await cancel_Order(actor.user_id, order_id)) {
+        if (actor.is_customer && order_id !== null && await G12_cancel_Order(actor.user_id, order_id)) {
             return Astro.redirect(`/account?cancelled=${order_id}`, 303);
         }
         Astro.response.status = 409;
@@ -169,12 +169,12 @@ if (Astro.request.method === 'POST') {
 let customer_data: T_CustomerData = [[], 0, 0];
 let educator_data: T_EducatorData = [undefined, []];
 
-if (actor.is_customer) customer_data = await Promise.all([get_CustomerOrders(actor.user_id), calc_WalletBalance(actor.user_id), get_RewardPoints(actor.user_id)]);
-if (actor.is_educator) educator_data = await Promise.all([get_Educator(actor.user_id), get_EducatorTutorials(actor.user_id)]);
+if (actor.is_customer) customer_data = await Promise.all([G12_get_CustomerOrders(actor.user_id), G12_calc_WalletBalance(actor.user_id), G12_get_RewardPoints(actor.user_id)]);
+if (actor.is_educator) educator_data = await Promise.all([G12_get_Educator(actor.user_id), G12_get_EducatorTutorials(actor.user_id)]);
 
 const [orders, balance, points]: T_CustomerData = customer_data;
 const [teacher, tutorials]:      T_EducatorData = educator_data;
-const phones:                    string[]       = await get_UserPhones(actor.user_id);
+const phones:                    string[]       = await G12_get_UserPhones(actor.user_id);
 
 /* What just happened, from the address */
 const params:     URLSearchParams       = Astro.url.searchParams;
@@ -295,7 +295,7 @@ if (actor.is_customer)     statements.push(...statements_customer);
                             )}
                             {order.tracking_no && (
                                 <span class="to">
-                                    Delivery: {courierName(order.courier!)}, tracking number <a href={`/track?no=${order.tracking_no}`}>{order.tracking_no}</a>
+                                    Delivery: {G12_courierName(order.courier!)}, tracking number <a href={`/track?no=${order.tracking_no}`}>{order.tracking_no}</a>
                                 </span>
                             )}
                             {earns_points(order) && (

@@ -7,8 +7,8 @@
 
 import type { DB_TConn }                   from './.db';    // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TBalance, DB_TPoints }    from './shared';
-import { query, transaction }              from './.db';
-import { queryMaybe, queryOne }            from './shared';
+import { G12_query, G12_transaction }      from './.db';
+import { G12_queryMaybe, G12_queryOne }    from './shared';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -75,32 +75,32 @@ export const SQL_POINTS_LOCK: string = `SELECT reward_points FROM customer WHERE
 export const SQL_POINTS_ADD:  string = `UPDATE customer SET reward_points = reward_points + ? WHERE user_id = ?`;
 export const SQL_POINTS_TAKE: string = `UPDATE customer SET reward_points = reward_points - ? WHERE user_id = ?`;
 
-export async function calc_WalletBalance(customerId: number):                                    Promise<number>             { return (await queryOne<DB_TBalance>(SQL_WALLET_BALANCE, [customerId])).balance;        }
-export       function get_WalletEntries (customerId: number):                                    Promise<DB_TWalletEntry[]>  { return query<DB_TWalletEntry>      (SQL_WALLET_ENTRIES, [customerId]);                 }
-export async function topUp_Wallet      (customerId: number, amount: number, source: DB_TTopUp): Promise<void>               { await  query                       (SQL_WALLET_ADD,     [customerId, amount, source]); }
+export async function G12_calc_WalletBalance(customerId: number):                                    Promise<number>             { return (await G12_queryOne<DB_TBalance>(SQL_WALLET_BALANCE, [customerId])).balance;        }
+export       function G12_get_WalletEntries (customerId: number):                                    Promise<DB_TWalletEntry[]>  { return G12_query<DB_TWalletEntry>      (SQL_WALLET_ENTRIES, [customerId]);                 }
+export async function G12_topUp_Wallet      (customerId: number, amount: number, source: DB_TTopUp): Promise<void>               { await  G12_query                       (SQL_WALLET_ADD,     [customerId, amount, source]); }
 
-export async function get_RewardPoints(customerId: number): Promise<number>
+export async function G12_get_RewardPoints(customerId: number): Promise<number>
 {
-    const row: undefined | DB_TPoints = await queryMaybe<DB_TPoints>(SQL_POINTS, [customerId]);
+    const row: undefined | DB_TPoints = await G12_queryMaybe<DB_TPoints>(SQL_POINTS, [customerId]);
 
     if (row === undefined) return 0;
     else                   return row.reward_points ?? 0;
 }
 
 /* Turn points into wallet money. Returns false if the customer doesn't have that many. */
-export function convert_Points(customerId: number, points: number): Promise<boolean>
+export function G12_convert_Points(customerId: number, points: number): Promise<boolean>
 {
     async function work(db: DB_TConn): Promise<boolean>
     {
-        const customers: DB_TPoints[]           = await db.query<DB_TPoints>(SQL_POINTS_LOCK, [customerId]);
+        const customers: DB_TPoints[]           = await db.G12_query<DB_TPoints>(SQL_POINTS_LOCK, [customerId]);
         const customer:  undefined | DB_TPoints = customers[0];
 
         if (customer === undefined || customer.reward_points < points) {
             return false;
         }
-        await db.query(SQL_POINTS_TAKE, [points, customerId]);
-        await db.query(SQL_WALLET_ADD,  [customerId, points * TAKA_FOR_POINT, 'points']);
+        await db.G12_query(SQL_POINTS_TAKE, [points, customerId]);
+        await db.G12_query(SQL_WALLET_ADD,  [customerId, points * TAKA_FOR_POINT, 'points']);
         return true;
     }
-    return transaction(work);
+    return G12_transaction(work);
 }

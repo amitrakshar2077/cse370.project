@@ -9,9 +9,9 @@ import type { DB_TConn }                                              from './.d
 import type { T_FileType, T_Upload }                                  from '../lib/uploads';
 import type { DB_TOrderLock, DB_TOrderPayment, DB_TPoints }           from './shared';
 import type { DB_TActor }                                             from './users';
-import { query, transaction }                                         from './.db';
+import { G12_query, G12_transaction }                                 from './.db';
 import { FILES_TICKET }                                               from '../lib/uploads';
-import { paisa, queryMaybe }                                          from './shared';
+import { G12_paisa, G12_queryMaybe }                                  from './shared';
 import { SQL_POINTS_LOCK, SQL_POINTS_TAKE, TAKA_FOR_POINT }           from './wallet';
 import { SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT }    from './orders';
 import { SQL_STOCK_RETURN, SQL_WALLET_REFUND }                        from './orders';
@@ -23,8 +23,8 @@ import { SQL_STOCK_RETURN, SQL_WALLET_REFUND }                        from './or
  *
  * A ticket is a conversation between a customer and the staff, and both can send files with it.
  *
- *      refund:  ask_Refund()  ==>  open  ==>  decide_Refund()  ==>  approved or rejected
- *      help:    ask_Help()    ==>  open  <==>  answered              reply_Ticket() moves it, back and forth
+ *      refund:  G12_ask_Refund()  ==>  open  ==>  G12_decide_Refund()  ==>  approved or rejected
+ *      help:    G12_ask_Help()    ==>  open  <==>  answered              G12_reply_Ticket() moves it, back and forth
  *
  * The first message is in ticket, everything after it is in ticket_message. The files are in ticket_file.
  * Whose turn is it? We don't save that. If the customer wrote last, they are waiting for the staff.
@@ -88,7 +88,7 @@ export const SQL_TICKETS: string = `
 
 /* What the staff still have to do, longest waiting first. Or the rest, newest first.
  * An open refund stays in the first list until somebody decides, even if we asked the customer something. */
-export function sqlStaffTickets(closed: boolean): string
+export function G12_sqlStaffTickets(closed: boolean): string
 {
     return `${STAFF_TICKET_SELECT}
     WHERE ${closed ? 'NOT ' : ''}(k.status = 'open' OR ${WAITS})
@@ -96,8 +96,8 @@ export function sqlStaffTickets(closed: boolean): string
     `;
 }
 
-export function get_CustomerTickets(customerId: number): Promise<DB_TTicket[]>       { return query<DB_TTicket>     (SQL_TICKETS, [customerId]); }
-export function    get_StaffTickets(closed: boolean):    Promise<DB_TStaffTicket[]>  { return query<DB_TStaffTicket>(sqlStaffTickets(closed));   }
+export function G12_get_CustomerTickets(customerId: number): Promise<DB_TTicket[]>       { return G12_query<DB_TTicket>     (SQL_TICKETS, [customerId]); }
+export function    G12_get_StaffTickets(closed: boolean):    Promise<DB_TStaffTicket[]>  { return G12_query<DB_TStaffTicket>(G12_sqlStaffTickets(closed));   }
 
 
 
@@ -153,11 +153,11 @@ const SQL_TICKET_CONTENT: string = `
       AND (k.customer_id = ? OR ? = 1)
 `;
 
-export function find_Ticket   (ticketId: number, actor: DB_TActor): Promise<undefined | DB_TStaffTicket>    { return queryMaybe<DB_TStaffTicket>  (SQL_TICKET_FIND,    [ticketId, actor.user_id, Number(actor.is_staff)]); }
-export function get_TicketFile(fileId:   number, actor: DB_TActor): Promise<undefined | DB_TTicketContent>  { return queryMaybe<DB_TTicketContent>(SQL_TICKET_CONTENT, [fileId,   actor.user_id, Number(actor.is_staff)]); }
+export function G12_find_Ticket   (ticketId: number, actor: DB_TActor): Promise<undefined | DB_TStaffTicket>    { return G12_queryMaybe<DB_TStaffTicket>  (SQL_TICKET_FIND,    [ticketId, actor.user_id, Number(actor.is_staff)]); }
+export function G12_get_TicketFile(fileId:   number, actor: DB_TActor): Promise<undefined | DB_TTicketContent>  { return G12_queryMaybe<DB_TTicketContent>(SQL_TICKET_CONTENT, [fileId,   actor.user_id, Number(actor.is_staff)]); }
 
-export function get_TicketMessages(ticketId: number): Promise<DB_TTicketMessage[]>  { return query<DB_TTicketMessage>(SQL_TICKET_MESSAGES, [ticketId]); }
-export function get_TicketFiles   (ticketId: number): Promise<DB_TTicketFile[]>     { return query<DB_TTicketFile>   (SQL_TICKET_FILES,    [ticketId]); }
+export function G12_get_TicketMessages(ticketId: number): Promise<DB_TTicketMessage[]>  { return G12_query<DB_TTicketMessage>(SQL_TICKET_MESSAGES, [ticketId]); }
+export function G12_get_TicketFiles   (ticketId: number): Promise<DB_TTicketFile[]>     { return G12_query<DB_TTicketFile>   (SQL_TICKET_FILES,    [ticketId]); }
 
 
 
@@ -180,49 +180,49 @@ export const SQL_TICKET_FILE_ADD: string = `
 `;
 
 /* message_id = null ==> they belong to the first message */
-async function filesSave(db: DB_TConn, ticketId: number, message_id: null | number, files: T_Upload[]): Promise<void>
+async function G12_filesSave(db: DB_TConn, ticketId: number, message_id: null | number, files: T_Upload[]): Promise<void>
 {
     for (const file of files) {
-        await db.query(SQL_TICKET_FILE_ADD, [ticketId, message_id, file.name, file.type, file.content.length, file.content]);
+        await db.G12_query(SQL_TICKET_FILE_ADD, [ticketId, message_id, file.name, file.type, file.content.length, file.content]);
     }
 }
 
 /* Returns the number of the new ticket. */
-export function ask_Help(customerId: number, message: string, files: T_Upload[]): Promise<number>
+export function G12_ask_Help(customerId: number, message: string, files: T_Upload[]): Promise<number>
 {
     async function work(db: DB_TConn): Promise<number>
     {
-        const ticket_id: number = await db.insert(SQL_TICKET_HELP, [message, customerId]);
+        const ticket_id: number = await db.G12_insert(SQL_TICKET_HELP, [message, customerId]);
 
-        await filesSave(db, ticket_id, null, files);
+        await G12_filesSave(db, ticket_id, null, files);
         return ticket_id;
     }
-    return transaction(work);
+    return G12_transaction(work);
 }
 
 /* Ask for a refund, once per delivered order. Returns the number of the new ticket.
  * null ==> it isn't their order, it wasn't delivered, or they asked before. */
-export function ask_Refund(customerId: number, orderId: number, message: string, files: T_Upload[]): Promise<null | number>
+export function G12_ask_Refund(customerId: number, orderId: number, message: string, files: T_Upload[]): Promise<null | number>
 {
     async function work(db: DB_TConn): Promise<null | number>
     {
-        const orders: DB_TOrderLock[]           = await db.query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
+        const orders: DB_TOrderLock[]           = await db.G12_query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
         const order:  undefined | DB_TOrderLock = orders[0];
 
         if (order === undefined || order.customer_id !== customerId || order.status !== 'delivered') {
             return null;
         }
 
-        const asked_before: unknown[] = await db.query(SQL_TICKET_OF_ORDER, [orderId]);
+        const asked_before: unknown[] = await db.G12_query(SQL_TICKET_OF_ORDER, [orderId]);
         if (asked_before.length > 0) {
             return null;
         }
 
-        const ticket_id: number = await db.insert(SQL_TICKET_REFUND, [message, customerId, orderId]);
-        await filesSave(db, ticket_id, null, files);
+        const ticket_id: number = await db.G12_insert(SQL_TICKET_REFUND, [message, customerId, orderId]);
+        await G12_filesSave(db, ticket_id, null, files);
         return ticket_id;
     }
-    return transaction(work);
+    return G12_transaction(work);
 }
 
 
@@ -255,22 +255,22 @@ export const SQL_TICKET_REOPEN: string = `
     WHERE ticket_id = ?
 `;
 
-async function ticketLock(db: DB_TConn, ticketId: number): Promise<undefined | DB_TTicketLock> { return (await db.query<DB_TTicketLock>(SQL_TICKET_LOCK, [ticketId]))[0]; }
+async function G12_ticketLock(db: DB_TConn, ticketId: number): Promise<undefined | DB_TTicketLock> { return (await db.G12_query<DB_TTicketLock>(SQL_TICKET_LOCK, [ticketId]))[0]; }
 
-async function files_fit(db: DB_TConn, ticketId: number, files: T_Upload[]): Promise<boolean>
+async function G12_files_fit(db: DB_TConn, ticketId: number, files: T_Upload[]): Promise<boolean>
 {
     if (files.length === 0) {
         return true;
     }
 
-    const counts: { files: number }[] = await db.query<{ files: number }>(SQL_TICKET_FILE_COUNT, [ticketId]);
+    const counts: { files: number }[] = await db.G12_query<{ files: number }>(SQL_TICKET_FILE_COUNT, [ticketId]);
     return counts[0].files + files.length <= FILES_TICKET;
 }
 
-async function messageSave(db: DB_TConn, ticketId: number, userId: number, body: string, files: T_Upload[]): Promise<void>
+async function G12_messageSave(db: DB_TConn, ticketId: number, userId: number, body: string, files: T_Upload[]): Promise<void>
 {
-    const message_id: number = await db.insert(SQL_TICKET_MESSAGE_ADD, [ticketId, userId, body]);
-    await filesSave(db, ticketId, message_id, files);
+    const message_id: number = await db.G12_insert(SQL_TICKET_MESSAGE_ADD, [ticketId, userId, body]);
+    await G12_filesSave(db, ticketId, message_id, files);
 }
 
 /*
@@ -280,25 +280,25 @@ async function messageSave(db: DB_TConn, ticketId: number, userId: number, body:
  *      'none'       there is no such ticket, or it isn't theirs
  *      'full'       the ticket would get more than FILES_TICKET files
  */
-export function reply_Ticket(ticketId: number, actor: DB_TActor, body: string, files: T_Upload[]): Promise<'ok' | 'none' | 'full'>
+export function G12_reply_Ticket(ticketId: number, actor: DB_TActor, body: string, files: T_Upload[]): Promise<'ok' | 'none' | 'full'>
 {
     async function work(db: DB_TConn): Promise<'ok' | 'none' | 'full'>
     {
-        const ticket:  undefined | DB_TTicketLock = await ticketLock(db, ticketId);
+        const ticket:  undefined | DB_TTicketLock = await G12_ticketLock(db, ticketId);
         const is_mine: boolean                    = (ticket?.customer_id === actor.user_id);
 
         if (ticket === undefined || (is_mine === false && actor.is_staff === false)) return 'none';
-        if (await files_fit(db, ticketId, files) === false)                          return 'full';
+        if (await G12_files_fit(db, ticketId, files) === false)                      return 'full';
 
-        await messageSave(db, ticketId, actor.user_id, body, files);
+        await G12_messageSave(db, ticketId, actor.user_id, body, files);
 
-        if (ticket.kind === 'help') {                       // a refund only changes in decide_Refund()
-            if (is_mine) await db.query(SQL_TICKET_REOPEN, [ticketId]);
-            else         await db.query(SQL_TICKET_CLOSE,  ['answered', actor.user_id, ticketId]);
+        if (ticket.kind === 'help') {                       // a refund only changes in G12_decide_Refund()
+            if (is_mine) await db.G12_query(SQL_TICKET_REOPEN, [ticketId]);
+            else         await db.G12_query(SQL_TICKET_CLOSE,  ['answered', actor.user_id, ticketId]);
         }
         return 'ok';
     }
-    return transaction(work);
+    return G12_transaction(work);
 }
 
 
@@ -318,20 +318,20 @@ export type DB_TDecision = {
  * Put what was paid for the parts (not delivery) in the wallet, and take back the points the order earned.
  * Points that the customer already turned into money come off the refund instead.
  */
-async function refundPay(db: DB_TConn, ticket: DB_TTicketLock, restock: boolean): Promise<void>
+async function G12_refundPay(db: DB_TConn, ticket: DB_TTicketLock, restock: boolean): Promise<void>
 {
-    const customers: DB_TPoints[]       = await db.query<DB_TPoints>      (SQL_POINTS_LOCK,      [ticket.customer_id]);
-    if (restock)                          await db.query                  (SQL_ORDER_PARTS_LOCK, [ticket.order_id]);
-    const payments:  DB_TOrderPayment[] = await db.query<DB_TOrderPayment>(SQL_ORDER_PAYMENT,    [ticket.order_id]);
+    const customers: DB_TPoints[]       = await db.G12_query<DB_TPoints>      (SQL_POINTS_LOCK,      [ticket.customer_id]);
+    if (restock)                          await db.G12_query                  (SQL_ORDER_PARTS_LOCK, [ticket.order_id]);
+    const payments:  DB_TOrderPayment[] = await db.G12_query<DB_TOrderPayment>(SQL_ORDER_PAYMENT,    [ticket.order_id]);
 
     const payment:        DB_TOrderPayment = payments[0];
     const points_taken:   number           = Math.min(payment.points, customers[0].reward_points);
     const points_missing: number           = payment.points - points_taken;
-    const refund:         number           = (paisa(payment.parts_paid) - paisa(points_missing * TAKA_FOR_POINT)) / 100;
+    const refund:         number           = (G12_paisa(payment.parts_paid) - G12_paisa(points_missing * TAKA_FOR_POINT)) / 100;
 
-    if (points_taken > 0) await db.query(SQL_POINTS_TAKE,   [points_taken, ticket.customer_id]);
-    if (refund > 0)       await db.query(SQL_WALLET_REFUND, [ticket.customer_id, refund, ticket.order_id]);
-    if (restock)          await db.query(SQL_STOCK_RETURN,  [ticket.order_id, ticket.order_id]);
+    if (points_taken > 0) await db.G12_query(SQL_POINTS_TAKE,   [points_taken, ticket.customer_id]);
+    if (refund > 0)       await db.G12_query(SQL_WALLET_REFUND, [ticket.customer_id, refund, ticket.order_id]);
+    if (restock)          await db.G12_query(SQL_STOCK_RETURN,  [ticket.order_id, ticket.order_id]);
 }
 
 /*
@@ -343,24 +343,24 @@ async function refundPay(db: DB_TConn, ticket: DB_TTicketLock, restock: boolean)
  *      'closed'     there is nothing to decide
  *      'full'       the ticket would get more than FILES_TICKET files
  */
-export function decide_Refund(ticketId: number, actor: DB_TActor, decision: DB_TDecision): Promise<'ok' | 'own' | 'closed' | 'full'>
+export function G12_decide_Refund(ticketId: number, actor: DB_TActor, decision: DB_TDecision): Promise<'ok' | 'own' | 'closed' | 'full'>
 {
     async function work(db: DB_TConn): Promise<'ok' | 'own' | 'closed' | 'full'>
     {
-        const ticket: undefined | DB_TTicketLock = await ticketLock(db, ticketId);
+        const ticket: undefined | DB_TTicketLock = await G12_ticketLock(db, ticketId);
 
         if (ticket === undefined || ticket.kind !== 'refund' || ticket.status !== 'open') return 'closed';
         if (ticket.customer_id === actor.user_id || actor.is_staff === false)             return 'own';
-        if (await files_fit(db, ticketId, decision.files) === false)                      return 'full';
+        if (await G12_files_fit(db, ticketId, decision.files) === false)                  return 'full';
 
         if (decision.status === 'approved') {
-            await refundPay(db, ticket, decision.restock);
+            await G12_refundPay(db, ticket, decision.restock);
         }
 
         const reply: string = decision.reply || (decision.status === 'approved' ? 'Your refund is approved.' : 'Your refund is rejected.');
-        await messageSave(db, ticketId, actor.user_id, reply, decision.files);
-        await db.query(SQL_TICKET_CLOSE, [decision.status, actor.user_id, ticketId]);
+        await G12_messageSave(db, ticketId, actor.user_id, reply, decision.files);
+        await db.G12_query(SQL_TICKET_CLOSE, [decision.status, actor.user_id, ticketId]);
         return 'ok';
     }
-    return transaction(work);
+    return G12_transaction(work);
 }

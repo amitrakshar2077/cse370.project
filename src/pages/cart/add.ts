@@ -8,7 +8,7 @@
 import type * as astro                    from 'astro';
 import type { DB_TActor, DB_TCartAdded }  from '../../sql.queries';
 
-import { addTo_Cart, get_Part }           from '../../sql.queries';
+import { G12_addTo_Cart, G12_get_Part }   from '../../sql.queries';
 import { cartRefusal }                    from '../../lib/format';
 import { localPath }                      from '../../lib/session';
 import { whole }                          from '../../lib/forms';
@@ -59,11 +59,11 @@ export async function POST(context: astro.APIContext): Promise<Response>
         const login: string = '/login?next=' + encodeURIComponent(next);
         return wants_json ? Response.json({ login: login }, { status: 401 }) : context.redirect(login, 303);
     }
-    if (!actor.is_customer)                                             return refuse(403, 'Only customer accounts have a cart.');
-    if (id === null || id < 1 || (await get_Part(id)) === undefined)    return refuse(404, 'No such part.');
-    if (quantity === null || quantity < 1 || quantity > QUANTITY_MAX)   return refuse(400, 'The quantity must be from 1 to 999.');
+    if (!actor.is_customer)                                               return refuse(403, 'Only customer accounts have a cart.');
+    if (id === null || id < 1 || (await G12_get_Part(id)) === undefined)  return refuse(404, 'No such part.');
+    if (quantity === null || quantity < 1 || quantity > QUANTITY_MAX)     return refuse(400, 'The quantity must be from 1 to 999.');
 
-    const result: DB_TCartAdded = await addTo_Cart(actor.user_id, id, quantity);
+    const result: DB_TCartAdded = await G12_addTo_Cart(actor.user_id, id, quantity);
 
     if (!wants_json)  return context.redirect(result.added ? next : `/component/${id}`, 303);
     if (result.added) return Response.json({ inCart: result.inCart });

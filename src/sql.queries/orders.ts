@@ -9,8 +9,8 @@ import type { DB_TConn }                          from './.db';     // import "t
 import type { DB_TMethod }                        from './checkout';
 import type { DB_TOrderLock, DB_TOrderPayment }   from './shared';
 import type { DB_TTicketStatus }                  from './tickets';
-import { query, transaction }                     from './.db';
-import { queryMaybe }                             from './shared';
+import { G12_query, G12_transaction }             from './.db';
+import { G12_queryMaybe }                         from './shared';
 import { SQL_CART_LOCK }                          from './cart';
 import { SQL_POINTS_ADD }                         from './wallet';
 
@@ -19,8 +19,8 @@ import { SQL_POINTS_ADD }                         from './wallet';
  * │  ORDERS:  after the customer has ordered              │
  * └───────────────────────────────────────────────────────┘
  *
- *      pending  ==>  shipped  ==>  delivered       staff move it, one step at a time: advance_Order()
- *      pending  ==>  cancelled                     the customer does it:              cancel_Order()
+ *      pending  ==>  shipped  ==>  delivered       staff move it, one step at a time: G12_advance_Order()
+ *      pending  ==>  cancelled                     the customer does it:              G12_cancel_Order()
  *
  * An order is made in checkout.ts. Refunds are in tickets.ts.
  */
@@ -86,7 +86,7 @@ const POINTS_SQL: string = `FLOOR((tx.amount - s.delivery_charge) / ${TAKA_PER_P
  * Orders with their totals, payment and shipment. `where` picks the orders.
  * No expiry check on the voucher: an order keeps its discount after it runs out.
  */
-function ordersSql(where: string, sort: string, for_staff: boolean): string
+function G12_ordersSql(where: string, sort: string, for_staff: boolean): string
 {
     const staff_columns: string = `,
            u.first_name, u.last_name,
@@ -119,7 +119,7 @@ function ordersSql(where: string, sort: string, for_staff: boolean): string
     `;
 }
 
-function orderLinesSql(where: string): string
+function G12_orderLinesSql(where: string): string
 {
     return `
     SELECT oi.order_id, oi.component_id, co.name, oi.quantity, oi.unit_price,
@@ -133,7 +133,7 @@ function orderLinesSql(where: string): string
 }
 
 /* Give every order its own lines. T is the order of a customer or of the staff page, like a C++ template. */
-function withLines<T extends { order_id: number }>(orders: T[], lines: DB_TOrderLine[]): (T & { lines: DB_TOrderLine[] })[]
+function G12_withLines<T extends { order_id: number }>(orders: T[], lines: DB_TOrderLine[]): (T & { lines: DB_TOrderLine[] })[]
 {
     const orders_with_lines: (T & { lines: DB_TOrderLine[] })[] = [];
 
@@ -152,17 +152,17 @@ function withLines<T extends { order_id: number }>(orders: T[], lines: DB_TOrder
 
 
 // ---------------- For the customer ----------------
-export const SQL_ORDERS:      string =     ordersSql('o.customer_id = ?', 't.order_date DESC, t.order_id DESC', false);
-export const SQL_ORDER_LINES: string = orderLinesSql('o.customer_id = ?');
+export const SQL_ORDERS:      string =     G12_ordersSql('o.customer_id = ?', 't.order_date DESC, t.order_id DESC', false);
+export const SQL_ORDER_LINES: string = G12_orderLinesSql('o.customer_id = ?');
 
 /* A customer's orders, newest first, each with its lines. */
-export async function get_CustomerOrders(customerId: number): Promise<DB_TOrder[]>
+export async function G12_get_CustomerOrders(customerId: number): Promise<DB_TOrder[]>
 {
     const [orders, lines]: [DB_TOrderBare[], DB_TOrderLine[]] = await Promise.all([
-        query<DB_TOrderBare>(SQL_ORDERS,      [customerId]),
-        query<DB_TOrderLine>(SQL_ORDER_LINES, [customerId]),
+        G12_query<DB_TOrderBare>(SQL_ORDERS,      [customerId]),
+        G12_query<DB_TOrderLine>(SQL_ORDER_LINES, [customerId]),
     ]);
-    return withLines(orders, lines);
+    return G12_withLines(orders, lines);
 }
 
 
@@ -171,25 +171,25 @@ const OPEN:     string = "o.status IN ('pending', 'shipped')";
 const FINISHED: string = "o.status IN ('delivered', 'cancelled')";
 
 /* Orders still to send or deliver, oldest first, or the finished ones, newest first. */
-export function sqlStaffOrders(finished: boolean): string
+export function G12_sqlStaffOrders(finished: boolean): string
 {
-    if (finished) return ordersSql(FINISHED, 't.order_date DESC, t.order_id DESC', true);
-    else          return ordersSql(OPEN,     't.order_date, t.order_id',           true);
+    if (finished) return G12_ordersSql(FINISHED, 't.order_date DESC, t.order_id DESC', true);
+    else          return G12_ordersSql(OPEN,     't.order_date, t.order_id',           true);
 }
 
-export function sqlStaffOrderLines(finished: boolean): string
+export function G12_sqlStaffOrderLines(finished: boolean): string
 {
-    if (finished) return orderLinesSql(FINISHED);
-    else          return orderLinesSql(OPEN);
+    if (finished) return G12_orderLinesSql(FINISHED);
+    else          return G12_orderLinesSql(OPEN);
 }
 
-export async function get_StaffOrders(finished: boolean): Promise<DB_TStaffOrder[]>
+export async function G12_get_StaffOrders(finished: boolean): Promise<DB_TStaffOrder[]>
 {
     const [orders, lines]: [DB_TStaffOrderBare[], DB_TOrderLine[]] = await Promise.all([
-        query<DB_TStaffOrderBare>(sqlStaffOrders(finished)),
-        query<DB_TOrderLine>     (sqlStaffOrderLines(finished)),
+        G12_query<DB_TStaffOrderBare>(G12_sqlStaffOrders(finished)),
+        G12_query<DB_TOrderLine>     (G12_sqlStaffOrderLines(finished)),
     ]);
-    return withLines(orders, lines);
+    return G12_withLines(orders, lines);
 }
 
 
@@ -217,7 +217,7 @@ export const COURIERS: Record<string, DB_TCourier> = {
     pathao:    { name: 'Pathao',    charge: 80 },
 };
 
-export function courierName(key: string): string
+export function G12_courierName(key: string): string
 {
     if (Object.hasOwn(COURIERS, key)) return COURIERS[key].name;
     else                              return key;
@@ -231,7 +231,7 @@ export const SQL_TRACK: string = `
     WHERE s.tracking_no = ?
 `;
 
-export function track_Order(trackingNo: string): Promise<undefined | DB_TTracked> { return queryMaybe<DB_TTracked>(SQL_TRACK, [trackingNo]); }
+export function G12_track_Order(trackingNo: string): Promise<undefined | DB_TTracked> { return G12_queryMaybe<DB_TTracked>(SQL_TRACK, [trackingNo]); }
 
 
 
@@ -262,32 +262,32 @@ export const SQL_ORDER_POINTS: string = `
  * pending ==> shipped, or shipped ==> delivered. Delivered also marks cash as paid and gives the reward points.
  * Returns false if the order wasn't at the step before.
  */
-export function advance_Order(orderId: number, to: 'shipped' | 'delivered'): Promise<boolean>
+export function G12_advance_Order(orderId: number, to: 'shipped' | 'delivered'): Promise<boolean>
 {
     const step_before: DB_TOrderStatus = (to === 'shipped') ? 'pending' : 'shipped';
 
     async function work(db: DB_TConn): Promise<boolean>
     {
-        const orders: DB_TOrderLock[]           = await db.query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
+        const orders: DB_TOrderLock[]           = await db.G12_query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
         const order:  undefined | DB_TOrderLock = orders[0];
 
         if (order === undefined || order.status !== step_before) {
             return false;
         }
-        await db.query(SQL_ORDER_STATUS, [to, orderId]);
+        await db.G12_query(SQL_ORDER_STATUS, [to, orderId]);
 
         if (to === 'delivered') {
-            await db.query(SQL_CART_LOCK,   [order.customer_id]);
-            await db.query(SQL_TXN_COLLECT, [orderId]);
+            await db.G12_query(SQL_CART_LOCK,   [order.customer_id]);
+            await db.G12_query(SQL_TXN_COLLECT, [orderId]);
 
-            const earned: DB_TEarned[] = await db.query<DB_TEarned>(SQL_ORDER_POINTS, [orderId]);
+            const earned: DB_TEarned[] = await db.G12_query<DB_TEarned>(SQL_ORDER_POINTS, [orderId]);
             if (earned.length > 0) {
-                await db.query(SQL_POINTS_ADD, [earned[0].points, order.customer_id]);
+                await db.G12_query(SQL_POINTS_ADD, [earned[0].points, order.customer_id]);
             }
         }
         return true;
     }
-    return transaction(work);
+    return G12_transaction(work);
 }
 
 
@@ -326,28 +326,28 @@ export const SQL_WALLET_REFUND: string = `
  * The customer cancels an order that hasn't been sent: the parts go back on the shelf and whatever was paid,
  * delivery included, goes to the wallet. Returns false if it isn't their order or it is no longer pending.
  */
-export function cancel_Order(customerId: number, orderId: number): Promise<boolean>
+export function G12_cancel_Order(customerId: number, orderId: number): Promise<boolean>
 {
     async function work(db: DB_TConn): Promise<boolean>
     {
-        const orders: DB_TOrderLock[]           = await db.query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
+        const orders: DB_TOrderLock[]           = await db.G12_query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
         const order:  undefined | DB_TOrderLock = orders[0];
 
         if (order === undefined || order.customer_id !== customerId || order.status !== 'pending') {
             return false;
         }
-        await db.query(SQL_CART_LOCK,        [customerId]);
-        await db.query(SQL_ORDER_PARTS_LOCK, [orderId]);
-        await db.query(SQL_ORDER_STATUS,     ['cancelled', orderId]);
-        await db.query(SQL_STOCK_RETURN,     [orderId, orderId]);
+        await db.G12_query(SQL_CART_LOCK,        [customerId]);
+        await db.G12_query(SQL_ORDER_PARTS_LOCK, [orderId]);
+        await db.G12_query(SQL_ORDER_STATUS,     ['cancelled', orderId]);
+        await db.G12_query(SQL_STOCK_RETURN,     [orderId, orderId]);
 
-        const payments: DB_TOrderPayment[]           = await db.query<DB_TOrderPayment>(SQL_ORDER_PAYMENT, [orderId]);
+        const payments: DB_TOrderPayment[]           = await db.G12_query<DB_TOrderPayment>(SQL_ORDER_PAYMENT, [orderId]);
         const payment:  undefined | DB_TOrderPayment = payments[0];
 
         if (payment !== undefined && payment.paid_at && payment.amount > 0) {       // cash isn't paid yet, so there's nothing to give back
-            await db.query(SQL_WALLET_REFUND, [customerId, payment.amount, orderId]);
+            await db.G12_query(SQL_WALLET_REFUND, [customerId, payment.amount, orderId]);
         }
         return true;
     }
-    return transaction(work);
+    return G12_transaction(work);
 }

@@ -7,7 +7,7 @@
 
 import type * as astro        from 'astro';                // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TVoucher }   from '../sql.queries';
-import { find_Voucher }       from '../sql.queries';
+import { G12_find_Voucher }   from '../sql.queries';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -71,7 +71,7 @@ export async function appliedVoucher(context: VOUCHER_TCookies): Promise<VOUCHER
     const code: undefined | string = context.cookies.get(COOKIE)?.value;
     if (!code) return {};
 
-    const voucher: undefined | DB_TVoucher = await find_Voucher(code);
+    const voucher: undefined | DB_TVoucher = await G12_find_Voucher(code);
     if (voucher !== undefined && !voucher.expired) return { voucher: voucher };
 
     dropVoucher(context);

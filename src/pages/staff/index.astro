@@ -5,8 +5,8 @@ import type { FORMAT_TStock }                                            from '.
 import Base                                                              from '../../layouts/Base.astro';
 import SqlNote                                                           from '../../components/SqlNote.astro';
 
-import { get_Inventory, get_RecentRestocks }                             from '../../sql.queries';
-import { sqlInventory, SQL_RECENT_RESTOCKS }                             from '../../sql.queries';
+import { G12_get_Inventory, G12_get_RecentRestocks }                     from '../../sql.queries';
+import { G12_sqlInventory, SQL_RECENT_RESTOCKS }                         from '../../sql.queries';
 import { date, stock, taka }                                             from '../../lib/format';
 
 
@@ -82,13 +82,13 @@ if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&
 
 const low_only: boolean = Astro.url.searchParams.get('stock') === 'low';
 
-const [parts, restocks]: [DB_TPartRow[], DB_TRestockRow[]] = await Promise.all([get_Inventory(low_only), get_RecentRestocks()]);
+const [parts, restocks]: [DB_TPartRow[], DB_TRestockRow[]] = await Promise.all([G12_get_Inventory(low_only), G12_get_RecentRestocks()]);
 
 const rows: T_Row_Part[] = MakeTable_Parts(parts);
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [
-    { label: 'Every part with its subtype, emptiest first',                          sql: sqlInventory(low_only) },
+    { label: 'Every part with its subtype, emptiest first',                          sql: G12_sqlInventory(low_only) },
     { label: 'Latest restocks (RESTOCK joined to part, supplier and staff member)',  sql: SQL_RECENT_RESTOCKS },
 ];
 ---

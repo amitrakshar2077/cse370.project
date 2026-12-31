@@ -11,11 +11,12 @@ import PartTable                                                                
 import Quantity                                                                         from '../../components/Quantity.astro';
 import SqlNote                                                                          from '../../components/SqlNote.astro';
 
-import { addTo_Cart, get_CategoryPath, get_Part, get_PartAlternatives, get_PartImages } from '../../sql.queries';
-import { get_PartLowestPrice, get_PartPins, get_PartPriceHistory }                      from '../../sql.queries';
-import { get_PartProjects, get_PartTutorials }                                          from '../../sql.queries';
-import { calc_RatingSummary, delete_Review, get_MyReview }                              from '../../sql.queries';
-import { get_PartReviews, save_Review }                                                 from '../../sql.queries';
+import { G12_addTo_Cart, G12_get_CategoryPath, G12_get_Part }                           from '../../sql.queries';
+import { G12_get_PartAlternatives, G12_get_PartImages, G12_get_PartLowestPrice }        from '../../sql.queries';
+import { G12_get_PartPins, G12_get_PartPriceHistory }                                   from '../../sql.queries';
+import { G12_get_PartProjects, G12_get_PartTutorials }                                  from '../../sql.queries';
+import { G12_calc_RatingSummary, G12_delete_Review, G12_get_MyReview }                  from '../../sql.queries';
+import { G12_get_PartReviews, G12_save_Review }                                         from '../../sql.queries';
 import { SQL_ALTERNATIVES, SQL_CATEGORY_PATH, SQL_IMAGES, SQL_LOWEST_PRICE, SQL_PART }  from '../../sql.queries';
 import { SQL_CART_ADD, SQL_CART_INSERT, SQL_CART_UPDATE }                               from '../../sql.queries';
 import { SQL_MY_REVIEW, SQL_RATING, SQL_REVIEWS }                                       from '../../sql.queries';
@@ -137,7 +138,7 @@ function login_url(next: string): string { return '/login?next=' + encodeURIComp
 const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
-const found: undefined | DB_TPartDetail = await get_Part(id);
+const found: undefined | DB_TPartDetail = await G12_get_Part(id);
 if (found === undefined) return Astro.rewrite('/404');
 
 const actor:       null | DB_TActor = Astro.locals.actor;
@@ -164,7 +165,7 @@ if (Astro.request.method === 'POST') {
             error_cart = 'The quantity must be a whole number, 1 or more.';
         }
         else {
-            const result: DB_TCartAdded = await addTo_Cart(actor.user_id, id, quantity);
+            const result: DB_TCartAdded = await G12_addTo_Cart(actor.user_id, id, quantity);
             if (result.added) return Astro.redirect(`/component/${id}?cart=added`, 303);
 
             Astro.response.status = 409;                    // not enough in stock
@@ -176,7 +177,7 @@ if (Astro.request.method === 'POST') {
         error_review = 'Only customers can review parts. Log in with a customer account first.';
     }
     else if (action === 'delete_review') {
-        await delete_Review(actor.user_id, id);
+        await G12_delete_Review(actor.user_id, id);
         return Astro.redirect(`/component/${id}?review=removed#reviews`);
     }
     else if (action === 'save_review') {
@@ -184,7 +185,7 @@ if (Astro.request.method === 'POST') {
         const comment: null | string = optional(form, 'comment', COMMENT_MAX);
 
         if (rating !== null && rating >= 1 && rating <= 5) {
-            await save_Review(actor.user_id, id, rating, comment);
+            await G12_save_Review(actor.user_id, id, rating, comment);
             return Astro.redirect(`/component/${id}?review=saved#reviews`);
         }
         Astro.response.status = 400;
@@ -194,17 +195,17 @@ if (Astro.request.method === 'POST') {
 }
 
 const [path, images, pins, history, lowest, alternatives, tutorials, projects, reviews, rating, mine]: T_PartData = await Promise.all([
-    get_CategoryPath(found.category_id),
-    get_PartImages(id),
-    get_PartPins(id),
-    get_PartPriceHistory(id),
-    get_PartLowestPrice(id),
-    get_PartAlternatives(id),
-    get_PartTutorials(id),
-    get_PartProjects(id),
-    get_PartReviews(id),
-    calc_RatingSummary(id),
-    is_customer ? get_MyReview(actor!.user_id, id) : undefined,
+    G12_get_CategoryPath(found.category_id),
+    G12_get_PartImages(id),
+    G12_get_PartPins(id),
+    G12_get_PartPriceHistory(id),
+    G12_get_PartLowestPrice(id),
+    G12_get_PartAlternatives(id),
+    G12_get_PartTutorials(id),
+    G12_get_PartProjects(id),
+    G12_get_PartReviews(id),
+    G12_calc_RatingSummary(id),
+    is_customer ? G12_get_MyReview(actor!.user_id, id) : undefined,
 ]);
 
 const photos: T_Photo[]    = photos_make(images);

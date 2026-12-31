@@ -8,7 +8,7 @@ import '../../styles/paper.css';                                            // k
 import SqlNote                       from '../../components/SqlNote.astro';
 import Toc                           from '../../components/Toc.astro';
 
-import { get_Tutorials }             from '../../sql.queries';
+import { G12_get_Tutorials }         from '../../sql.queries';
 import { SQL_TUTORIALS }             from '../../sql.queries';
 import { prose }                     from '../../lib/prose';
 import { taka }                      from '../../lib/format';
@@ -166,7 +166,7 @@ function MakeGroups(rows: DB_TTutorialRow[]): T_Group[]
 // ══════════════════════════════════════════════
 // MARK: - Actual Tutorials Page
 
-const groups: T_Group[] = MakeGroups(await get_Tutorials());
+const groups: T_Group[] = MakeGroups(await G12_get_Tutorials());
 ---
 
 <Base title="Tutorials" description="Small electronics projects, step by step, with the parts they need.">

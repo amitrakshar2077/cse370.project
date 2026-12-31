@@ -1,7 +1,7 @@
 ---
 import type { DB_TCategoryOption, DB_TComponentOption }  from '../sql.queries';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 
-import { get_BrandNames, get_ManufacturerNames }         from '../sql.queries';
+import { G12_get_BrandNames, G12_get_ManufacturerNames } from '../sql.queries';
 import { COMPANY_MAX }                                   from '../lib/forms';
 
 
@@ -94,7 +94,7 @@ const v:     Record<string, string> = props.v;
 const categories:   T_Option[] = category_options(props.categories, v.category_id);
 const alternatives: T_Option[] = part_options(props.parts, v.alternative_of, props.selfId);
 
-const [brands, manufacturers]: [string[], string[]] = await Promise.all([get_BrandNames(), get_ManufacturerNames()]);
+const [brands, manufacturers]: [string[], string[]] = await Promise.all([G12_get_BrandNames(), G12_get_ManufacturerNames()]);
 ---
 
 <label>Name

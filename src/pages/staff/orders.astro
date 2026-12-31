@@ -5,8 +5,8 @@ import Base                                                                     
 import OrderSteps                                                                      from '../../components/OrderSteps.astro';
 import SqlNote                                                                         from '../../components/SqlNote.astro';
 
-import { advance_Order, courierName, get_StaffOrders, METHODS }                        from '../../sql.queries';
-import { sqlStaffOrderLines, sqlStaffOrders }                                          from '../../sql.queries';
+import { G12_advance_Order, G12_courierName, G12_get_StaffOrders, METHODS }            from '../../sql.queries';
+import { G12_sqlStaffOrderLines, G12_sqlStaffOrders }                                  from '../../sql.queries';
 import { SQL_CART_LOCK, SQL_ORDER_LOCK, SQL_ORDER_POINTS, SQL_ORDER_STATUS }           from '../../sql.queries';
 import { SQL_POINTS_ADD, SQL_TXN_COLLECT }                                             from '../../sql.queries';
 import { date, phoneText, taka }                                                       from '../../lib/format';
@@ -25,7 +25,7 @@ import { text, whole }                                                          
  *      /staff/orders                   the ones to send or deliver
  *      /staff/orders?show=finished     the delivered and the cancelled ones
  *
- * An order moves one step at a time:  pending ==> shipped ==> delivered.  advance_Order() does that.
+ * An order moves one step at a time:  pending ==> shipped ==> delivered.  G12_advance_Order() does that.
  * When it is delivered, the cash is taken in, and the customer gets their reward points.
  */
 
@@ -98,7 +98,7 @@ if (Astro.request.method === 'POST') {
     const to:   string        = text(form, 'to', 10);
 
     if (id !== null && id > 0 && is_next_status(to)) {
-        if (await advance_Order(id, to)) return Astro.redirect(`/staff/orders?order=${id}&done=${to}`, 303);
+        if (await G12_advance_Order(id, to)) return Astro.redirect(`/staff/orders?order=${id}&done=${to}`, 303);
 
         Astro.response.status = 409;
         error = `Order ${id} wasn’t changed: someone may have updated it already. The list below is up to date.`;
@@ -110,7 +110,7 @@ if (Astro.request.method === 'POST') {
 }
 
 const finished: boolean          = Astro.url.searchParams.get('show') === 'finished';
-const orders:   DB_TStaffOrder[] = await get_StaffOrders(finished);
+const orders:   DB_TStaffOrder[] = await G12_get_StaffOrders(finished);
 
 /* What just happened, from the address:  ?order=5&done=shipped */
 const done:       null | string = Astro.url.searchParams.get('done');
@@ -119,8 +119,8 @@ const shows_done: boolean       = error === '' && Number.isInteger(done_id) && d
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [
-    { label: 'The orders, with totals, payment, shipment and customer',        sql: sqlStaffOrders(finished) },
-    { label: 'The parts in them',                                              sql: sqlStaffOrderLines(finished) },
+    { label: 'The orders, with totals, payment, shipment and customer',        sql: G12_sqlStaffOrders(finished) },
+    { label: 'The parts in them',                                              sql: G12_sqlStaffOrderLines(finished) },
     { label: 'Before a status changes: lock the order and check its status',   sql: SQL_ORDER_LOCK },
     { label: 'Change the status',                                              sql: SQL_ORDER_STATUS },
     { label: 'On delivery: lock the customer',                                 sql: SQL_CART_LOCK },
@@ -158,7 +158,7 @@ const statements: T_Statement[] = [
                         <p><strong>{full_name(order)}</strong><br />{order.ship_to}{phones_of(order).map((phone: string) => <><br /><a href={`tel:${phone}`}>{phoneText(phone)}</a></>)}</p>
                         <ul>{order.lines.map((line: DB_TOrderLine) => <li>{line.quantity} × {line.name}</li>)}</ul>
                         <p>
-                            {order.tracking_no && <>{courierName(order.courier!)}, <a href={`/track?no=${order.tracking_no}`}>{order.tracking_no}</a><br /></>}
+                            {order.tracking_no && <>{G12_courierName(order.courier!)}, <a href={`/track?no=${order.tracking_no}`}>{order.tracking_no}</a><br /></>}
                             {taka(order.order_total)}{payment_text(order)}
                         </p>
                     </div>

@@ -7,7 +7,7 @@
 
 import type { DB_TConn }                                    from './.db';       // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TCartId }                                  from './cart';
-import { transaction }                                      from './.db';
+import { G12_transaction }                                  from './.db';
 import { SQL_CART_FIND, SQL_CART_INSERT, SQL_CART_LOCK }    from './cart';
 
 /*
@@ -41,7 +41,7 @@ const LISTS: Record<DB_TList, DB_TListSource> = {
 };
 
 /* The parts that don't have enough stock. */
-export function sqlCartAllShort(list: DB_TList): string
+export function G12_sqlCartAllShort(list: DB_TList): string
 {
     const source: DB_TListSource = LISTS[list];
 
@@ -56,7 +56,7 @@ export function sqlCartAllShort(list: DB_TList): string
 }
 
 /* All the others go into the cart. */
-export function sqlCartAddAll(list: DB_TList): string
+export function G12_sqlCartAddAll(list: DB_TList): string
 {
     const source: DB_TListSource = LISTS[list];
 
@@ -73,19 +73,19 @@ export function sqlCartAddAll(list: DB_TList): string
 }
 
 /* Returns the ids of the parts that were left out. `times` is the value for the ? in source.quantity, a tutorial has none. */
-function addListTo_Cart(list: DB_TList, customerId: number, id: number, times: number[]): Promise<number[]>
+function G12_addListTo_Cart(list: DB_TList, customerId: number, id: number, times: number[]): Promise<number[]>
 {
     async function work(db: DB_TConn): Promise<number[]>
     {
-        await db.query(SQL_CART_LOCK, [customerId]);
+        await db.G12_query(SQL_CART_LOCK, [customerId]);
 
-        const carts: DB_TCartId[] = await db.query<DB_TCartId>(SQL_CART_FIND, [customerId]);
+        const carts: DB_TCartId[] = await db.G12_query<DB_TCartId>(SQL_CART_FIND, [customerId]);
         if (carts.length === 0) {
-            await db.insert(SQL_CART_INSERT, [customerId]);
+            await db.G12_insert(SQL_CART_INSERT, [customerId]);
         }
 
-        const short_parts: DB_TShortId[] = await db.query<DB_TShortId>(sqlCartAllShort(list), [          customerId, id, ...times]);
-                                           await db.query             (sqlCartAddAll(list),   [...times, customerId, id, ...times]);
+        const short_parts: DB_TShortId[] = await db.G12_query<DB_TShortId>(G12_sqlCartAllShort(list), [          customerId, id, ...times]);
+                                           await db.G12_query             (G12_sqlCartAddAll(list),   [...times, customerId, id, ...times]);
         const short_ids:   number[]      = [];
 
         for (const part of short_parts) {
@@ -93,8 +93,8 @@ function addListTo_Cart(list: DB_TList, customerId: number, id: number, times: n
         }
         return short_ids;
     }
-    return transaction(work);
+    return G12_transaction(work);
 }
 
-export function addTutorialTo_Cart(customerId: number, tutorialId: number):                Promise<number[]>  { return addListTo_Cart('tutorial', customerId, tutorialId, []);       }
-export function addProjectTo_Cart (customerId: number, projectId: number, builds: number): Promise<number[]>  { return addListTo_Cart('project',  customerId, projectId,  [builds]); }
+export function G12_addTutorialTo_Cart(customerId: number, tutorialId: number):                Promise<number[]>  { return G12_addListTo_Cart('tutorial', customerId, tutorialId, []);       }
+export function G12_addProjectTo_Cart (customerId: number, projectId: number, builds: number): Promise<number[]>  { return G12_addListTo_Cart('project',  customerId, projectId,  [builds]); }
