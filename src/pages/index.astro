@@ -7,7 +7,7 @@ import Base     from '../layouts/Base.astro';
 import Drawer   from '../components/Drawer.astro';
 import SqlNote  from '../components/SqlNote.astro';
 
-import { bestSellers, categoryDrawers, lowStock, recentPriceChanges, totals }                                       from '../sql.queries';
+import { calc_Totals, get_BestSellers, get_CategoryDrawers, get_LowStock, get_RecentPriceChanges }                  from '../sql.queries';
 import { sqlCategoryDrawers, SQL_BEST_SELLERS, SQL_CHILD_NAMES, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS } from '../sql.queries';
 import { date, stock, taka }                                                                                        from '../lib/format';
 
@@ -107,11 +107,11 @@ function MakeTable_PriceChanged(changes: DB_TPriceChange[]): T_Row_PriceChanged[
 // MARK: - Actual Home Page
 
 const [drawers, sellers, low_parts, price_changes, count]: T_HomeData = await Promise.all([     // all ==> they run together, we wait for the slowest one
-    categoryDrawers(null),                                  // null ==> no parent, so only the top categories
-    bestSellers(),
-    lowStock(),
-    recentPriceChanges(),
-    totals(),
+    get_CategoryDrawers(null),                              // null ==> no parent, so only the top categories
+    get_BestSellers(),
+    get_LowStock(),
+    get_RecentPriceChanges(),
+    calc_Totals(),
 ]);
 
 const low_rows:    T_Row_StockLow[]     = MakeTable_StockLow(low_parts);

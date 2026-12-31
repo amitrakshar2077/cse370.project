@@ -7,6 +7,7 @@
 //   db.init/data.components.sql  COMPONENT rows, and their photos in data.components.images.sql
 //   db.init/data.sql             categories, subtypes, pins, price history
 //   db.init/data.user.sql        users, companies, suppliers, restocks, reviews, orders, tutorials, projects
+//   db.init/data.components.more.sql  more parts and categories, with everything that belongs to them
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import mysql from 'mysql2/promise';
@@ -37,6 +38,7 @@ const DATA = [
   'db.init/data.components.images.sql',
   'db.init/data.sql',
   'db.init/data.user.sql',
+  'db.init/data.components.more.sql',  // looks up companies from data.user.sql
 ];
 
 function tls() {

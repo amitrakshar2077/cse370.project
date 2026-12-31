@@ -5,7 +5,7 @@
 
 
 
-import type * as mysql          from 'mysql2/promise';      // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type * as mysql2         from 'mysql2/promise';      // import "type" ==> only the declarations, nothing is loaded while the code runs
 import { canEdit }              from '../pages.wip/todo';
 import { connectAlone }         from '../sql.queries/.db';
 import { sql_split, sql_without_comments }  from './sql-split';
@@ -79,7 +79,7 @@ export type T_Ending = 'COMMIT' | 'ROLLBACK';
 
 type T_Session = {
     id:       string;               // the page sends it back, so a COMMIT can never hit another transaction than the one you saw
-    conn:     mysql.Connection;
+    conn:     mysql2.Connection;
     database: string;
     is_open:  boolean;              // is there a transaction right now? MariaDB tells us after every statement
     changed:  number;               // rows changed since START TRANSACTION
@@ -95,7 +95,7 @@ type T_Store = {
     born:      number;              // when this store was made. After a restart the runs count from 0 again, this keeps them apart
 };
 
-type T_QueryAnswer = [unknown, undefined | mysql.FieldPacket[] | mysql.FieldPacket[][]];
+type T_QueryAnswer = [unknown, undefined | mysql2.FieldPacket[] | mysql2.FieldPacket[][]];
 
 
 
@@ -254,7 +254,7 @@ function cell_text(value: unknown): null | string
     return String(value);
 }
 
-function table_read(rows: unknown[][], fields: mysql.FieldPacket[]): T_Table
+function table_read(rows: unknown[][], fields: mysql2.FieldPacket[]): T_Table
 {
     const table: T_Table = { columns: [], rows: [], has_more: rows.length > ROWS_MAX };
 
@@ -316,8 +316,8 @@ function history_note(text: string): void
 
 async function session_new(): Promise<T_Session>
 {
-    const conn:    mysql.Connection = await connectAlone();
-    const session: T_Session        = {
+    const conn:    mysql2.Connection = await connectAlone();
+    const session: T_Session         = {
         id:       crypto.randomUUID(),
         conn:     conn,
         database: '',
@@ -417,10 +417,10 @@ async function statement_run(session: T_Session, sql: string, by_page: boolean):
         }
 
         if (Array.isArray(answer) && fields !== undefined) {
-            result.table = table_read(answer as unknown[][], fields as mysql.FieldPacket[]);
+            result.table = table_read(answer as unknown[][], fields as mysql2.FieldPacket[]);
         }
         else {
-            const header:  mysql.ResultSetHeader   = answer as mysql.ResultSetHeader;
+            const header:  mysql2.ResultSetHeader  = answer as mysql2.ResultSetHeader;
             const changed: null | RegExpMatchArray = (header.info ?? '').match(/Changed: (\d+)/);
 
             result.info = (header.info ?? '').trim();

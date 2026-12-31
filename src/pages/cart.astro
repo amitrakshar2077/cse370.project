@@ -6,8 +6,8 @@ import Base                                                                     
 import Quantity                                                                         from '../components/Quantity.astro';
 import SqlNote                                                                          from '../components/SqlNote.astro';
 
-import { cartDiscount, cartItems, cartTotal, findVoucher }                              from '../sql.queries';
-import { removeFromCart, setCartQuantity }                                              from '../sql.queries';
+import { calc_CartDiscount, calc_CartTotal, find_Voucher, get_CartItems }               from '../sql.queries';
+import { removeFrom_Cart, set_CartQuantity }                                            from '../sql.queries';
 import { SQL_CART_DISCOUNT, SQL_CART_ITEMS, SQL_CART_REMOVE, SQL_CART_STOCK }           from '../sql.queries';
 import { SQL_CART_TOTAL, SQL_CART_UPDATE, SQL_VOUCHER }                                 from '../sql.queries';
 import { appliedVoucher, dropVoucher, keepVoucher }                                     from '../lib/voucher';
@@ -24,11 +24,24 @@ import { text, whole }                                                          
  * │  /cart:  the parts, a voucher and the total           │
  * └───────────────────────────────────────────────────────┘
  *
- * Every button on this page sends a form, and "action" says what it is for:
- *      update              another quantity for one part
- *      remove              take one part out
- *      voucher             a voucher code. It isn't saved in the cart, only in a cookie
- *      voucher-remove
+ * What happens when somebody opens /cart?
+ *
+ * 1. load_cart_from_database() gets the parts, the total and the voucher.
+ * 2. MakeTable_CartItems() turns the parts into the text that we show, one row for each part.
+ * 3. The HTML below only draws them.
+ *
+ * What happens when somebody presses a button?
+ *
+ * 1. Every button sends a form to this same page. "action" in the form says which button it was.
+ * 2. on_form_sent() looks at the action, and calls the function for it:
+ *
+ *      update              change_quantity_of_part()       another quantity for one part
+ *      remove              remove_part_from_cart()         take one part out
+ *      voucher             apply_voucher_code()            a voucher code. It isn't saved in the cart, only in a cookie
+ *      voucher-remove      take_off_voucher()
+ *
+ * 3. That function gives back a T_Answer: either which page to open next, or what went wrong.
+ * 4. If something went wrong, we draw the cart like above, with the error on it.
  *
  * With scripts, there is no Update button. The script at the bottom sends that same form by itself, shortly after the last click.
  * Then it takes the cart out of the answer, and puts it in place of the old one. So the page never reloads.
@@ -39,6 +52,36 @@ import { text, whole }                                                          
 
 // ══════════════════════════════════════════════
 // MARK: - Types
+
+/* What we answer to a form. */
+type T_Answer = {
+    next_page:     string;                                  // '' ==> stay here, and show what went wrong
+    status:        number;                                  // the HTTP status, 200 ==> all good
+    error:         string;                                  // above the cart
+    error_voucher: string;                                  // under the voucher box
+    typed_code:    string;                                  // what was typed, so a mistake doesn't empty the box
+};
+
+type T_Cart = {
+    items:           DB_TCartItem[];
+    voucher:         undefined | DB_TVoucher;               // undefined ==> none is applied
+    voucher_problem: string;                                // why we took the voucher off, like when it has expired since yesterday
+    parts_total:     number;
+    money_off:       number;
+    total:           number;
+};
+
+type T_Row_CartItem = {
+    component_id: number;
+    name:         string;
+    href:         string;
+    price:        number;                                   // for the script at the bottom, it calculates with this
+    price_text:   string;                                   // '৳12.50'
+    subtotal:     string;
+    quantity:     number;
+    quantity_max: number;
+    stock_short:  string;                                   // 'Only 4 left'.  '' ==> there is enough
+};
 
 type T_Statement = {
     label: string;
@@ -54,18 +97,150 @@ type T_Statement = {
 /* In whole paisa, because 0.1 + 0.2 isn't 0.3 for a computer. */
 function taka_subtract(a: number, b: number): number { return (Math.round(a * 100) - Math.round(b * 100)) / 100; }
 
-/* Why the voucher can't be used.  undefined ==> there's no such code. */
-function voucher_refusal(code: string, found: undefined | DB_TVoucher): string
+/* The kinds of T_Answer. */
+function answer_nothing      ():                                  T_Answer { return { next_page: '',        status: 200,    error: '',    error_voucher: '',    typed_code: ''         }; }
+function answer_open_page    (next_page: string):                 T_Answer { return { next_page: next_page, status: 303,    error: '',    error_voucher: '',    typed_code: ''         }; }
+function answer_error        (status: number, error: string):     T_Answer { return { next_page: '',        status: status, error: error, error_voucher: '',    typed_code: ''         }; }
+function answer_voucher_error(typed_code: string, error: string): T_Answer { return { next_page: '',        status: 400,    error: '',    error_voucher: error, typed_code: typed_code }; }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - What went wrong
+
+const ERROR_QUANTITY: string = 'The quantity must be a whole number, 1 or more.';
+
+/* found: undefined ==> there's no such code. */
+function why_voucher_was_refused(code: string, found: undefined | DB_TVoucher): string
 {
     if (code === '')         return 'Type a voucher code first.';
     if (found === undefined) return `There is no voucher ${code}.`;
     return                          `The voucher ${found.code} has expired.`;
 }
 
-function quantity_refusal(left: number): string
+function why_quantity_was_refused(left_in_stock: number): string
 {
-    if (left > 0) return `Only ${left} in stock, so the quantity wasn’t changed.`;
-    else          return 'That part is out of stock, so the quantity wasn’t changed.';
+    if (left_in_stock > 0) return `Only ${left_in_stock} in stock, so the quantity wasn’t changed.`;
+    else                   return 'That part is out of stock, so the quantity wasn’t changed.';
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - The buttons
+
+async function change_quantity_of_part(customer_id: number, form: FormData): Promise<T_Answer>
+{
+    const component_id: null | number = whole(form, 'component_id');
+    const quantity:     null | number = whole(form, 'quantity');
+
+    if (component_id === null || quantity === null || quantity < 1) {
+        return answer_error(400, ERROR_QUANTITY);
+    }
+
+    const left_in_stock: null | number = await set_CartQuantity(customer_id, component_id, quantity);
+
+    if (left_in_stock === null) return answer_open_page('/cart');                       // null ==> it worked
+    else                        return answer_error(409, why_quantity_was_refused(left_in_stock));
+}
+
+async function remove_part_from_cart(customer_id: number, form: FormData): Promise<T_Answer>
+{
+    const component_id: null | number = whole(form, 'component_id');
+
+    if (component_id === null) {                            // our own button always sends one
+        return answer_error(400, ERROR_QUANTITY);
+    }
+    await removeFrom_Cart(customer_id, component_id);
+    return answer_open_page('/cart?done=removed');
+}
+
+async function apply_voucher_code(form: FormData): Promise<T_Answer>
+{
+    const typed_code: string                  = text(form, 'code', 30).toUpperCase();
+    const found:      undefined | DB_TVoucher = (typed_code === '') ? undefined : await find_Voucher(typed_code);
+
+    if (found === undefined || found.expired) {
+        return answer_voucher_error(typed_code, why_voucher_was_refused(typed_code, found));
+    }
+    keepVoucher(Astro, found.code);                         // in the cookie
+    return answer_open_page('/cart');
+}
+
+function take_off_voucher(): T_Answer
+{
+    dropVoucher(Astro);
+    return answer_open_page('/cart');
+}
+
+/* Which button was it? */
+async function on_form_sent(actor: DB_TActor, form: FormData): Promise<T_Answer>
+{
+    if (!actor.is_customer) return answer_error(403, '');   // no error text, the page already says that only customers have a cart
+
+    switch (text(form, 'action', 20)) {
+        case 'update':          return change_quantity_of_part(actor.user_id, form);
+        case 'remove':          return remove_part_from_cart  (actor.user_id, form);
+        case 'voucher':         return apply_voucher_code     (form);
+        case 'voucher-remove':  return take_off_voucher       ();
+        default:                return answer_error(400, ERROR_QUANTITY);
+    }
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - The cart
+
+function make_empty_cart(): T_Cart
+{
+    return { items: [], voucher: undefined, voucher_problem: '', parts_total: 0, money_off: 0, total: 0 };
+}
+
+async function load_cart_from_database(customer_id: number): Promise<T_Cart>
+{
+    const [items, parts_total]: [DB_TCartItem[], number] = await Promise.all([          // all ==> they run together, we wait for the slower one
+        get_CartItems(customer_id),
+        calc_CartTotal(customer_id),
+    ]);
+
+    const applied:   VOUCHER_TApplied        = await appliedVoucher(Astro);             // reads the cookie, and checks the code again
+    const voucher:   undefined | DB_TVoucher = applied.voucher;
+    const money_off: number                  = (voucher === undefined) ? 0 : await calc_CartDiscount(customer_id, voucher.code);
+
+    return {
+        items:           items,
+        voucher:         voucher,
+        voucher_problem: applied.problem ?? '',
+        parts_total:     parts_total,
+        money_off:       money_off,
+        total:           taka_subtract(parts_total, money_off),
+    };
+}
+
+function MakeTable_CartItems(items: DB_TCartItem[]): T_Row_CartItem[]
+{
+    const rows: T_Row_CartItem[] = [];
+
+    for (const item of items) {
+        const is_short: boolean = item.quantity > item.stock_qty;                       // stock can drop after the part went into the cart
+
+        rows.push({
+            component_id: item.component_id,
+            name:         item.name,
+            href:         '/component/' + item.component_id,
+            price:        item.price,
+            price_text:   taka(item.price),
+            subtotal:     taka(item.subtotal),
+            quantity:     item.quantity,
+            quantity_max: Math.max(1, item.stock_qty),
+            stock_short:  is_short ? stock(item.stock_qty).text : '',
+        });
+    }
+    return rows;
 }
 
 
@@ -74,67 +249,27 @@ function quantity_refusal(left: number): string
 // ══════════════════════════════════════════════
 // MARK: - Actual Cart Page
 
+/* 1. Who is it? */
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null) return Astro.redirect('/login?next=/cart');
 
-let error:         string = '';
-let error_voucher: string = '';
-let typed_code:    string = '';                             // what was typed, so a mistake doesn't empty the box
+/* 2. Did they press a button? */
+let answer: T_Answer = answer_nothing();
 
 if (Astro.request.method === 'POST') {
-    const form:         FormData      = await Astro.request.formData();
-    const action:       string        = text(form, 'action', 20);
-    const component_id: null | number = whole(form, 'component_id');
-    const quantity:     null | number = whole(form, 'quantity');
+    answer = await on_form_sent(actor, await Astro.request.formData());
 
-    if (!actor.is_customer) {
-        Astro.response.status = 403;
-    }
-    else if (action === 'voucher') {
-        typed_code = text(form, 'code', 30).toUpperCase();
-
-        const found: undefined | DB_TVoucher = (typed_code === '') ? undefined : await findVoucher(typed_code);
-        if (found !== undefined && !found.expired) {
-            keepVoucher(Astro, found.code);
-            return Astro.redirect('/cart', 303);
-        }
-        Astro.response.status = 400;
-        error_voucher = voucher_refusal(typed_code, found);
-    }
-    else if (action === 'voucher-remove') {
-        dropVoucher(Astro);
-        return Astro.redirect('/cart', 303);
-    }
-    else if (action === 'remove' && component_id !== null) {
-        await removeFromCart(actor.user_id, component_id);
-        return Astro.redirect('/cart?done=removed', 303);
-    }
-    else if (action === 'update' && component_id !== null && quantity !== null && quantity > 0) {
-        const left: null | number = await setCartQuantity(actor.user_id, component_id, quantity);
-        if (left === null) return Astro.redirect('/cart', 303);                         // null ==> it worked
-
-        Astro.response.status = 409;
-        error = quantity_refusal(left);
-    }
-    else {
-        Astro.response.status = 400;
-        error = 'The quantity must be a whole number, 1 or more.';
-    }
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
 }
 
-let data:    [DB_TCartItem[], number] = [[], 0];            // only customers have a cart
-let applied: VOUCHER_TApplied         = {};
-if (actor.is_customer) {
-    data    = await Promise.all([cartItems(actor.user_id), cartTotal(actor.user_id)]);
-    applied = await appliedVoucher(Astro);
-}
-const [items, parts_total]: [DB_TCartItem[], number] = data;
-const voucher:              undefined | DB_TVoucher  = applied.voucher;
-if (error_voucher === '') error_voucher = applied.problem ?? '';                        // like when the code has expired since yesterday
-
-const money_off: number  = (voucher === undefined) ? 0 : await cartDiscount(actor.user_id, voucher.code);
-const total:     number  = taka_subtract(parts_total, money_off);
-const removed:   boolean = (error === '') && Astro.url.searchParams.get('done') === 'removed';
+/* 3. What do we show? */
+const cart:          T_Cart                  = actor.is_customer ? await load_cart_from_database(actor.user_id) : make_empty_cart();
+const rows:          T_Row_CartItem[]        = MakeTable_CartItems(cart.items);
+const voucher:       undefined | DB_TVoucher = cart.voucher;
+const error_voucher: string                  = answer.error_voucher || cart.voucher_problem;
+const was_removed:   boolean                 = (answer.error === '') && Astro.url.searchParams.get('done') === 'removed';
+const is_empty:      boolean                 = (rows.length === 0);
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [
@@ -153,15 +288,16 @@ const statements: T_Statement[] = [
 
     <p id="saved" class="visually-hidden" role="status"></p>
     <div id="cart">
-    {error && <p class="flash error" role="alert">{error}</p>}
-    {removed && <p class="flash" role="status">Removed from your cart.</p>}
+    {answer.error && <p class="flash error" role="alert">{answer.error}</p>}
+    {was_removed && <p class="flash" role="status">Removed from your cart.</p>}
 
     {!actor.is_customer ? (
         <p class="empty">Only customer accounts have a cart.</p>
-    ) : items.length === 0 ? (
+    ) : is_empty ? (
         <p class="empty">Your cart is empty. <a href="/">Browse the drawers</a>.</p>
     ) : (
         <>
+            {/* ══════════ The parts ══════════ */}
             <div class="table-wrap">
                 <table>
                     <caption class="visually-hidden">Parts in your cart</caption>
@@ -175,27 +311,26 @@ const statements: T_Statement[] = [
                         </tr>
                     </thead>
                     <tbody>
-                        {items.map((item: DB_TCartItem) => (
+                        {rows.map((row: T_Row_CartItem) => (
                             <tr>
                                 <td>
-                                    <a class="part" href={`/component/${item.component_id}`}>{item.name}</a>
-                                    {/* Stock can drop after the part went into the cart. */}
-                                    <span class="each">{taka(item.price)} each</span>
-                                    {item.quantity > item.stock_qty && <span class="stock short" data-level="out">{stock(item.stock_qty).text}</span>}
+                                    <a class="part" href={row.href}>{row.name}</a>
+                                    <span class="each">{row.price_text} each</span>
+                                    {row.stock_short && <span class="stock short" data-level="out">{row.stock_short}</span>}
                                 </td>
-                                <td class="num">{taka(item.price)}</td>
+                                <td class="num">{row.price_text}</td>
                                 <td>
-                                    <form method="post" action="/cart" class="qty-form" data-auto data-id={item.component_id} data-price={item.price}>
-                                        <input type="hidden" name="component_id" value={item.component_id} />
-                                        <Quantity label={`Quantity of ${item.name}`} max={Math.max(1, item.stock_qty)} value={item.quantity} />
-                                        <button class="btn plain" type="submit" name="action" value="update" aria-label={`Update quantity of ${item.name}`}>Update</button>
+                                    <form method="post" action="/cart" class="qty-form" data-auto data-id={row.component_id} data-price={row.price}>
+                                        <input type="hidden" name="component_id" value={row.component_id} />
+                                        <Quantity label={`Quantity of ${row.name}`} max={row.quantity_max} value={row.quantity} />
+                                        <button class="btn plain" type="submit" name="action" value="update" aria-label={`Update quantity of ${row.name}`}>Update</button>
                                     </form>
                                 </td>
-                                <td class="num"><strong data-subtotal>{taka(item.subtotal)}</strong></td>
+                                <td class="num"><strong data-subtotal>{row.subtotal}</strong></td>
                                 <td>
                                     <form method="post" action="/cart" class="inline-form">
-                                        <input type="hidden" name="component_id" value={item.component_id} />
-                                        <button class="btn danger" type="submit" name="action" value="remove" aria-label={`Remove ${item.name}`}>Remove</button>
+                                        <input type="hidden" name="component_id" value={row.component_id} />
+                                        <button class="btn danger" type="submit" name="action" value="remove" aria-label={`Remove ${row.name}`}>Remove</button>
                                     </form>
                                 </td>
                             </tr>
@@ -203,6 +338,8 @@ const statements: T_Statement[] = [
                     </tbody>
                 </table>
             </div>
+
+            {/* ══════════ Voucher and total ══════════ */}
             <div class="sum">
                 <form method="post" action="/cart" class="voucher">
                     {voucher ? (
@@ -214,7 +351,7 @@ const statements: T_Statement[] = [
                         <>
                             <label for="code">Voucher code</label>
                             <input id="code" name="code" type="text" maxlength="30" required autocomplete="off" autocapitalize="characters" spellcheck="false"
-                                value={typed_code} aria-invalid={error_voucher ? 'true' : undefined} aria-describedby={error_voucher ? 'code-error' : undefined} />
+                                value={answer.typed_code} aria-invalid={error_voucher ? 'true' : undefined} aria-describedby={error_voucher ? 'code-error' : undefined} />
                             <button class="btn plain" type="submit" name="action" value="voucher">Apply</button>
                         </>
                     )}
@@ -223,13 +360,15 @@ const statements: T_Statement[] = [
                 <dl class="total" data-discount={voucher?.discount ?? 0}>
                     {voucher && (
                         <>
-                            <div><dt>Parts</dt><dd id="items-total">{taka(parts_total)}</dd></div>
-                            <div><dt>Voucher</dt><dd>−<span id="money-off">{taka(money_off)}</span></dd></div>
+                            <div><dt>Parts</dt><dd id="items-total">{taka(cart.parts_total)}</dd></div>
+                            <div><dt>Voucher</dt><dd>−<span id="money-off">{taka(cart.money_off)}</span></dd></div>
                         </>
                     )}
-                    <div class="pay"><dt>Total</dt><dd id="total">{taka(total)}</dd></div>
+                    <div class="pay"><dt>Total</dt><dd id="total">{taka(cart.total)}</dd></div>
                 </dl>
             </div>
+
+            {/* ══════════ Checkout ══════════ */}
             <p class="next"><span class="muted">Delivery is added at checkout.</span> <a class="btn" id="checkout" href="/cart/checkout">Checkout</a></p>
         </>
     )}
@@ -290,9 +429,11 @@ const statements: T_Statement[] = [
     /*
      * A changed quantity is saved by itself, by sending the same form as the Update button.
      *
-     * 1. recount() shows the new subtotals and the total at once, without asking the server.
-     * 2. 350 ms after the last click, send() puts the form in the queue. Only one is on its way at a time.
-     * 3. save() gets the whole page as the answer. Its cart, total and header count replace the ones on the screen,
+     * 1. show_new_totals() shows the new subtotals and the total at once, without asking the server.
+     * 2. on_quantity_changed() starts a timer. Another click starts it again.
+     * 3. 350 ms after the last click, put_form_in_queue() runs. Only one form is on its way at a time.
+     * 4. save_form() sends it, and gets the whole page as the answer.
+     * 5. replace_cart_on_screen() puts the cart, the total and the header count of that page in place of the ones on the screen,
      *    so in the end you always see the numbers of the database.
      *
      * The listeners are on the document and not on the cart, because the cart gets replaced again and again.
@@ -314,75 +455,115 @@ const statements: T_Statement[] = [
     // MARK: - Helpers
 
     /* The quantity form that something happened in.  null ==> it was somewhere else on the page. */
-    function form_of(e: Event): null | HTMLFormElement { return (e.target as Element).closest<HTMLFormElement>('form[data-auto]'); }
+    function find_quantity_form(e: Event): null | HTMLFormElement { return (e.target as Element).closest<HTMLFormElement>('form[data-auto]'); }
 
-    function paisa_show(selector: string, paisa: number): void
+    function is_everything_saved(): boolean { return timers.size === 0 && waiting === 0; }
+
+
+    // ══════════════════════════════════════════════
+    // MARK: - New totals, before the server answers
+
+    /* All in whole paisa, so sums stay exact. */
+    function calc_subtotal_of_form(form: HTMLFormElement): number
     {
-        const element: null | Element = document.querySelector(selector);
-        if (element !== null) element.textContent = taka(paisa / 100);
+        const typed:    string = form.querySelector<HTMLInputElement>('[name="quantity"]')!.value;
+        const quantity: number = Math.max(0, Math.trunc(Number(typed)) || 0);               // nothing typed yet ==> 0
+        const price:    number = Math.round(Number(form.dataset.price) * 100);
+
+        return price * quantity;
     }
 
-    function recount(e: Event): void
+    /* The same rounding as SQL_CART_DISCOUNT: to the nearest paisa. */
+    function calc_money_off(parts_total: number): number
     {
-        if (form_of(e) === null) return;
+        const percent: number = Number(document.querySelector<HTMLElement>('[data-discount]')!.dataset.discount);
+        return Math.round((parts_total * Math.round(percent * 100)) / 10000);
+    }
 
-        let total: number = 0;                              // in whole paisa, so sums stay exact
+    function show_paisa_in(element: null | Element, paisa: number): void
+    {
+        if (element !== null) element.textContent = taka(paisa / 100);                      // null ==> without a voucher, two of the lines aren't there
+    }
+
+    function show_new_totals(e: Event): void
+    {
+        if (find_quantity_form(e) === null) return;
+
+        let parts_total: number = 0;
         for (const form of document.querySelectorAll<HTMLFormElement>('form[data-auto]')) {
-            const typed:    string = form.querySelector<HTMLInputElement>('[name="quantity"]')!.value;
-            const quantity: number = Math.max(0, Math.trunc(Number(typed)) || 0);
-            const paisa:    number = Math.round(Number(form.dataset.price) * 100) * quantity;
+            const subtotal: number = calc_subtotal_of_form(form);
 
-            form.closest('tr')!.querySelector('[data-subtotal]')!.textContent = taka(paisa / 100);
-            total += paisa;
+            show_paisa_in(form.closest('tr')!.querySelector('[data-subtotal]'), subtotal);
+            parts_total += subtotal;
         }
+        const money_off: number = calc_money_off(parts_total);
 
-        /* The same rounding as SQL_CART_DISCOUNT: to the nearest paisa. */
-        const percent:   number = Number(document.querySelector<HTMLElement>('[data-discount]')!.dataset.discount);
-        const money_off: number = Math.round((total * Math.round(percent * 100)) / 10000);
+        show_paisa_in(document.querySelector('#items-total'), parts_total);
+        show_paisa_in(document.querySelector('#money-off'),   money_off);
+        show_paisa_in(document.querySelector('#total'),       parts_total - money_off);
+    }
 
-        paisa_show('#items-total', total);
-        paisa_show('#money-off',   money_off);
-        paisa_show('#total',       total - money_off);
+
+    // ══════════════════════════════════════════════
+    // MARK: - The new cart, after the server answers
+
+    /* The voucher box in the new cart is empty. Put back what they were typing. */
+    function keep_typed_voucher_code(box_old: null | HTMLInputElement, box_new: null | HTMLInputElement, had_focus: boolean): void
+    {
+        if (box_old === null || box_new === null) return;   // no box, because a voucher is applied
+
+        box_new.value = box_old.value;
+        if (had_focus) box_new.focus({ preventScroll: true });
+    }
+
+    function update_count_in_header(page_new: Document): void
+    {
+        const count: undefined | null | string = page_new.querySelector('#cart-count')?.textContent;
+        if (count) document.querySelector('#cart-count')!.textContent = count;
+    }
+
+    function tell_screen_readers_the_total(cart_new: Element): void
+    {
+        const total: undefined | null | string = cart_new.querySelector('#total')?.textContent;
+        document.querySelector('#saved')!.textContent = total ? `Saved. Total ${total}` : '';
+    }
+
+    /* What you are typing, and where the cursor is, stays the same. */
+    function replace_cart_on_screen(id: string, page_new: Document, cart_new: Element): void
+    {
+        /* Look at the old cart first, after replaceWith() the cursor is gone. */
+        const focused:            null | Element          = document.activeElement;
+        const voucher_box_old:    null | HTMLInputElement = document.querySelector<HTMLInputElement>('#code');
+        const voucher_had_focus:  boolean                 = (voucher_box_old !== null && focused === voucher_box_old);
+        const quantity_had_focus: boolean                 = Boolean(focused?.closest(`form[data-auto][data-id="${id}"]`));
+
+        document.querySelector('#cart')!.replaceWith(cart_new);
+
+        const voucher_box_new: null | HTMLInputElement = cart_new.querySelector<HTMLInputElement>('#code');
+        const quantity_new:    null | HTMLInputElement = cart_new.querySelector<HTMLInputElement>(`form[data-id="${id}"] [name="quantity"]`);
+
+        keep_typed_voucher_code(voucher_box_old, voucher_box_new, voucher_had_focus);
+        if (quantity_had_focus) quantity_new?.focus({ preventScroll: true });
+
+        update_count_in_header(page_new);
+        tell_screen_readers_the_total(cart_new);
     }
 
 
     // ══════════════════════════════════════════════
     // MARK: - Saving
 
-    /* Puts the cart of the answer into this page. What you are typing, and where the cursor is, stays the same. */
-    function cart_replace(id: string, page: Document, cart_new: Element): void
-    {
-        const had_focus:      boolean                 = Boolean(document.activeElement?.closest(`form[data-auto][data-id="${id}"]`));
-        const code_old:       null | HTMLInputElement = document.querySelector<HTMLInputElement>('#code');          // the voucher box
-        const code_had_focus: boolean                 = (code_old !== null && document.activeElement === code_old);
-
-        document.querySelector('#cart')!.replaceWith(cart_new);
-
-        const code_new: null | HTMLInputElement = cart_new.querySelector<HTMLInputElement>('#code');
-        if (code_old !== null && code_new !== null) {
-            code_new.value = code_old.value;
-            if (code_had_focus) code_new.focus({ preventScroll: true });
-        }
-
-        const count: undefined | null | string = page.querySelector('#cart-count')?.textContent;                    // in the header
-        if (count) document.querySelector('#cart-count')!.textContent = count;
-        if (had_focus) cart_new.querySelector<HTMLElement>(`form[data-id="${id}"] [name="quantity"]`)?.focus({ preventScroll: true });
-
-        const total: undefined | null | string = cart_new.querySelector('#total')?.textContent;                     // for screen readers
-        document.querySelector('#saved')!.textContent = total ? `Saved. Total ${total}` : '';
-    }
-
-    async function save(id: string, body: URLSearchParams): Promise<void>
+    async function save_form(id: string, body: URLSearchParams): Promise<void>
     {
         try {
             const answer:   Response       = await fetch('/cart', { method: 'POST', body: body });
-            const page:     Document       = new DOMParser().parseFromString(await answer.text(), 'text/html');
-            const cart_new: null | Element = page.querySelector('#cart');
+            const page_new: Document       = new DOMParser().parseFromString(await answer.text(), 'text/html');
+            const cart_new: null | Element = page_new.querySelector('#cart');
 
             if (cart_new === null) return location.reload();                            // logged out in the meantime, or a server error
             if (waiting > 1 || timers.size > 0) return;                                 // more clicks came in while this was on its way, their answer will be newer
 
-            cart_replace(id, page, cart_new);
+            replace_cart_on_screen(id, page_new, cart_new);
         }
         catch {
             location.reload();                              // offline: show what is really saved
@@ -392,13 +573,14 @@ const statements: T_Statement[] = [
         }
     }
 
-    async function save_after(previous: Promise<void>, id: string, body: URLSearchParams): Promise<void>
+    async function save_form_after(previous: Promise<void>, id: string, body: URLSearchParams): Promise<void>
     {
         await previous;
-        await save(id, body);
+        await save_form(id, body);
     }
 
-    function send(id: string): void
+    /* The time is over, or they want to go to the checkout. */
+    function put_form_in_queue(id: string): void
     {
         const body: URLSearchParams = unsaved.get(id)!;
 
@@ -407,16 +589,16 @@ const statements: T_Statement[] = [
         unsaved.delete(id);
 
         waiting++;
-        queue = save_after(queue, id, body);
+        queue = save_form_after(queue, id, body);
     }
 
 
     // ══════════════════════════════════════════════
     // MARK: - Events
 
-    function on_change(e: Event): void
+    function on_quantity_changed(e: Event): void
     {
-        const form: null | HTMLFormElement = form_of(e);
+        const form: null | HTMLFormElement = find_quantity_form(e);
         if (form === null) return;
 
         const id:   string          = form.dataset.id!;
@@ -425,25 +607,26 @@ const statements: T_Statement[] = [
 
         unsaved.set(id, body);
         clearTimeout(timers.get(id));                       // another click ==> start waiting again
-        timers.set(id, window.setTimeout(send, SAVE_AFTER_MS, id));
+        timers.set(id, window.setTimeout(put_form_in_queue, SAVE_AFTER_MS, id));
     }
 
     /* Checkout right after a click: save first, so it opens with the new quantities. If one is refused, stay and show why. */
-    async function on_click(e: MouseEvent): Promise<void>
+    async function on_checkout_clicked(e: MouseEvent): Promise<void>
     {
-        const link:         null | HTMLAnchorElement = (e.target as Element).closest<HTMLAnchorElement>('#checkout');
-        const is_new_tab:   boolean                  = e.ctrlKey || e.metaKey || e.shiftKey;
-        const is_all_saved: boolean                  = (timers.size === 0 && waiting === 0);
-        if (link === null || is_new_tab || is_all_saved) return;
+        const link:       null | HTMLAnchorElement = (e.target as Element).closest<HTMLAnchorElement>('#checkout');
+        const is_new_tab: boolean                  = e.ctrlKey || e.metaKey || e.shiftKey;
+        if (link === null || is_new_tab || is_everything_saved()) return;                   // then the link works as always
 
         e.preventDefault();
-        for (const id of [...unsaved.keys()]) send(id);
+        for (const id of [...unsaved.keys()]) put_form_in_queue(id);
         await queue;
-        if (document.querySelector('#cart .flash.error') === null) location.href = link.href;
+
+        const was_refused: boolean = (document.querySelector('#cart .flash.error') !== null);
+        if (!was_refused) location.href = link.href;
     }
 
     /* Leaving right after a click: send what hasn't been saved yet. A beacon still arrives when the page is already gone. */
-    function on_pagehide(): void
+    function on_page_left(): void
     {
         for (const timer of timers.values())  clearTimeout(timer);
         for (const body  of unsaved.values()) navigator.sendBeacon('/cart', body);
@@ -452,12 +635,12 @@ const statements: T_Statement[] = [
     }
 
     /* Enter in the box: the change event already saves it. */
-    function on_submit(e: SubmitEvent): void { if ((e.target as Element).matches('form[data-auto]')) e.preventDefault(); }
+    function on_enter_pressed(e: SubmitEvent): void { if ((e.target as Element).matches('form[data-auto]')) e.preventDefault(); }
 
-    document.addEventListener('input',  recount);
-    document.addEventListener('change', recount);
-    document.addEventListener('change', on_change);
-    document.addEventListener('click',  on_click);
-    document.addEventListener('submit', on_submit);
-    addEventListener('pagehide', on_pagehide);
+    document.addEventListener('input',    show_new_totals);         // while typing
+    document.addEventListener('change',   show_new_totals);         // the − and + buttons. Keep it before on_quantity_changed
+    document.addEventListener('change',   on_quantity_changed);
+    document.addEventListener('click',    on_checkout_clicked);
+    document.addEventListener('submit',   on_enter_pressed);
+    window  .addEventListener('pagehide', on_page_left);
 </script>

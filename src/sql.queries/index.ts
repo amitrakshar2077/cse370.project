@@ -11,7 +11,7 @@
  * └───────────────────────────────────────────────────────┘
  *
  * 1. A page needs something from the database, for example the parts that are running low.
- * 2. It calls a function from this folder, like lowStock().
+ * 2. It calls a function from this folder, like get_LowStock().
  * 3. That function gives the SQL to query(), and query() sends it to MariaDB (.db.ts).
  * 4. The rows come back, and the page draws them.
  *
@@ -29,7 +29,9 @@
  *
  *      SQL_LOW_STOCK           the text of one SQL command
  *      sqlInventory()          makes that text, when it isn't always the same
- *      lowStock()              runs it
+ *      get_LowStock()          runs it, and only reads. It gives back what is in the tables
+ *      calc_CartTotal()        the answer is a number that MariaDB works out, with SUM(), COUNT() or AVG()
+ *      removeFrom_Cart()       everything else: what it does, _, then what it does that to
  *      DB_TPartRow             a type. Named like in Blender's GHOST (GHOST_TEventType): where it's from, _T, then the name
  *
  *
@@ -83,7 +85,7 @@ export * from './cart';                 // the cart
 export * from './voucher';              // voucher codes, and what they take off the cart
 export * from './wallet';               // the wallet and reward points
 export * from './orders';               // orders, shipments, the orders page of the staff, cancelling
-export * from './checkout';             // placeOrder(): turns the cart into an order
+export * from './checkout';             // place_Order(): turns the cart into an order
 export * from './tickets';              // refunds and support messages
 
 export * from './companies';            // brands and manufacturers, and the names of all companies

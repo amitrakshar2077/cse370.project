@@ -7,8 +7,9 @@ import ExtraRows                                                                
 import PartTable                                                                        from '../../components/PartTable.astro';
 import SqlNote                                                                          from '../../components/SqlNote.astro';
 
-import { addProjectToCart, project, projectCost, projectExtraTotal, projectsBasedOn }   from '../../sql.queries';
-import { projectSteps, projectTools, projectTotal, projectTutorials, requiredParts }    from '../../sql.queries';
+import { addProjectTo_Cart, calc_ProjectExtraTotal, calc_ProjectTotal }                 from '../../sql.queries';
+import { get_Project, get_ProjectCost, get_ProjectsBasedOn, get_ProjectSteps }          from '../../sql.queries';
+import { get_ProjectTools, get_ProjectTutorials, get_RequiredParts }                    from '../../sql.queries';
 import { sqlCartAddAll, sqlCartAllShort }                                               from '../../sql.queries';
 import { SQL_PROJECT, SQL_PROJECT_COST, SQL_PROJECT_EXTRA_TOTAL, SQL_PROJECT_STEPS }    from '../../sql.queries';
 import { SQL_PROJECT_TOOLS, SQL_PROJECT_TOTAL, SQL_PROJECT_TUTORIALS }                  from '../../sql.queries';
@@ -144,7 +145,7 @@ function change_text(change: number): string
 const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
-const found: undefined | DB_TProject = await project(id);
+const found: undefined | DB_TProject = await get_Project(id);
 if (found === undefined) return Astro.rewrite('/404');
 
 const actor:       null | DB_TActor = Astro.locals.actor;
@@ -168,7 +169,7 @@ if (Astro.request.method === 'POST') {
         error = 'Only customer accounts have a cart.';
     }
     else if (text(form, 'action', 20) === 'cart' && is_good_builds(times)) {
-        const short:  number[] = await addProjectToCart(actor.user_id, id, times);      // the parts it had to leave out
+        const short:  number[] = await addProjectTo_Cart(actor.user_id, id, times);     // the parts it had to leave out
         const result: string   = (short.length > 0) ? 'short=' + short.join('-') : 'done=cart';
         return Astro.redirect(`/projects/${id}?builds=${times}&${result}#parts`, 303);
     }
@@ -179,14 +180,14 @@ if (Astro.request.method === 'POST') {
 }
 
 const [parts, costs, totals, extra_total, tools, steps, children, tutorial_parts]: T_ProjectData = await Promise.all([
-    requiredParts(id),
-    projectCost(id, builds),
-    projectTotal(id, builds),
-    projectExtraTotal(id, builds),
-    projectTools(id, builds),
-    projectSteps(id),
-    projectsBasedOn(id),
-    projectTutorials(id),
+    get_RequiredParts(id),
+    get_ProjectCost(id, builds),
+    calc_ProjectTotal(id, builds),
+    calc_ProjectExtraTotal(id, builds),
+    get_ProjectTools(id, builds),
+    get_ProjectSteps(id),
+    get_ProjectsBasedOn(id),
+    get_ProjectTutorials(id),
 ]);
 
 const quantities: Map<number, number> = quantities_of(costs);

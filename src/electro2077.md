@@ -341,7 +341,7 @@ Open [localhost:4322](http://localhost:4322), then read these:
 | | File | What to look for |
 | :-- | :-- | :-- |
 | 1 | [`pages/index.astro`](pages/index.astro) | This is the home page. The part between the two `---` runs on the server and gets the data. The part below it is the HTML. `<style>` is the CSS, skip it for now. |
-| 2 | [`sql.queries/index.ts`](sql.queries/index.ts), then [`sql.queries/parts.ts`](sql.queries/parts.ts) | Almost all the SQL of the website is in this folder. `index.ts` explains how it works and lists the files. In `parts.ts`, press `Ctrl + F` and find `SQL_LOW_STOCK`. Below it is `lowStock()`, which the home page calls. **Don't read the rest yet.** |
+| 2 | [`sql.queries/index.ts`](sql.queries/index.ts), then [`sql.queries/parts.ts`](sql.queries/parts.ts) | Almost all the SQL of the website is in this folder. `index.ts` explains how it works and lists the files. In `parts.ts`, press `Ctrl + F` and find `SQL_LOW_STOCK`. Below it is `get_LowStock()`, which the home page calls. **Don't read the rest yet.** |
 | 3 | [`schema.tables.components.sql`](../db.init/schema.tables.components.sql) | The tables for the parts. Read only `category` and `component` for now. The other tables are in the files next to it, and `schema.tables.sql` lists them. |
 | 4 | [`sql.queries/.db.ts`](sql.queries/.db.ts) | The connection to MariaDB. You only need to know two functions: `query()` runs one SQL command, and `transaction()` runs a few of them together, so either all of them are saved or none. |
 | 5 | [`components/Drawer.astro`](components/Drawer.astro) | A component is a piece of a page that we can use again and again. This one draws one category on the home page. |
@@ -370,10 +370,10 @@ Put a part in your cart and order it, then read these:
 | | File | What to look for |
 | :-- | :-- | :-- |
 | 12 | [`pages/cart/add.ts`](pages/cart/add.ts) | It ends with `.ts`, so there's no HTML in it. The "Add" button in a list of parts sends the part here. |
-| 13 | [`sql.queries/cart.ts`](sql.queries/cart.ts) | Find `function addToCart`. It checks the stock before it saves anything. |
+| 13 | [`sql.queries/cart.ts`](sql.queries/cart.ts) | Find `function addTo_Cart`. It checks the stock before it saves anything. |
 | 14 | [`pages/cart.astro`](pages/cart.astro) | Shows the cart. The buttons for changing and removing parts come back to this same file, like in `login.astro`. |
-| 15 | [`pages/cart/checkout.astro`](pages/cart/checkout.astro) | Asks for the address, courier and payment, and then calls `placeOrder()`. |
-| 16 | [`sql.queries/checkout.ts`](sql.queries/checkout.ts) | Find `function placeOrder`. **This is the most important function in the project.** It saves the order, the payment and the shipment, takes the parts out of the stock and empties the cart, all in one transaction. |
+| 15 | [`pages/cart/checkout.astro`](pages/cart/checkout.astro) | Asks for the address, courier and payment, and then calls `place_Order()`. |
+| 16 | [`sql.queries/checkout.ts`](sql.queries/checkout.ts) | Find `function place_Order`. **This is the most important function in the project.** It saves the order, the payment and the shipment, takes the parts out of the stock and empties the cart, all in one transaction. |
 | 17 | [`schema.tables.cart.orders.sql`](../db.init/schema.tables.cart.orders.sql) | Now read the tables that it writes to: `orders`, `order_item`, `transaction` and `shipment`. |
 
 After this you can read any other page. Start from its file in `pages/`, and look up the functions that it imports.

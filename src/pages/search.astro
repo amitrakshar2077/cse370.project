@@ -7,7 +7,7 @@ import PartFilters                                                              
 import PartTable                                                                    from '../components/PartTable.astro';
 import SqlNote                                                                      from '../components/SqlNote.astro';
 
-import { findParts, findProjects, findTutorials, partChoices }                      from '../sql.queries';
+import { find_Parts, find_Projects, find_Tutorials, get_PartChoices }               from '../sql.queries';
 import { sqlFindParts, sqlPartChoices, SQL_FIND_PROJECTS, SQL_FIND_TUTORIALS }      from '../sql.queries';
 import { filters_read, sort_read, tally_make }                                      from '../lib/filters';
 
@@ -68,10 +68,10 @@ const filters:  DB_TFilters     = filters_read(params);
 const sort:     DB_TSortKey     = sort_read(params, 'in-stock');
 
 const [choices, parts, tutorials, projects]: T_SearchData = await Promise.all([
-    partChoices(place),
-    findParts(place, filters, sort),
-    has_term ? findTutorials(term) : [],
-    has_term ? findProjects(term)  : [],
+    get_PartChoices(place),
+    find_Parts(place, filters, sort),
+    has_term ? find_Tutorials(term) : [],
+    has_term ? find_Projects(term)  : [],
 ]);
 
 const has_parts:   boolean = choices.length > 0;            // before the filters. Every part has a kind, so there's always a choice

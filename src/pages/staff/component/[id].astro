@@ -8,8 +8,8 @@ import Base                                                                     
 import ComponentFields                                                                  from '../../../components/ComponentFields.astro';
 import SqlNote                                                                          from '../../../components/SqlNote.astro';
 
-import { categoryOptions, componentOptions, part, partRestocks }                        from '../../../sql.queries';
-import { recordRestock, suppliersOfPart, updateComponent }                              from '../../../sql.queries';
+import { get_CategoryOptions, get_ComponentOptions, get_Part, get_PartRestocks }        from '../../../sql.queries';
+import { get_SuppliersOfPart, record_Restock, update_Component }                        from '../../../sql.queries';
 import { SQL_BRAND_SAVE, SQL_COMPANY_SAVE, SQL_MANUFACTURER_SAVE }                      from '../../../sql.queries';
 import { SQL_COMPONENT_UPDATE, SQL_PART, SQL_PART_RESTOCKS }                            from '../../../sql.queries';
 import { SQL_RESTOCK_INSERT, SQL_STOCK_ADD, SQL_SUPPLIERS_OF_PART }                     from '../../../sql.queries';
@@ -107,13 +107,13 @@ if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
 
-const before: undefined | DB_TPartDetail = await part(id);
+const before: undefined | DB_TPartDetail = await get_Part(id);
 if (before === undefined) return Astro.rewrite('/404');
 
 const [categories, options, suppliers]: [DB_TCategoryOption[], DB_TComponentOption[], DB_TSupplierOption[]] = await Promise.all([
-    categoryOptions(),
-    componentOptions(),
-    suppliersOfPart(id),
+    get_CategoryOptions(),
+    get_ComponentOptions(),
+    get_SuppliersOfPart(id),
 ]);
 
 let edit_errors:    string[]               = [];
@@ -131,7 +131,7 @@ if (Astro.request.method === 'POST') {
         edit_errors = result.errors;
 
         if (result.value !== undefined) {
-            await updateComponent(id, result.value);
+            await update_Component(id, result.value);
             return Astro.redirect(`/staff/component/${id}?done=saved`);
         }
     }
@@ -143,7 +143,7 @@ if (Astro.request.method === 'POST') {
 
         if (restock_errors.length === 0) {
             try {
-                await recordRestock(id, supplier_id!, actor.user_id, quantity!);        // no errors ==> both are there
+                await record_Restock(id, supplier_id!, actor.user_id, quantity!);       // no errors ==> both are there
                 return Astro.redirect(`/staff/component/${id}?done=restocked`);
             }
             catch (problem: unknown) {
@@ -157,7 +157,7 @@ if (Astro.request.method === 'POST') {
 
 const done: null | string = Astro.url.searchParams.get('done');                         // what just happened,  ?done=saved
 
-const [now, history]: [undefined | DB_TPartDetail, DB_TRestockRow[]] = await Promise.all([part(id), partRestocks(id)]);
+const [now, history]: [undefined | DB_TPartDetail, DB_TRestockRow[]] = await Promise.all([get_Part(id), get_PartRestocks(id)]);
 
 const fresh: DB_TPartDetail = now!;                         // read again, because the form may have changed it
 const left:  FORMAT_TStock  = stock(fresh.stock_qty);

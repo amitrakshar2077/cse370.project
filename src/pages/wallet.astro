@@ -4,7 +4,8 @@ import type { DB_TActor, DB_TTopUp, DB_TWalletEntry }                           
 import Base                                                                             from '../layouts/Base.astro';
 import SqlNote                                                                          from '../components/SqlNote.astro';
 
-import { convertPoints, rewardPoints, topUp, walletBalance, walletEntries }             from '../sql.queries';
+import { calc_WalletBalance, get_RewardPoints, get_WalletEntries }                      from '../sql.queries';
+import { convert_Points, topUp_Wallet }                                                 from '../sql.queries';
 import { TAKA_FOR_POINT, TAKA_PER_POINT, TOP_UP_MAX, TOP_UP_MIN, TOP_UPS }              from '../sql.queries';
 import { SQL_POINTS, SQL_POINTS_LOCK, SQL_POINTS_TAKE }                                 from '../sql.queries';
 import { SQL_WALLET_ADD, SQL_WALLET_BALANCE, SQL_WALLET_ENTRIES }                       from '../sql.queries';
@@ -64,7 +65,7 @@ async function money_add(customer_id: number, form: FormData): Promise<T_Answer>
     if (amount === null || amount < TOP_UP_MIN || amount > TOP_UP_MAX) return answer_error(400, `Add a whole amount from ${taka(TOP_UP_MIN)} to ${taka(TOP_UP_MAX)}.`);
     if (!Object.hasOwn(TOP_UPS, source))                               return answer_error(400, 'Pick where the money comes from.');
 
-    await topUp(customer_id, amount, source as DB_TTopUp);
+    await topUp_Wallet(customer_id, amount, source as DB_TTopUp);
     return answer_done('added');
 }
 
@@ -72,9 +73,9 @@ async function points_use(customer_id: number, form: FormData): Promise<T_Answer
 {
     const points: null | number = whole(form, 'points');
 
-    if (points === null || points < 1)            return answer_error(400, 'Enter a whole number of points, at least 1.');
-    if (await convertPoints(customer_id, points)) return answer_done('points');
-    return                                               answer_error(409, 'You don’t have that many points.');
+    if (points === null || points < 1)             return answer_error(400, 'Enter a whole number of points, at least 1.');
+    if (await convert_Points(customer_id, points)) return answer_done('points');
+    return                                                answer_error(409, 'You don’t have that many points.');
 }
 
 async function form_run(customer_id: number, form: FormData): Promise<T_Answer>
@@ -128,7 +129,7 @@ if (Astro.request.method === 'POST' && actor.is_customer) {
 
 let data: T_WalletData = [0, 0, []];                        // somebody who isn't a customer has no wallet
 if (actor.is_customer) {
-    data = await Promise.all([walletBalance(actor.user_id), rewardPoints(actor.user_id), walletEntries(actor.user_id)]);
+    data = await Promise.all([calc_WalletBalance(actor.user_id), get_RewardPoints(actor.user_id), get_WalletEntries(actor.user_id)]);
 }
 const [balance, points, entries]: T_WalletData = data;
 const message:                    string       = (error === '') ? done_text(Astro.url.searchParams.get('done')) : '';

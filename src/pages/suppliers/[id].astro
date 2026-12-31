@@ -6,8 +6,8 @@ import type { FORMAT_TStock }                                                   
 import Base                                                                             from '../../layouts/Base.astro';
 import SqlNote                                                                          from '../../components/SqlNote.astro';
 
-import { supplier, supplierBrands, supplierRestocks, updateSupplier }                   from '../../sql.queries';
-import { stopSupplyingPart, suppliedParts, supplyPart, unsuppliedParts }                from '../../sql.queries';
+import { get_SuppliedParts, get_Supplier, get_SupplierBrands, get_SupplierRestocks }    from '../../sql.queries';
+import { get_UnsuppliedParts, stopSupplying_Part, supply_Part, update_Supplier }        from '../../sql.queries';
 import { SQL_BRANDS_CLEAR, SQL_SUPPLIED_PARTS, SQL_SUPPLIER, SQL_SUPPLIER_BRANDS }      from '../../sql.queries';
 import { SQL_BRAND_INSERT, SQL_BRAND_SAVE, SQL_COMPANY_RENAME, SQL_COMPANY_SAVE }       from '../../sql.queries';
 import { SQL_SUPPLIER_RESTOCKS, SQL_SUPPLIER_UPDATE }                                   from '../../sql.queries';
@@ -104,10 +104,10 @@ if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
 
-const before: undefined | DB_TSupplier = await supplier(id);
+const before: undefined | DB_TSupplier = await get_Supplier(id);
 if (before === undefined) return Astro.rewrite('/404');
 
-const brands: string[]               = await supplierBrands(id);
+const brands: string[]               = await get_SupplierBrands(id);
 let   errors: string[]               = [];
 let   typed:  Record<string, string> = { name: before.name, phone: before.phone, brands: brands.join(', ') };
 
@@ -124,31 +124,31 @@ if (Astro.request.method === 'POST') {
         errors = errors_find(name, phone);
 
         if (errors.length === 0) {
-            const saved: null | number = await updateSupplier(id, name, phone, parseBrands(text(form, 'brands', 500)));
+            const saved: null | number = await update_Supplier(id, name, phone, parseBrands(text(form, 'brands', 500)));
             if (saved !== null) return Astro.redirect(`/suppliers/${id}?done=saved`);
 
             errors.push('Another company already has that name.');
         }
     }
     else if (action === 'supply') {
-        if (has_part(await unsuppliedParts(id), component_id)) {
-            await supplyPart(id, component_id!);            // it's in the list, so it isn't null
+        if (has_part(await get_UnsuppliedParts(id), component_id)) {
+            await supply_Part(id, component_id!);           // it's in the list, so it isn't null
             return Astro.redirect(`/suppliers/${id}?done=added#parts`);
         }
         errors.push('Pick a part from the list.');
     }
     else if (action === 'unsupply') {
-        if (component_id !== null) await stopSupplyingPart(id, component_id);
+        if (component_id !== null) await stopSupplying_Part(id, component_id);
         return Astro.redirect(`/suppliers/${id}?done=removed#parts`);
     }
     if (errors.length > 0) Astro.response.status = 400;
 }
 
 const [now, supplied, open, history]: T_SupplierData = await Promise.all([
-    supplier(id),
-    suppliedParts(id),
-    unsuppliedParts(id),                                    // the ones that can still be added
-    supplierRestocks(id),
+    get_Supplier(id),
+    get_SuppliedParts(id),
+    get_UnsuppliedParts(id),                                // the ones that can still be added
+    get_SupplierRestocks(id),
 ]);
 
 const fresh:   DB_TSupplier = now!;                         // read again, because the form may have changed it

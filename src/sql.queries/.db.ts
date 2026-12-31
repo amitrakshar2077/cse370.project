@@ -5,9 +5,8 @@
 
 
 
-import type { Connection, ConnectionOptions, Pool, PoolConnection }   from 'mysql2/promise';        // import "type" ==> only the declarations, nothing is loaded while the code runs
-import { readFileSync }                                               from 'node:fs';
-import mysql                                                          from 'mysql2/promise';
+import * as fs       from 'node:fs';                        // import "* as" ==> everything from there is called fs.something, so we can see where it comes from
+import * as mysql2   from 'mysql2/promise';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -17,15 +16,22 @@ import mysql                                                          from 'mysq
  * The SQL in the files next to this one is only text. It runs when somebody gives it to query().
  * For example, the parts that are running low, on the home page:
  *
- * 1. src/pages/index.astro calls lowStock().
- * 2. lowStock() is in parts.ts. All it does is call query(SQL_LOW_STOCK).
- * 3. query() is in this file. It calls pool.query(), which is from mysql2, the package that can talk to MariaDB.
+ * 1. src/pages/index.astro calls get_LowStock().
+ * 2. get_LowStock() is in parts.ts. All it does is call query(SQL_LOW_STOCK).
+ * 3. query() is in this file. It calls mysql.pool.query(), which is from mysql2, the package that can talk to MariaDB.
  * 4. mysql2 sends the text to MariaDB. MariaDB runs it, and sends the rows back.
- * 5. query() returns the rows to lowStock(), and lowStock() returns them to the page.
+ * 5. query() returns the rows to get_LowStock(), and get_LowStock() returns them to the page.
  *
- *      index.astro  ──>  lowStock()  ──>  query()  ──>  pool.query()  ──>  MariaDB
- *                        parts.ts         .db.ts        mysql2                │
- *      index.astro  <────────────────────  rows  <────────────────────────────┘
+ *      index.astro  ──>  get_LowStock()  ──>  query()  ──>  mysql.pool.query()  ──>  MariaDB
+ *                        parts.ts             .db.ts        mysql2                      │
+ *      index.astro  <────────────────────────  rows  <──────────────────────────────────┘
+ *
+ * What is ours, and what is from mysql2?
+ *
+ *      mysql2.             the package itself: its functions and types, like mysql2.createPool()
+ *      mysql.pool          the pool that we opened with it. Its functions are from mysql2 too
+ *      mysql_connection    one connection from that pool, for a transaction. Same here
+ *      everything else     ours
  *
  * What is in this file?
  *
@@ -43,7 +49,8 @@ type DB_TWork<T>  = (db: DB_TConn) => Promise<T>;           // the function that
 type DB_TAnswer   = [unknown, unknown];                     // what mysql2 gives back: [the result, a description of the columns]
 type DB_TInserted = { insertId: number };                   // the result of an INSERT. A SELECT has the rows there
 type DB_TErrno    = { errno?: number };                     // the number of an error from MariaDB
-type DB_TCache    = { __electroPool?: Pool };
+type DB_TCache    = { __electroPool?: mysql2.Pool };
+type DB_TMysql    = { pool: mysql2.Pool };
 
 
 
@@ -67,13 +74,13 @@ function certificate_read(): string
     let certificate: string = env('DB_CA');
 
     if (certificate === '' && env('DB_CA_FILE') !== '') {
-        certificate = readFileSync(env('DB_CA_FILE'), 'utf8');
+        certificate = fs.readFileSync(env('DB_CA_FILE'), 'utf8');
     }
     return certificate.replace(/\\n/g, '\n');
 }
 
 /* Encryption, only for a database on another computer. */
-function tls_options(): ConnectionOptions['ssl']
+function tls_options(): mysql2.ConnectionOptions['ssl']
 {
     if (env('DB_SSL') !== 'true') return undefined;
 
@@ -84,7 +91,7 @@ function tls_options(): ConnectionOptions['ssl']
     return { rejectUnauthorized: false };
 }
 
-function server_options(): ConnectionOptions
+function server_options(): mysql2.ConnectionOptions
 {
     return {
         host:        env('DB_HOST', '127.0.0.1'),
@@ -107,9 +114,9 @@ function server_options(): ConnectionOptions
  * A pool is a few open connections to MariaDB that everybody shares, because opening a new one for every SQL command is slow.
  * Each command borrows a free connection, and gives it back when it's done.
  */
-function pool_make(): Pool
+function pool_make(): mysql2.Pool
 {
-    return mysql.createPool({
+    return mysql2.createPool({
         ...server_options(),
         connectionLimit: 5,
         decimalNumbers:  true,                              // DECIMAL as a number, not as text
@@ -118,9 +125,9 @@ function pool_make(): Pool
 
 /* Vite loads this file again after every edit. We keep the pool in globalThis, otherwise every edit would open a new one. */
 const cache: DB_TCache = globalThis as unknown as DB_TCache;
-const pool:  Pool      = cache.__electroPool ?? pool_make();
+const mysql: DB_TMysql = { pool: cache.__electroPool ?? pool_make() };
 
-cache.__electroPool = pool;
+cache.__electroPool = mysql.pool;
 
 
 
@@ -139,7 +146,7 @@ cache.__electroPool = pool;
  */
 export async function query<T>(sql: string, params: unknown[] = []): Promise<T[]>
 {
-    const answer: DB_TAnswer = await pool.query(sql, params);
+    const answer: DB_TAnswer = await mysql.pool.query(sql, params);
     return answer[0] as T[];
 }
 
@@ -150,7 +157,7 @@ export async function query<T>(sql: string, params: unknown[] = []): Promise<T[]
 // MARK: - transaction()
 
 /*
- * 1. A function like addToCart() writes its commands in work(db), and calls transaction(work).
+ * 1. A function like addTo_Cart() writes its commands in work(db), and calls transaction(work).
  * 2. transaction_once() borrows one connection from the pool, and says START TRANSACTION on it.
  * 3. It makes db from that connection, and calls work(db). So this is where the db in work() comes from.
  * 4. work() runs its commands with db.query() and db.insert().
@@ -163,44 +170,44 @@ export async function query<T>(sql: string, params: unknown[] = []): Promise<T[]
 /* The one connection of a transaction. query() is the same as the one above, only on this connection. */
 export class DB_TConn
 {
-    private readonly connection: PoolConnection;
+    private readonly mysql_connection: mysql2.PoolConnection;
 
-    constructor(connection: PoolConnection)
+    constructor(mysql_connection: mysql2.PoolConnection)
     {
-        this.connection = connection;
+        this.mysql_connection = mysql_connection;
     }
 
     public async query<T = unknown>(sql: string, params: unknown[] = []): Promise<T[]>
     {
-        const answer: DB_TAnswer = await this.connection.query(sql, params);
+        const answer: DB_TAnswer = await this.mysql_connection.query(sql, params);
         return answer[0] as T[];
     }
 
     /* For an INSERT, gives back the id of the new row. */
     public async insert(sql: string, params: unknown[]): Promise<number>
     {
-        const answer: DB_TAnswer = await this.connection.query(sql, params);
+        const answer: DB_TAnswer = await this.mysql_connection.query(sql, params);
         return (answer[0] as DB_TInserted).insertId;
     }
 }
 
 async function transaction_once<T>(work: DB_TWork<T>): Promise<T>
 {
-    const connection: PoolConnection = await pool.getConnection();
-    const db:         DB_TConn       = new DB_TConn(connection);
+    const mysql_connection: mysql2.PoolConnection = await mysql.pool.getConnection();
+    const db:               DB_TConn              = new DB_TConn(mysql_connection);
 
     try {
-        await connection.beginTransaction();                // START TRANSACTION
+        await mysql_connection.beginTransaction();          // START TRANSACTION
         const result: T = await work(db);
-        await connection.commit();                          // COMMIT
+        await mysql_connection.commit();                    // COMMIT
         return result;
     }
     catch (error: unknown) {
-        await connection.rollback();                        // ROLLBACK
+        await mysql_connection.rollback();                  // ROLLBACK
         throw error;
     }
     finally {
-        connection.release();                               // always give it back, otherwise the pool is empty after 5 errors
+        mysql_connection.release();                         // always give it back, otherwise the pool is empty after 5 errors
     }
 }
 
@@ -237,9 +244,9 @@ export async function transaction<T>(work: DB_TWork<T>): Promise<T>
 // MARK: - connectAlone()
 
 /* A connection of its own, not from the pool, for the SQL that is typed on /mysql. Whoever opens it has to close it. */
-export function connectAlone(): Promise<Connection>
+export function connectAlone(): Promise<mysql2.Connection>
 {
-    return mysql.createConnection({
+    return mysql2.createConnection({
         ...server_options(),
         rowsAsArray:       true,
         supportBigNumbers: true,

@@ -5,7 +5,8 @@ import Base                               from '../layouts/Base.astro';
 import OrderSteps                         from '../components/OrderSteps.astro';
 import SqlNote                            from '../components/SqlNote.astro';
 
-import { courierName, SQL_TRACK, track }  from '../sql.queries';
+import { courierName, track_Order }       from '../sql.queries';
+import { SQL_TRACK }                      from '../sql.queries';
 import { date }                           from '../lib/format';
 
 
@@ -26,7 +27,7 @@ import { date }                           from '../lib/format';
 const NUMBER_MAX: number = 20;                              // letters, more than that is cut off
 
 const tracking_no: string                  = (Astro.url.searchParams.get('no') ?? '').trim().toUpperCase().slice(0, NUMBER_MAX);
-const found:       undefined | DB_TTracked = (tracking_no === '') ? undefined : await track(tracking_no);
+const found:       undefined | DB_TTracked = (tracking_no === '') ? undefined : await track_Order(tracking_no);
 const not_found:   boolean                 = (tracking_no !== '' && found === undefined);
 
 if (not_found) Astro.response.status = 404;

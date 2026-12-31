@@ -6,8 +6,8 @@ import type { VOUCHER_TApplied }                                                
 import Base                                                                             from '../../layouts/Base.astro';
 import SqlNote                                                                          from '../../components/SqlNote.astro';
 
-import { cartDiscount, cartItems, cartTotal, customerAddress }                          from '../../sql.queries';
-import { COURIERS, METHODS, placeOrder, walletBalance }                                 from '../../sql.queries';
+import { calc_CartDiscount, calc_CartTotal, get_CartItems, get_CustomerAddress }        from '../../sql.queries';
+import { calc_WalletBalance, COURIERS, METHODS, place_Order }                           from '../../sql.queries';
 import { SQL_ADDRESS_FILL, SQL_CART_DISCOUNT, SQL_CART_EMPTY, SQL_CART_LOCK }           from '../../sql.queries';
 import { SQL_CART_TOTAL, SQL_CHECKOUT_LINES, SQL_ORDER_INSERT, SQL_ORDER_ITEMS_INSERT } from '../../sql.queries';
 import { SQL_SHIPMENT_INSERT, SQL_STOCK_TAKE, SQL_TXN_CASH, SQL_TXN_PAID }              from '../../sql.queries';
@@ -29,7 +29,7 @@ import { taka }                                                                 
  * Nothing here takes real money! We only write down how somebody wants to pay. Never ask for a card number or a PIN.
  *
  * 1. The page shows the total, and also sends it along in the form (expected).
- * 2. placeOrder() locks the customer and the parts, and works everything out again. If the total isn't the one
+ * 2. place_Order() locks the customer and the parts, and works everything out again. If the total isn't the one
  *    that the customer saw, because a price changed, it says so instead of just taking more money.
  * 3. The order, its parts, the payment, the shipment and the stock are saved together. Either all of it, or nothing.
  *
@@ -92,7 +92,7 @@ function errors_find(address: T_Address, courier: string, method: string): strin
     return errors;
 }
 
-/* Why placeOrder() said no. */
+/* Why place_Order() said no. */
 function refused_texts(result: DB_TCheckoutResult): string[]
 {
     if (result.ok) return [];
@@ -123,7 +123,7 @@ if (!actor.is_customer) return Astro.redirect('/cart');     // that page says th
 const { voucher, problem }: VOUCHER_TApplied = await appliedVoucher(Astro);
 
 const errors:  string[]  = (problem === undefined) ? [] : [problem];
-let   address: T_Address = address_saved(await customerAddress(actor.user_id));
+let   address: T_Address = address_saved(await get_CustomerAddress(actor.user_id));
 let   method:  string    = '';                              // nothing is picked at first
 let   courier: string    = Object.keys(COURIERS)[0];
 
@@ -140,7 +140,7 @@ if (Astro.request.method === 'POST') {
     Astro.response.status = 400;
 
     if (errors.length === 0) {
-        const result: DB_TCheckoutResult = await placeOrder(actor.user_id, {
+        const result: DB_TCheckoutResult = await place_Order(actor.user_id, {
             address:     address,
             method:      method as DB_TMethod,              // errors_find() checked it
             courier:     courier,
@@ -161,10 +161,10 @@ if (Astro.request.method === 'POST') {
 }
 
 const [items, parts_total, money_off, balance]: T_CheckoutData = await Promise.all([
-    cartItems(actor.user_id),
-    cartTotal(actor.user_id),
-    voucher ? cartDiscount(actor.user_id, voucher.code) : 0,
-    walletBalance(actor.user_id),
+    get_CartItems(actor.user_id),
+    calc_CartTotal(actor.user_id),
+    voucher ? calc_CartDiscount(actor.user_id, voucher.code) : 0,
+    calc_WalletBalance(actor.user_id),
 ]);
 if (items.length === 0) return Astro.redirect('/cart', 303);
 

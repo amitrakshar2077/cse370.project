@@ -5,7 +5,8 @@ import Base                                 from '../../layouts/Base.astro';
 import SqlNote                              from '../../components/SqlNote.astro';
 import TicketCard                           from '../../components/TicketCard.astro';
 
-import { sqlStaffTickets, staffTickets }    from '../../sql.queries';
+import { get_StaffTickets }                 from '../../sql.queries';
+import { sqlStaffTickets }                  from '../../sql.queries';
 
 
 
@@ -28,7 +29,7 @@ const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
 
 const closed:  boolean           = Astro.url.searchParams.get('show') === 'closed';
-const tickets: DB_TStaffTicket[] = await staffTickets(closed);
+const tickets: DB_TStaffTicket[] = await get_StaffTickets(closed);
 
 const nothing_text: string = closed ? 'No answered requests yet.'          : 'Nothing to answer.';
 const sql_label:    string = closed ? 'The answered tickets, newest first' : 'The tickets to answer, the longest waiting first';

@@ -7,7 +7,7 @@ import Base                                                                     
 import ComponentFields                                                                  from '../../components/ComponentFields.astro';
 import SqlNote                                                                          from '../../components/SqlNote.astro';
 
-import { categoryOptions, componentOptions, createComponent }                           from '../../sql.queries';
+import { create_Component, get_CategoryOptions, get_ComponentOptions }                  from '../../sql.queries';
 import { KINDS, sqlSubtypeInsert, SQL_COMPONENT_INSERT, SUBTYPES }                      from '../../sql.queries';
 import { SQL_BRAND_SAVE, SQL_COMPANY_SAVE, SQL_MANUFACTURER_SAVE }                      from '../../sql.queries';
 import { draftOf, parseComponent, parseSubtype }                                        from '../../lib/forms';
@@ -26,7 +26,7 @@ import { draftOf, parseComponent, parseSubtype }                                
  *
  * 1. The page draws the questions of all six kinds, each in its own <fieldset>. Only the one of the chosen kind can be seen.
  * 2. The script at the bottom switches between them.
- * 3. createComponent() saves the part and its one subtype row together. Either both are saved, or none.
+ * 3. create_Component() saves the part and its one subtype row together. Either both are saved, or none.
  *
  * The questions come from SUBTYPES, in src/sql.queries/.subtypes.ts
  */
@@ -81,7 +81,7 @@ function keyboard_of(field: SUBTYPE_TField): undefined | 'numeric' | 'decimal'
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
 
-const [categories, parts]: [DB_TCategoryOption[], DB_TComponentOption[]] = await Promise.all([categoryOptions(), componentOptions()]);
+const [categories, parts]: [DB_TCategoryOption[], DB_TComponentOption[]] = await Promise.all([get_CategoryOptions(), get_ComponentOptions()]);
 
 let errors: string[]               = [];
 let typed:  Record<string, string> = {};                    // what was typed, so a mistake doesn't empty the form
@@ -107,7 +107,7 @@ if (Astro.request.method === 'POST') {
 
     if (errors.length === 0) {
         try {
-            const id: number = await createComponent(base.value!, kind!, values!);          // no errors ==> all three are there
+            const id: number = await create_Component(base.value!, kind!, values!);         // no errors ==> all three are there
             return Astro.redirect(`/component/${id}?added=1`);
         }
         catch (problem: unknown) {

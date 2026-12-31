@@ -53,7 +53,7 @@ export const SQL_CATEGORY_PATH: string = `
     ORDER BY depth DESC
 `;
 
-export function categoryPath(categoryId: number): Promise<DB_TCrumb[]> { return query<DB_TCrumb>(SQL_CATEGORY_PATH, [categoryId]); }
+export function get_CategoryPath(categoryId: number): Promise<DB_TCrumb[]> { return query<DB_TCrumb>(SQL_CATEGORY_PATH, [categoryId]); }
 
 
 /* The direct children of each drawer, listed on its front. */
@@ -90,7 +90,7 @@ export function sqlCategoryDrawers(topLevel: boolean): string
 }
 
 /* The drawers inside one category. null ==> the top-level ones, and only those show the names of their children. */
-export async function categoryDrawers(parentId: null | number): Promise<DB_TCategoryCount[]>
+export async function get_CategoryDrawers(parentId: null | number): Promise<DB_TCategoryCount[]>
 {
     if (parentId !== null) {
         const inner_drawers: DB_TCategoryCount[] = await query<DB_TCategoryCount>(sqlCategoryDrawers(false), [parentId]);
@@ -238,12 +238,12 @@ export const SQL_ALTERNATIVES: string = `
     ORDER BY co.price
 `;
 
-export function part            (id: number): Promise<undefined | DB_TPartDetail>  { return queryMaybe<DB_TPartDetail>(SQL_PART,          [id]);          }
-export function partImages      (id: number): Promise<string[]>                    { return queryColumn               (SQL_IMAGES,        [id], 'image'); }
-export function partPins        (id: number): Promise<DB_TPin[]>                   { return query<DB_TPin>            (SQL_PINS,          [id]);          }
-export function partPriceHistory(id: number): Promise<DB_TPartPrice[]>             { return query<DB_TPartPrice>      (SQL_PRICE_HISTORY, [id]);          }
-export function partLowestPrice (id: number): Promise<DB_TLowestPrice>             { return queryOne<DB_TLowestPrice>(SQL_LOWEST_PRICE,  [id, id]);      }
-export function partAlternatives(id: number): Promise<DB_TPartRow[]>               { return query<DB_TPartRow>        (SQL_ALTERNATIVES,  [id, id]);      }
+export function get_Part            (id: number): Promise<undefined | DB_TPartDetail>  { return queryMaybe<DB_TPartDetail>(SQL_PART,          [id]);          }
+export function get_PartImages      (id: number): Promise<string[]>                    { return queryColumn               (SQL_IMAGES,        [id], 'image'); }
+export function get_PartPins        (id: number): Promise<DB_TPin[]>                   { return query<DB_TPin>            (SQL_PINS,          [id]);          }
+export function get_PartPriceHistory(id: number): Promise<DB_TPartPrice[]>             { return query<DB_TPartPrice>      (SQL_PRICE_HISTORY, [id]);          }
+export function get_PartLowestPrice (id: number): Promise<DB_TLowestPrice>             { return queryOne<DB_TLowestPrice>(SQL_LOWEST_PRICE,  [id, id]);      }
+export function get_PartAlternatives(id: number): Promise<DB_TPartRow[]>               { return query<DB_TPartRow>        (SQL_ALTERNATIVES,  [id, id]);      }
 
 
 
@@ -294,10 +294,10 @@ export const SQL_BEST_SELLERS: string = `
     LIMIT 5
 `;
 
-export function bestSellers       (): Promise<DB_TBestSeller[]>   { return query<DB_TBestSeller> (SQL_BEST_SELLERS);         }
-export function lowStock          (): Promise<DB_TPartRow[]>      { return query<DB_TPartRow>    (SQL_LOW_STOCK);            }
-export function recentPriceChanges(): Promise<DB_TPriceChange[]>  { return query<DB_TPriceChange>(SQL_RECENT_PRICE_CHANGES); }
-export function totals            (): Promise<DB_TTotals>         { return queryOne<DB_TTotals>  (SQL_TOTALS, []);           }
+export function get_BestSellers       (): Promise<DB_TBestSeller[]>   { return query<DB_TBestSeller> (SQL_BEST_SELLERS);         }
+export function get_LowStock          (): Promise<DB_TPartRow[]>      { return query<DB_TPartRow>    (SQL_LOW_STOCK);            }
+export function get_RecentPriceChanges(): Promise<DB_TPriceChange[]>  { return query<DB_TPriceChange>(SQL_RECENT_PRICE_CHANGES); }
+export function calc_Totals           (): Promise<DB_TTotals>         { return queryOne<DB_TTotals>  (SQL_TOTALS, []);           }
 
 
 
@@ -354,14 +354,14 @@ export const SQL_REVIEW_UPDATE: string = `
 `;
 export const SQL_REVIEW_DELETE: string = `DELETE FROM review WHERE customer_id = ? AND component_id = ?`;
 
-export function partReviews  (id: number): Promise<DB_TReview[]>  { return query<DB_TReview>   (SQL_REVIEWS, [id]); }
-export function ratingSummary(id: number): Promise<DB_TRating>    { return queryOne<DB_TRating>(SQL_RATING,  [id]); }
+export function get_PartReviews   (id: number): Promise<DB_TReview[]>  { return query<DB_TReview>   (SQL_REVIEWS, [id]); }
+export function calc_RatingSummary(id: number): Promise<DB_TRating>    { return queryOne<DB_TRating>(SQL_RATING,  [id]); }
 
-export       function     myReview(customerId: number, componentId: number): Promise<undefined | DB_TMyReview>  { return queryMaybe<DB_TMyReview>(SQL_MY_REVIEW,     [customerId, componentId]); }
-export async function deleteReview(customerId: number, componentId: number): Promise<void>                      { await  query                   (SQL_REVIEW_DELETE, [customerId, componentId]); }
+export       function  get_MyReview(customerId: number, componentId: number): Promise<undefined | DB_TMyReview>  { return queryMaybe<DB_TMyReview>(SQL_MY_REVIEW,     [customerId, componentId]); }
+export async function delete_Review(customerId: number, componentId: number): Promise<void>                      { await  query                   (SQL_REVIEW_DELETE, [customerId, componentId]); }
 
 /* One review per customer per part: update the row if it's there, otherwise insert it. */
-export function saveReview(customerId: number, componentId: number, rating: number, comment: null | string): Promise<void>
+export function save_Review(customerId: number, componentId: number, rating: number, comment: null | string): Promise<void>
 {
     async function work(db: DB_TConn): Promise<void>
     {

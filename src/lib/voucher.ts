@@ -5,9 +5,9 @@
 
 
 
-import type { APIContext }    from 'astro';                 // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type * as astro        from 'astro';                // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TVoucher }   from '../sql.queries';
-import { findVoucher }        from '../sql.queries';
+import { find_Voucher }       from '../sql.queries';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -25,8 +25,8 @@ import { findVoucher }        from '../sql.queries';
 // ══════════════════════════════════════════════
 // MARK: - Types
 
-type VOUCHER_TContext = Pick<APIContext, 'cookies' | 'url'>;                // only what we need, so a page can give us its whole Astro
-type VOUCHER_TCookies = Pick<APIContext, 'cookies'>;
+type VOUCHER_TContext = Pick<astro.APIContext, 'cookies' | 'url'>;          // only what we need, so a page can give us its whole Astro
+type VOUCHER_TCookies = Pick<astro.APIContext, 'cookies'>;
 
 export type VOUCHER_TApplied = {                            // both missing ==> no code was applied
     voucher?: DB_TVoucher;
@@ -71,7 +71,7 @@ export async function appliedVoucher(context: VOUCHER_TCookies): Promise<VOUCHER
     const code: undefined | string = context.cookies.get(COOKIE)?.value;
     if (!code) return {};
 
-    const voucher: undefined | DB_TVoucher = await findVoucher(code);
+    const voucher: undefined | DB_TVoucher = await find_Voucher(code);
     if (voucher !== undefined && !voucher.expired) return { voucher: voucher };
 
     dropVoucher(context);

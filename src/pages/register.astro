@@ -5,7 +5,7 @@ import Base                                                           from '../l
 import PasswordField                                                  from '../components/PasswordField.astro';
 import SqlNote                                                        from '../components/SqlNote.astro';
 
-import { registerCustomer, SQL_CUSTOMER_INSERT, SQL_USER_INSERT }     from '../sql.queries';
+import { register_Customer, SQL_CUSTOMER_INSERT, SQL_USER_INSERT }    from '../sql.queries';
 import { hashPassword }                                               from '../lib/password';
 import { localPath, logIn }                                           from '../lib/session';
 import { parseRegistration, PASSWORD_MAX, PASSWORD_MIN, text }        from '../lib/forms';
@@ -24,7 +24,7 @@ import { parseRegistration, PASSWORD_MAX, PASSWORD_MIN, text }        from '../l
  *
  * 1. parseRegistration() checks every box.
  * 2. hashPassword() turns the password into a hash. The password itself is never saved, and never sent back into the form.
- * 3. registerCustomer() saves the user and their CUSTOMER row.
+ * 3. register_Customer() saves the user and their CUSTOMER row.
  * 4. logIn(), so you don't have to type it all again.
  *
  * The "Dev mode" switch beside the form turns the password rules off, for making test accounts quickly.
@@ -89,7 +89,7 @@ if (Astro.request.method === 'POST') {
         let is_created: boolean       = false;                                          // outside the try, because the catch has to know it
 
         try {
-            const result: number | 'username' | 'email' = await registerCustomer({ ...person, password_hash: await hashPassword(password) });
+            const result: number | 'username' | 'email' = await register_Customer({ ...person, password_hash: await hashPassword(password) });
 
             if (typeof result === 'string') {               // somebody already has that username or email
                 Astro.response.status = 409;

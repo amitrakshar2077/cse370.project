@@ -9,7 +9,7 @@ import type { DB_TConn }                               from './.db';        // i
 import type { DB_TBalance, DB_TMoneyOff, DB_TTotal }   from './shared';
 import type { DB_TTopUps }                             from './wallet';
 import type { DB_TVoucher }                            from './voucher';
-import { randomBytes }                                 from 'node:crypto';
+import * as crypto                                     from 'node:crypto';
 import { transaction }                                 from './.db';
 import { paisa, queryMaybe }                           from './shared';
 import { SQL_CART_LOCK, SQL_CART_TOTAL }               from './cart';
@@ -22,7 +22,7 @@ import { COURIERS }                                    from './orders';
  * │  CHECKOUT:  turns the cart into an order              │
  * └───────────────────────────────────────────────────────┘
  *
- * placeOrder() is the most important function of the website, and everything here is for it.
+ * place_Order() is the most important function of the website, and everything here is for it.
  *
  * 1. Lock             nobody else can buy or reprice these parts until we are done
  * 2. Stock            is there enough of everything?
@@ -58,7 +58,7 @@ export const METHODS: DB_TMethods = {
 
 export const SQL_ADDRESS: string = `SELECT street, area, district FROM customer WHERE user_id = ?`;
 
-export function customerAddress(customerId: number): Promise<undefined | DB_TAddress> { return queryMaybe<DB_TAddress>(SQL_ADDRESS, [customerId]); }
+export function get_CustomerAddress(customerId: number): Promise<undefined | DB_TAddress> { return queryMaybe<DB_TAddress>(SQL_ADDRESS, [customerId]); }
 
 
 
@@ -152,13 +152,13 @@ export const SQL_ADDRESS_FILL: string = `
     WHERE user_id = ? AND street IS NULL AND area IS NULL AND district IS NULL
 `;
 
-function newTrackingNo(): string { return 'E77-' + randomBytes(5).toString('hex').toUpperCase(); }      // 'E77-3FA09C71B2'
+function newTrackingNo(): string { return 'E77-' + crypto.randomBytes(5).toString('hex').toUpperCase(); }      // 'E77-3FA09C71B2'
 
 /*
  * Turns the cart into a paid order: ORDER, ORDER_ITEM, TRANSACTION and SHIPMENT are saved, the stock goes down and
  * the cart is emptied, all together or not at all. Every refusal comes before the first change.
  */
-export function placeOrder(customerId: number, checkout: DB_TCheckout): Promise<DB_TCheckoutResult>
+export function place_Order(customerId: number, checkout: DB_TCheckout): Promise<DB_TCheckoutResult>
 {
     async function work(db: DB_TConn): Promise<DB_TCheckoutResult>
     {

@@ -245,7 +245,7 @@ const sql_lines: null | string = (ext === 'sql') ? sql_lines_make(code) : null;
         height: 100vh;
         height: 100dvh;
         display: grid;
-        grid-template: auto minmax(0, 1fr) / 17rem minmax(0, 1fr);
+        grid-template: auto minmax(0, 1fr) / min(23.5rem, 40vw) minmax(0, 1fr);     /* 23.5rem fits the longest name in db.init/ */
         grid-template-areas: 'bar bar' 'files code';
     }
 

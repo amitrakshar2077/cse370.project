@@ -19,12 +19,12 @@ import { KINDS, SUBTYPES }                   from './.subtypes';
  * └───────────────────────────────────────────────────────┘
  *
  * The search page and the category pages both show a list of parts, with the same filters and the same "Sort by".
- * So both use findParts():
+ * So both use find_Parts():
  *
  * 1. DB_TPlace says where to look: in a category, or for a word, or in the whole shop.
  * 2. found_make() makes the first piece of the SQL from that. It's called `found`, and has every part of that place.
  * 3. filters_make() makes the WHERE, only from the filters that somebody picked.
- * 4. partChoices() counts what is in `found`, so the page only offers filters that can find something.
+ * 4. get_PartChoices() counts what is in `found`, so the page only offers filters that can find something.
  *
  * Tutorials and projects are searched too, at the bottom of this file.
  */
@@ -221,14 +221,14 @@ function choices_command(place: DB_TPlace): DB_TPiece
 export function sqlFindParts  (place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): string { return parts_command(place, filters, sort).sql; }
 export function sqlPartChoices(place: DB_TPlace):                                          string { return choices_command(place).sql;              }
 
-export function findParts(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): Promise<DB_TFoundPart[]>
+export function find_Parts(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): Promise<DB_TFoundPart[]>
 {
     const command: DB_TPiece = parts_command(place, filters, sort);
     return query<DB_TFoundPart>(command.sql, command.params);
 }
 
 /* Counted before the filters. So after picking one package, the other packages can still be picked. */
-export function partChoices(place: DB_TPlace): Promise<DB_TChoice[]>
+export function get_PartChoices(place: DB_TPlace): Promise<DB_TChoice[]>
 {
     const command: DB_TPiece = choices_command(place);
     return query<DB_TChoice>(command.sql, command.params);
@@ -266,5 +266,5 @@ export const SQL_FIND_PROJECTS: string = `
     ORDER BY LOWER(p.title) LIKE ? DESC, p.title
 `;
 
-export function findTutorials(term: string): Promise<DB_TFoundTutorial[]> { return query<DB_TFoundTutorial>(SQL_FIND_TUTORIALS, Array(4).fill(like_make(term))); }
-export function findProjects (term: string): Promise<DB_TProjectLink[]>   { return query<DB_TProjectLink>  (SQL_FIND_PROJECTS,  Array(4).fill(like_make(term))); }
+export function find_Tutorials(term: string): Promise<DB_TFoundTutorial[]> { return query<DB_TFoundTutorial>(SQL_FIND_TUTORIALS, Array(4).fill(like_make(term))); }
+export function find_Projects (term: string): Promise<DB_TProjectLink[]>   { return query<DB_TProjectLink>  (SQL_FIND_PROJECTS,  Array(4).fill(like_make(term))); }

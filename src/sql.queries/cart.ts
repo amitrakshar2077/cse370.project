@@ -85,12 +85,12 @@ export const SQL_CART_REMOVE: string = `
     WHERE component_id = ? AND cart_id = (SELECT cart_id FROM cart WHERE customer_id = ?)
 `;
 
-export       function cartItems     (customerId: number):                      Promise<DB_TCartItem[]>  { return query<DB_TCartItem>        (SQL_CART_ITEMS,  [customerId]);              }
-export async function cartTotal     (customerId: number):                      Promise<number>          { return (await queryOne<DB_TTotal> (SQL_CART_TOTAL,  [customerId])).total;       }
-export async function removeFromCart(customerId: number, componentId: number): Promise<void>            { await  query                      (SQL_CART_REMOVE, [componentId, customerId]); }
+export       function  get_CartItems (customerId: number):                      Promise<DB_TCartItem[]>  { return query<DB_TCartItem>        (SQL_CART_ITEMS,  [customerId]);              }
+export async function calc_CartTotal (customerId: number):                      Promise<number>          { return (await queryOne<DB_TTotal> (SQL_CART_TOTAL,  [customerId])).total;       }
+export async function removeFrom_Cart(customerId: number, componentId: number): Promise<void>            { await  query                      (SQL_CART_REMOVE, [componentId, customerId]); }
 
 /* Add pieces of a part, on top of any already in the cart. If that is more than the stock, nothing changes. */
-export function addToCart(customerId: number, componentId: number, quantity: number): Promise<DB_TCartAdded>
+export function addTo_Cart(customerId: number, componentId: number, quantity: number): Promise<DB_TCartAdded>
 {
     async function work(db: DB_TConn): Promise<DB_TCartAdded>
     {
@@ -128,7 +128,7 @@ export function addToCart(customerId: number, componentId: number, quantity: num
 }
 
 /* Set the quantity and return null, or change nothing and return the stock if there isn't enough. */
-export function setCartQuantity(customerId: number, componentId: number, quantity: number): Promise<null | number>
+export function set_CartQuantity(customerId: number, componentId: number, quantity: number): Promise<null | number>
 {
     async function work(db: DB_TConn): Promise<null | number>
     {

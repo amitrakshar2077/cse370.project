@@ -6,7 +6,8 @@ import Base                                                                     
 import AttachFiles                                                                      from '../../components/AttachFiles.astro';
 import SqlNote                                                                          from '../../components/SqlNote.astro';
 
-import { decideRefund, replyTicket, ticketFiles, ticketFind, ticketMessages }           from '../../sql.queries';
+import { decide_Refund, find_Ticket, reply_Ticket }                                     from '../../sql.queries';
+import { get_TicketFiles, get_TicketMessages }                                          from '../../sql.queries';
 import { SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT, SQL_POINTS_LOCK, SQL_POINTS_TAKE }    from '../../sql.queries';
 import { SQL_STOCK_RETURN, SQL_WALLET_REFUND }                                          from '../../sql.queries';
 import { SQL_TICKET_CLOSE, SQL_TICKET_FILE_ADD, SQL_TICKET_FILE_COUNT }                 from '../../sql.queries';
@@ -88,7 +89,7 @@ async function refund_decide(id: number, actor: DB_TActor, form: FormData, to: '
 {
     if (to === 'rejected' && message === '') return { status: 400, error: 'Write why you reject it.' };
 
-    const result: 'ok' | 'own' | 'closed' | 'full' = await decideRefund(id, actor, {
+    const result: 'ok' | 'own' | 'closed' | 'full' = await decide_Refund(id, actor, {
         status:  to,
         reply:   message,
         files:   uploads.files,
@@ -105,7 +106,7 @@ async function message_send(id: number, actor: DB_TActor, message: string, uploa
 {
     if (message === '' && uploads.files.length === 0) return { status: 400, error: 'Write something or pick a file.' };
 
-    const result: 'ok' | 'none' | 'full' = await replyTicket(id, actor, message, uploads.files);
+    const result: 'ok' | 'none' | 'full' = await reply_Ticket(id, actor, message, uploads.files);
 
     if (result === 'ok')   return { status: 303, error: '' };
     if (result === 'full') return { status: 409, error: FULL };
@@ -197,7 +198,7 @@ if (actor === null) return Astro.redirect('/login?next=' + encodeURIComponent(As
 
 const param: string                      = Astro.params.id ?? '';
 const id:    number                      = /^\d{1,9}$/.test(param) ? Number(param) : 0;                 // there is no ticket 0
-const found: undefined | DB_TStaffTicket = await ticketFind(id, actor);                                 // also undefined if it isn't yours
+const found: undefined | DB_TStaffTicket = await find_Ticket(id, actor);                                // also undefined if it isn't yours
 if (found === undefined) return Astro.rewrite('/404');
 
 let ticket: DB_TStaffTicket = found;
@@ -218,11 +219,11 @@ if (Astro.request.method === 'POST') {
 
         Astro.response.status = answer.status;
         error  = answer.error;
-        ticket = await ticketFind(id, actor) ?? ticket;     // somebody else may have changed it just now
+        ticket = await find_Ticket(id, actor) ?? ticket;    // somebody else may have changed it just now
     }
 }
 
-const [replies, files]: [DB_TTicketMessage[], DB_TTicketFile[]] = await Promise.all([ticketMessages(id), ticketFiles(id)]);
+const [replies, files]: [DB_TTicketMessage[], DB_TTicketFile[]] = await Promise.all([get_TicketMessages(id), get_TicketFiles(id)]);
 
 const is_mine:    boolean  = (ticket.customer_id === actor.user_id);                    // staff who ask something are the customer in their own ticket
 const is_refund:  boolean  = (ticket.kind === 'refund');

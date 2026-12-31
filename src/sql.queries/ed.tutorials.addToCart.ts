@@ -73,7 +73,7 @@ export function sqlCartAddAll(list: DB_TList): string
 }
 
 /* Returns the ids of the parts that were left out. `times` is the value for the ? in source.quantity, a tutorial has none. */
-function addListToCart(list: DB_TList, customerId: number, id: number, times: number[]): Promise<number[]>
+function addListTo_Cart(list: DB_TList, customerId: number, id: number, times: number[]): Promise<number[]>
 {
     async function work(db: DB_TConn): Promise<number[]>
     {
@@ -96,5 +96,5 @@ function addListToCart(list: DB_TList, customerId: number, id: number, times: nu
     return transaction(work);
 }
 
-export function addTutorialToCart(customerId: number, tutorialId: number):                Promise<number[]>  { return addListToCart('tutorial', customerId, tutorialId, []);       }
-export function addProjectToCart (customerId: number, projectId: number, builds: number): Promise<number[]>  { return addListToCart('project',  customerId, projectId,  [builds]); }
+export function addTutorialTo_Cart(customerId: number, tutorialId: number):                Promise<number[]>  { return addListTo_Cart('tutorial', customerId, tutorialId, []);       }
+export function addProjectTo_Cart (customerId: number, projectId: number, builds: number): Promise<number[]>  { return addListTo_Cart('project',  customerId, projectId,  [builds]); }

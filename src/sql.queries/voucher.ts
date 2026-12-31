@@ -13,7 +13,7 @@ import { queryMaybe }          from './shared';
  * │  VOUCHER:  codes that take a percentage off the cart  │
  * └───────────────────────────────────────────────────────┘
  *
- * findVoucher() looks a code up, cartDiscount() says how much it takes off.
+ * find_Voucher() looks a code up, calc_CartDiscount() says how much it takes off.
  * Which code a customer applied isn't in the database. It's in a cookie, see src/lib/voucher.ts.
  * checkout.ts runs the same SQL again, and saves the code on the order.
  */
@@ -49,10 +49,10 @@ export const SQL_CART_DISCOUNT: string = `
 `;
 
 /* Codes are stored in capitals, so any casing works. */
-export async function findVoucher(code: string): Promise<undefined | DB_TVoucher> { return queryMaybe<DB_TVoucher>(SQL_VOUCHER, [code.toUpperCase()]); }
+export async function find_Voucher(code: string): Promise<undefined | DB_TVoucher> { return queryMaybe<DB_TVoucher>(SQL_VOUCHER, [code.toUpperCase()]); }
 
 /* What the voucher takes off the cart: 0 if the cart is empty or the code isn't valid. */
-export async function cartDiscount(customerId: number, code: string): Promise<number>
+export async function calc_CartDiscount(customerId: number, code: string): Promise<number>
 {
     const row: undefined | DB_TMoneyOff = await queryMaybe<DB_TMoneyOff>(SQL_CART_DISCOUNT, [customerId, code]);
 

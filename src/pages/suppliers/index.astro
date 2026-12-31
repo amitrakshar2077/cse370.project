@@ -4,7 +4,7 @@ import type { DB_TActor, DB_TBrand, DB_TSupplier }                              
 import Base                                                                         from '../../layouts/Base.astro';
 import SqlNote                                                                      from '../../components/SqlNote.astro';
 
-import { allBrands, createSupplier, suppliers }                                     from '../../sql.queries';
+import { create_Supplier, get_AllBrands, get_Suppliers }                            from '../../sql.queries';
 import { SQL_ALL_BRANDS, SQL_BRAND_INSERT, SQL_BRAND_SAVE, SQL_COMPANY_SAVE }       from '../../sql.queries';
 import { SQL_SUPPLIER_INSERT, SQL_SUPPLIERS }                                       from '../../sql.queries';
 import { draftOf, parseBrands, text }                                               from '../../lib/forms';
@@ -82,7 +82,7 @@ if (Astro.request.method === 'POST') {
 
     if (errors.length === 0) {
         try {
-            const id: null | number = await createSupplier(name, phone, parseBrands(text(form, 'brands', 500)));
+            const id: null | number = await create_Supplier(name, phone, parseBrands(text(form, 'brands', 500)));
             if (id !== null) return Astro.redirect(`/suppliers/${id}?done=created`);
 
             errors.push('There is already a supplier with that name.');
@@ -95,7 +95,7 @@ if (Astro.request.method === 'POST') {
     Astro.response.status = 400;
 }
 
-const [list, brands]: [DB_TSupplier[], DB_TBrand[]] = await Promise.all([suppliers(), allBrands()]);
+const [list, brands]: [DB_TSupplier[], DB_TBrand[]] = await Promise.all([get_Suppliers(), get_AllBrands()]);
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [

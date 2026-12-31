@@ -5,7 +5,8 @@ import type { FORMAT_TStock }                                            from '.
 import Base                                                              from '../../layouts/Base.astro';
 import SqlNote                                                           from '../../components/SqlNote.astro';
 
-import { inventory, recentRestocks, sqlInventory, SQL_RECENT_RESTOCKS }  from '../../sql.queries';
+import { get_Inventory, get_RecentRestocks }                             from '../../sql.queries';
+import { sqlInventory, SQL_RECENT_RESTOCKS }                             from '../../sql.queries';
 import { date, stock, taka }                                             from '../../lib/format';
 
 
@@ -81,7 +82,7 @@ if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&
 
 const low_only: boolean = Astro.url.searchParams.get('stock') === 'low';
 
-const [parts, restocks]: [DB_TPartRow[], DB_TRestockRow[]] = await Promise.all([inventory(low_only), recentRestocks()]);
+const [parts, restocks]: [DB_TPartRow[], DB_TRestockRow[]] = await Promise.all([get_Inventory(low_only), get_RecentRestocks()]);
 
 const rows: T_Row_Part[] = MakeTable_Parts(parts);
 

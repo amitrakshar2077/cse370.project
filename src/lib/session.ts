@@ -5,11 +5,12 @@
 
 
 
-import type { APIContext }                                            from 'astro';         // import "type" ==> only the declarations, nothing is loaded while the code runs
-import type { DB_TActor, DB_TLogin }                                  from '../sql.queries';
-import { createHash, randomBytes }                                    from 'node:crypto';
-import { checkPassword, hashPassword }                                from './password';
-import { actorBySession, createSession, deleteSession, userByLogin }  from '../sql.queries';
+import type * as astro                           from 'astro';                              // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TActor, DB_TLogin }             from '../sql.queries';
+import * as crypto                               from 'node:crypto';
+import { checkPassword, hashPassword }           from './password';
+import { create_Session, delete_Session }        from '../sql.queries';
+import { get_ActorBySession, get_UserByLogin }   from '../sql.queries';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -28,8 +29,8 @@ import { actorBySession, createSession, deleteSession, userByLogin }  from '../s
 // ══════════════════════════════════════════════
 // MARK: - Types
 
-type SESSION_TContext = Pick<APIContext, 'cookies' | 'url'>;                // only what we need, so a page can give us its whole Astro
-type SESSION_TCookies = Pick<APIContext, 'cookies'>;
+type SESSION_TContext = Pick<astro.APIContext, 'cookies' | 'url'>;          // only what we need, so a page can give us its whole Astro
+type SESSION_TCookies = Pick<astro.APIContext, 'cookies'>;
 
 
 
@@ -40,8 +41,8 @@ type SESSION_TCookies = Pick<APIContext, 'cookies'>;
 const COOKIE: string = 'session';
 const DAYS:   number = 7;                                   // same as SQL_SESSION_INSERT
 
-function sha256    (token:   string):           string              { return createHash('sha256').update(token).digest('hex'); }
-function token_read(context: SESSION_TCookies): undefined | string  { return context.cookies.get(COOKIE)?.value;               }
+function sha256    (token:   string):           string              { return crypto.createHash('sha256').update(token).digest('hex'); }
+function token_read(context: SESSION_TCookies): undefined | string  { return context.cookies.get(COOKIE)?.value;                      }
 
 
 
@@ -54,7 +55,7 @@ export async function currentActor(context: SESSION_TCookies): Promise<null | DB
 {
     const token: undefined | string = token_read(context);
 
-    if (token) return actorBySession(sha256(token));
+    if (token) return get_ActorBySession(sha256(token));
     else       return null;
 }
 
@@ -62,9 +63,9 @@ export async function currentActor(context: SESSION_TCookies): Promise<null | DB
 export async function logIn(context: SESSION_TContext, userId: number): Promise<void>
 {
     const old_token: undefined | string = token_read(context);
-    const new_token: string             = randomBytes(32).toString('base64url');
+    const new_token: string             = crypto.randomBytes(32).toString('base64url');
 
-    await createSession(sha256(new_token), userId, old_token ? sha256(old_token) : null);
+    await create_Session(sha256(new_token), userId, old_token ? sha256(old_token) : null);
 
     context.cookies.set(COOKIE, new_token, {
         path:     '/',
@@ -80,7 +81,7 @@ export async function logOut(context: SESSION_TCookies): Promise<void>
     const token: undefined | string = token_read(context);
 
     context.cookies.delete(COOKIE, { path: '/' });
-    if (token) await deleteSession(sha256(token));
+    if (token) await delete_Session(sha256(token));
 }
 
 
@@ -108,7 +109,7 @@ function decoy_hash(): Promise<string>
  */
 export async function checkLogin(login: string, password: string): Promise<null | number>
 {
-    const user:   undefined | DB_TLogin = await userByLogin(login);
+    const user:   undefined | DB_TLogin = await get_UserByLogin(login);
     const stored: string                = user?.password ?? await decoy_hash();
     const ok:     boolean               = await checkPassword(password, stored);
 

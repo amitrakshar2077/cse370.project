@@ -58,7 +58,7 @@ const props: Props = Astro.props;
         </li>
     ))}
     {props.folder.files.map((file: CODE_TFile) => (
-        <li><a href={codeUrl(file.path)} aria-current={file.path === props.current ? 'page' : undefined}>{file.name}</a></li>
+        <li><a href={codeUrl(file.path)} title={file.name} aria-current={file.path === props.current ? 'page' : undefined}>{file.name}</a></li>
     ))}
 </ul>
 
@@ -76,9 +76,11 @@ const props: Props = Astro.props;
         display: block;
         padding: 0.2rem 0.5rem;
         border-radius: var(--radius-small);
-        font-size: 1rem;
+        font-size: 0.9375rem;
         line-height: 1.35;
-        overflow-wrap: anywhere;
+        white-space: nowrap;                                /* one line per file. A name that is too long ends in "…", point at it to read all of it */
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
     summary                         { font-weight: 700; cursor: pointer; list-style: none; }
     summary::-webkit-details-marker { display: none; }

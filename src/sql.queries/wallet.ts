@@ -75,11 +75,11 @@ export const SQL_POINTS_LOCK: string = `SELECT reward_points FROM customer WHERE
 export const SQL_POINTS_ADD:  string = `UPDATE customer SET reward_points = reward_points + ? WHERE user_id = ?`;
 export const SQL_POINTS_TAKE: string = `UPDATE customer SET reward_points = reward_points - ? WHERE user_id = ?`;
 
-export async function walletBalance(customerId: number):                                    Promise<number>             { return (await queryOne<DB_TBalance>(SQL_WALLET_BALANCE, [customerId])).balance;        }
-export       function walletEntries(customerId: number):                                    Promise<DB_TWalletEntry[]>  { return query<DB_TWalletEntry>      (SQL_WALLET_ENTRIES, [customerId]);                 }
-export async function topUp        (customerId: number, amount: number, source: DB_TTopUp): Promise<void>               { await  query                       (SQL_WALLET_ADD,     [customerId, amount, source]); }
+export async function calc_WalletBalance(customerId: number):                                    Promise<number>             { return (await queryOne<DB_TBalance>(SQL_WALLET_BALANCE, [customerId])).balance;        }
+export       function get_WalletEntries (customerId: number):                                    Promise<DB_TWalletEntry[]>  { return query<DB_TWalletEntry>      (SQL_WALLET_ENTRIES, [customerId]);                 }
+export async function topUp_Wallet      (customerId: number, amount: number, source: DB_TTopUp): Promise<void>               { await  query                       (SQL_WALLET_ADD,     [customerId, amount, source]); }
 
-export async function rewardPoints(customerId: number): Promise<number>
+export async function get_RewardPoints(customerId: number): Promise<number>
 {
     const row: undefined | DB_TPoints = await queryMaybe<DB_TPoints>(SQL_POINTS, [customerId]);
 
@@ -88,7 +88,7 @@ export async function rewardPoints(customerId: number): Promise<number>
 }
 
 /* Turn points into wallet money. Returns false if the customer doesn't have that many. */
-export function convertPoints(customerId: number, points: number): Promise<boolean>
+export function convert_Points(customerId: number, points: number): Promise<boolean>
 {
     async function work(db: DB_TConn): Promise<boolean>
     {

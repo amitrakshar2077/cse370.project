@@ -5,7 +5,7 @@
 
 
 
-import { randomBytes, scrypt, timingSafeEqual }   from 'node:crypto';
+import * as crypto   from 'node:crypto';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -41,7 +41,7 @@ const SALT_BYTES: number = 16;                              // random, so two pe
 // ══════════════════════════════════════════════
 // MARK: - Functions
 
-/* The scrypt() from Node wants a callback. This makes it something we can await. */
+/* crypto.scrypt() wants a callback. This makes it something we can await. */
 function derive(password: string, salt: Buffer, n: number, r: number, p: number, bytes: number): Promise<Buffer>
 {
     function start(resolve: (key: Buffer) => void, reject: (error: Error) => void): void
@@ -52,14 +52,14 @@ function derive(password: string, salt: Buffer, n: number, r: number, p: number,
             else                resolve(key);
         }
         // scrypt needs 128 * N * r bytes. What Node allows by default is just too low for our settings.
-        scrypt(password.normalize('NFKC'), salt, bytes, { N: n, r: r, p: p, maxmem: 256 * n * r }, on_done);
+        crypto.scrypt(password.normalize('NFKC'), salt, bytes, { N: n, r: r, p: p, maxmem: 256 * n * r }, on_done);
     }
     return new Promise<Buffer>(start);
 }
 
 export async function hashPassword(password: string): Promise<string>
 {
-    const salt: Buffer = randomBytes(SALT_BYTES);
+    const salt: Buffer = crypto.randomBytes(SALT_BYTES);
     const key:  Buffer = await derive(password, salt, N, R, P, KEY_BYTES);
 
     return ['scrypt', N, R, P, salt.toString('base64'), key.toString('base64')].join('$');
@@ -75,5 +75,5 @@ export async function checkPassword(password: string, stored: string): Promise<b
     const expected: Buffer = Buffer.from(hash, 'base64');
     const actual:   Buffer = await derive(password, Buffer.from(salt, 'base64'), Number(n), Number(r), Number(p), expected.length);
 
-    return timingSafeEqual(actual, expected);               // not actual.equals(expected), that one can stop at the first difference, and the time tells how much was right
+    return crypto.timingSafeEqual(actual, expected);        // not actual.equals(expected), that one can stop at the first difference, and the time tells how much was right
 }

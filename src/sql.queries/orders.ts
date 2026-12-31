@@ -19,8 +19,8 @@ import { SQL_POINTS_ADD }                         from './wallet';
  * │  ORDERS:  after the customer has ordered              │
  * └───────────────────────────────────────────────────────┘
  *
- *      pending  ==>  shipped  ==>  delivered       staff move it, one step at a time: advanceOrder()
- *      pending  ==>  cancelled                     the customer does it:              cancelOrder()
+ *      pending  ==>  shipped  ==>  delivered       staff move it, one step at a time: advance_Order()
+ *      pending  ==>  cancelled                     the customer does it:              cancel_Order()
  *
  * An order is made in checkout.ts. Refunds are in tickets.ts.
  */
@@ -156,7 +156,7 @@ export const SQL_ORDERS:      string =     ordersSql('o.customer_id = ?', 't.ord
 export const SQL_ORDER_LINES: string = orderLinesSql('o.customer_id = ?');
 
 /* A customer's orders, newest first, each with its lines. */
-export async function customerOrders(customerId: number): Promise<DB_TOrder[]>
+export async function get_CustomerOrders(customerId: number): Promise<DB_TOrder[]>
 {
     const [orders, lines]: [DB_TOrderBare[], DB_TOrderLine[]] = await Promise.all([
         query<DB_TOrderBare>(SQL_ORDERS,      [customerId]),
@@ -183,7 +183,7 @@ export function sqlStaffOrderLines(finished: boolean): string
     else          return orderLinesSql(OPEN);
 }
 
-export async function staffOrders(finished: boolean): Promise<DB_TStaffOrder[]>
+export async function get_StaffOrders(finished: boolean): Promise<DB_TStaffOrder[]>
 {
     const [orders, lines]: [DB_TStaffOrderBare[], DB_TOrderLine[]] = await Promise.all([
         query<DB_TStaffOrderBare>(sqlStaffOrders(finished)),
@@ -231,7 +231,7 @@ export const SQL_TRACK: string = `
     WHERE s.tracking_no = ?
 `;
 
-export function track(trackingNo: string): Promise<undefined | DB_TTracked> { return queryMaybe<DB_TTracked>(SQL_TRACK, [trackingNo]); }
+export function track_Order(trackingNo: string): Promise<undefined | DB_TTracked> { return queryMaybe<DB_TTracked>(SQL_TRACK, [trackingNo]); }
 
 
 
@@ -262,7 +262,7 @@ export const SQL_ORDER_POINTS: string = `
  * pending ==> shipped, or shipped ==> delivered. Delivered also marks cash as paid and gives the reward points.
  * Returns false if the order wasn't at the step before.
  */
-export function advanceOrder(orderId: number, to: 'shipped' | 'delivered'): Promise<boolean>
+export function advance_Order(orderId: number, to: 'shipped' | 'delivered'): Promise<boolean>
 {
     const step_before: DB_TOrderStatus = (to === 'shipped') ? 'pending' : 'shipped';
 
@@ -326,7 +326,7 @@ export const SQL_WALLET_REFUND: string = `
  * The customer cancels an order that hasn't been sent: the parts go back on the shelf and whatever was paid,
  * delivery included, goes to the wallet. Returns false if it isn't their order or it is no longer pending.
  */
-export function cancelOrder(customerId: number, orderId: number): Promise<boolean>
+export function cancel_Order(customerId: number, orderId: number): Promise<boolean>
 {
     async function work(db: DB_TConn): Promise<boolean>
     {

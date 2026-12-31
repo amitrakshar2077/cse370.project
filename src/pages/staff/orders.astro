@@ -5,7 +5,7 @@ import Base                                                                     
 import OrderSteps                                                                      from '../../components/OrderSteps.astro';
 import SqlNote                                                                         from '../../components/SqlNote.astro';
 
-import { advanceOrder, courierName, METHODS, staffOrders }                             from '../../sql.queries';
+import { advance_Order, courierName, get_StaffOrders, METHODS }                        from '../../sql.queries';
 import { sqlStaffOrderLines, sqlStaffOrders }                                          from '../../sql.queries';
 import { SQL_CART_LOCK, SQL_ORDER_LOCK, SQL_ORDER_POINTS, SQL_ORDER_STATUS }           from '../../sql.queries';
 import { SQL_POINTS_ADD, SQL_TXN_COLLECT }                                             from '../../sql.queries';
@@ -25,7 +25,7 @@ import { text, whole }                                                          
  *      /staff/orders                   the ones to send or deliver
  *      /staff/orders?show=finished     the delivered and the cancelled ones
  *
- * An order moves one step at a time:  pending ==> shipped ==> delivered.  advanceOrder() does that.
+ * An order moves one step at a time:  pending ==> shipped ==> delivered.  advance_Order() does that.
  * When it is delivered, the cash is taken in, and the customer gets their reward points.
  */
 
@@ -98,7 +98,7 @@ if (Astro.request.method === 'POST') {
     const to:   string        = text(form, 'to', 10);
 
     if (id !== null && id > 0 && is_next_status(to)) {
-        if (await advanceOrder(id, to)) return Astro.redirect(`/staff/orders?order=${id}&done=${to}`, 303);
+        if (await advance_Order(id, to)) return Astro.redirect(`/staff/orders?order=${id}&done=${to}`, 303);
 
         Astro.response.status = 409;
         error = `Order ${id} wasn’t changed: someone may have updated it already. The list below is up to date.`;
@@ -110,7 +110,7 @@ if (Astro.request.method === 'POST') {
 }
 
 const finished: boolean          = Astro.url.searchParams.get('show') === 'finished';
-const orders:   DB_TStaffOrder[] = await staffOrders(finished);
+const orders:   DB_TStaffOrder[] = await get_StaffOrders(finished);
 
 /* What just happened, from the address:  ?order=5&done=shipped */
 const done:       null | string = Astro.url.searchParams.get('done');

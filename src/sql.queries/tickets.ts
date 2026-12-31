@@ -23,8 +23,8 @@ import { SQL_STOCK_RETURN, SQL_WALLET_REFUND }                        from './or
  *
  * A ticket is a conversation between a customer and the staff, and both can send files with it.
  *
- *      refund:  askRefund()  ==>  open  ==>  decideRefund()  ==>  approved or rejected
- *      help:    askHelp()    ==>  open  <==>  answered             replyTicket() moves it, back and forth
+ *      refund:  ask_Refund()  ==>  open  ==>  decide_Refund()  ==>  approved or rejected
+ *      help:    ask_Help()    ==>  open  <==>  answered              reply_Ticket() moves it, back and forth
  *
  * The first message is in ticket, everything after it is in ticket_message. The files are in ticket_file.
  * Whose turn is it? We don't save that. If the customer wrote last, they are waiting for the staff.
@@ -96,8 +96,8 @@ export function sqlStaffTickets(closed: boolean): string
     `;
 }
 
-export function customerTickets(customerId: number): Promise<DB_TTicket[]>       { return query<DB_TTicket>     (SQL_TICKETS, [customerId]); }
-export function    staffTickets(closed: boolean):    Promise<DB_TStaffTicket[]>  { return query<DB_TStaffTicket>(sqlStaffTickets(closed));   }
+export function get_CustomerTickets(customerId: number): Promise<DB_TTicket[]>       { return query<DB_TTicket>     (SQL_TICKETS, [customerId]); }
+export function    get_StaffTickets(closed: boolean):    Promise<DB_TStaffTicket[]>  { return query<DB_TStaffTicket>(sqlStaffTickets(closed));   }
 
 
 
@@ -153,11 +153,11 @@ const SQL_TICKET_CONTENT: string = `
       AND (k.customer_id = ? OR ? = 1)
 `;
 
-export function ticketFind(ticketId: number, actor: DB_TActor): Promise<undefined | DB_TStaffTicket>    { return queryMaybe<DB_TStaffTicket>  (SQL_TICKET_FIND,    [ticketId, actor.user_id, Number(actor.is_staff)]); }
-export function ticketFile(fileId:   number, actor: DB_TActor): Promise<undefined | DB_TTicketContent>  { return queryMaybe<DB_TTicketContent>(SQL_TICKET_CONTENT, [fileId,   actor.user_id, Number(actor.is_staff)]); }
+export function find_Ticket   (ticketId: number, actor: DB_TActor): Promise<undefined | DB_TStaffTicket>    { return queryMaybe<DB_TStaffTicket>  (SQL_TICKET_FIND,    [ticketId, actor.user_id, Number(actor.is_staff)]); }
+export function get_TicketFile(fileId:   number, actor: DB_TActor): Promise<undefined | DB_TTicketContent>  { return queryMaybe<DB_TTicketContent>(SQL_TICKET_CONTENT, [fileId,   actor.user_id, Number(actor.is_staff)]); }
 
-export function ticketMessages(ticketId: number): Promise<DB_TTicketMessage[]>  { return query<DB_TTicketMessage>(SQL_TICKET_MESSAGES, [ticketId]); }
-export function ticketFiles   (ticketId: number): Promise<DB_TTicketFile[]>     { return query<DB_TTicketFile>   (SQL_TICKET_FILES,    [ticketId]); }
+export function get_TicketMessages(ticketId: number): Promise<DB_TTicketMessage[]>  { return query<DB_TTicketMessage>(SQL_TICKET_MESSAGES, [ticketId]); }
+export function get_TicketFiles   (ticketId: number): Promise<DB_TTicketFile[]>     { return query<DB_TTicketFile>   (SQL_TICKET_FILES,    [ticketId]); }
 
 
 
@@ -188,7 +188,7 @@ async function filesSave(db: DB_TConn, ticketId: number, message_id: null | numb
 }
 
 /* Returns the number of the new ticket. */
-export function askHelp(customerId: number, message: string, files: T_Upload[]): Promise<number>
+export function ask_Help(customerId: number, message: string, files: T_Upload[]): Promise<number>
 {
     async function work(db: DB_TConn): Promise<number>
     {
@@ -202,7 +202,7 @@ export function askHelp(customerId: number, message: string, files: T_Upload[]):
 
 /* Ask for a refund, once per delivered order. Returns the number of the new ticket.
  * null ==> it isn't their order, it wasn't delivered, or they asked before. */
-export function askRefund(customerId: number, orderId: number, message: string, files: T_Upload[]): Promise<null | number>
+export function ask_Refund(customerId: number, orderId: number, message: string, files: T_Upload[]): Promise<null | number>
 {
     async function work(db: DB_TConn): Promise<null | number>
     {
@@ -280,7 +280,7 @@ async function messageSave(db: DB_TConn, ticketId: number, userId: number, body:
  *      'none'       there is no such ticket, or it isn't theirs
  *      'full'       the ticket would get more than FILES_TICKET files
  */
-export function replyTicket(ticketId: number, actor: DB_TActor, body: string, files: T_Upload[]): Promise<'ok' | 'none' | 'full'>
+export function reply_Ticket(ticketId: number, actor: DB_TActor, body: string, files: T_Upload[]): Promise<'ok' | 'none' | 'full'>
 {
     async function work(db: DB_TConn): Promise<'ok' | 'none' | 'full'>
     {
@@ -292,7 +292,7 @@ export function replyTicket(ticketId: number, actor: DB_TActor, body: string, fi
 
         await messageSave(db, ticketId, actor.user_id, body, files);
 
-        if (ticket.kind === 'help') {                       // a refund only changes in decideRefund()
+        if (ticket.kind === 'help') {                       // a refund only changes in decide_Refund()
             if (is_mine) await db.query(SQL_TICKET_REOPEN, [ticketId]);
             else         await db.query(SQL_TICKET_CLOSE,  ['answered', actor.user_id, ticketId]);
         }
@@ -343,7 +343,7 @@ async function refundPay(db: DB_TConn, ticket: DB_TTicketLock, restock: boolean)
  *      'closed'     there is nothing to decide
  *      'full'       the ticket would get more than FILES_TICKET files
  */
-export function decideRefund(ticketId: number, actor: DB_TActor, decision: DB_TDecision): Promise<'ok' | 'own' | 'closed' | 'full'>
+export function decide_Refund(ticketId: number, actor: DB_TActor, decision: DB_TDecision): Promise<'ok' | 'own' | 'closed' | 'full'>
 {
     async function work(db: DB_TConn): Promise<'ok' | 'own' | 'closed' | 'full'>
     {

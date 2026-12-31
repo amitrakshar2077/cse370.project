@@ -24,8 +24,8 @@ import { queryColumn }     from './shared';
  *
  * Nobody makes a company by hand. The staff type a name in the form of a part or a supplier:
  *
- * 1. companySave() looks for that name, and makes a new company if there is none.
- * 2. brandSave() or manufacturerSave() writes down that it's a brand or a manufacturer too, if that isn't known yet.
+ * 1. save_Company() looks for that name, and makes a new company if there is none.
+ * 2. save_Brand() or save_Manufacturer() writes down that it's a brand or a manufacturer too, if that isn't known yet.
  * 3. They give back the id, and the part or the supplier saves that.
  *
  * What a supplier has more, like the phone number, is in staff.ts
@@ -50,8 +50,8 @@ export const SQL_MANUFACTURER_NAMES: string = `
     ORDER BY c.name
 `;
 
-export function        brandNames(): Promise<string[]>  { return queryColumn(SQL_BRAND_NAMES,        [], 'name'); }
-export function manufacturerNames(): Promise<string[]>  { return queryColumn(SQL_MANUFACTURER_NAMES, [], 'name'); }
+export function        get_BrandNames(): Promise<string[]>  { return queryColumn(SQL_BRAND_NAMES,        [], 'name'); }
+export function get_ManufacturerNames(): Promise<string[]>  { return queryColumn(SQL_MANUFACTURER_NAMES, [], 'name'); }
 
 
 
@@ -73,23 +73,23 @@ export const SQL_BRAND_SAVE:        string = `INSERT IGNORE INTO brand (company_
 export const SQL_MANUFACTURER_SAVE: string = `INSERT IGNORE INTO manufacturer (company_id) VALUES (?)`;
 
 /* db is from transaction(), so the company is only saved if the part or the supplier is saved too. */
-export function companySave(db: DB_TConn, name: string): Promise<number> { return db.insert(SQL_COMPANY_SAVE, [name]); }
+export function save_Company(db: DB_TConn, name: string): Promise<number> { return db.insert(SQL_COMPANY_SAVE, [name]); }
 
 /* null ==> the field was empty */
-export async function brandSave(db: DB_TConn, name: null | string): Promise<null | number>
+export async function save_Brand(db: DB_TConn, name: null | string): Promise<null | number>
 {
     if (name === null) return null;
 
-    const id: number = await companySave(db, name);
+    const id: number = await save_Company(db, name);
     await db.query(SQL_BRAND_SAVE, [id]);
     return id;
 }
 
-export async function manufacturerSave(db: DB_TConn, name: null | string): Promise<null | number>
+export async function save_Manufacturer(db: DB_TConn, name: null | string): Promise<null | number>
 {
     if (name === null) return null;
 
-    const id: number = await companySave(db, name);
+    const id: number = await save_Company(db, name);
     await db.query(SQL_MANUFACTURER_SAVE, [id]);
     return id;
 }

@@ -9,7 +9,7 @@ import PartFilters                                                              
 import PartTable                                                                from '../../components/PartTable.astro';
 import SqlNote                                                                  from '../../components/SqlNote.astro';
 
-import { categoryDrawers, categoryPath, findParts, partChoices }                from '../../sql.queries';
+import { find_Parts, get_CategoryDrawers, get_CategoryPath, get_PartChoices }   from '../../sql.queries';
 import { sqlCategoryDrawers, sqlFindParts, sqlPartChoices, SQL_CATEGORY_PATH }  from '../../sql.queries';
 import { filters_read, sort_read, tally_make }                                  from '../../lib/filters';
 
@@ -55,10 +55,10 @@ const filters: DB_TFilters = filters_read(Astro.url.searchParams);
 const sort:    DB_TSortKey = sort_read(Astro.url.searchParams, 'name');
 
 const [path, children, choices, parts]: T_CategoryData = await Promise.all([
-    categoryPath(id),                                       // Semiconductors > ICs > Timers
-    categoryDrawers(id),
-    partChoices(place),
-    findParts(place, filters, sort),
+    get_CategoryPath(id),                                   // Semiconductors > ICs > Timers
+    get_CategoryDrawers(id),
+    get_PartChoices(place),
+    find_Parts(place, filters, sort),
 ]);
 if (path.length === 0) return Astro.rewrite('/404');
 

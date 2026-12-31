@@ -14,10 +14,11 @@ import Prose                                                                    
 import SqlNote                                                                              from '../../components/SqlNote.astro';
 import Toc                                                                                  from '../../components/Toc.astro';
 
-import { addTutorialToCart, componentOptions, projectOptions, tutorial }                    from '../../sql.queries';
-import { neededParts, tutorialCost, tutorialExtras, tutorialTotal }                         from '../../sql.queries';
-import { needPart, setNeeded, setVideo, stopNeedingPart }                                   from '../../sql.queries';
-import { featuredProjects, featureProject, removeExtra, saveExtra, stopFeaturing }          from '../../sql.queries';
+import { addTutorialTo_Cart, get_ComponentOptions, get_ProjectOptions, get_Tutorial }       from '../../sql.queries';
+import { calc_TutorialTotal, get_NeededParts, get_TutorialCost, get_TutorialExtras }        from '../../sql.queries';
+import { need_Part, set_Needed, set_Video, stopNeeding_Part }                               from '../../sql.queries';
+import { feature_Project, get_FeaturedProjects, stopFeaturing_Project }                     from '../../sql.queries';
+import { remove_Extra, save_Extra }                                                         from '../../sql.queries';
 import { sqlCartAddAll, sqlCartAllShort }                                                   from '../../sql.queries';
 import { SQL_COMPONENT_OPTIONS, SQL_PROJECT_OPTIONS }                                       from '../../sql.queries';
 import { SQL_EXTRA_DELETE, SQL_EXTRA_SAVE }                                                 from '../../sql.queries';
@@ -158,7 +159,7 @@ async function edit_video(id: number, form: FormData): Promise<T_Answer>
 
     if (typed !== '' && url === null) return answer_error(VIDEO_ERROR);
 
-    await setVideo(id, url);                                // null ==> it takes the video off
+    await set_Video(id, url);                               // null ==> it takes the video off
     return answer_done(url === null ? 'no-video' : 'video');
 }
 
@@ -167,10 +168,10 @@ async function edit_need(id: number, form: FormData): Promise<T_Answer>
     const part:     null | number = whole(form, 'component_id');
     const quantity: null | number = whole(form, 'quantity');
 
-    if (!is_good_quantity(quantity))                 return answer_error(QUANTITY_ERROR);
-    if (!has_part(await componentOptions(), part))   return answer_error('Pick a part from the list.');
+    if (!is_good_quantity(quantity))                    return answer_error(QUANTITY_ERROR);
+    if (!has_part(await get_ComponentOptions(), part))  return answer_error('Pick a part from the list.');
 
-    await needPart(id, part!, quantity);                    // it's in the list, so it isn't null
+    await need_Part(id, part!, quantity);                   // it's in the list, so it isn't null
     return answer_done('added');
 }
 
@@ -181,7 +182,7 @@ async function edit_quantity(id: number, form: FormData): Promise<T_Answer>
 
     if (part === null || !is_good_quantity(quantity)) return answer_error(QUANTITY_ERROR);
 
-    await setNeeded(id, part, quantity);
+    await set_Needed(id, part, quantity);
     return answer_done('quantity');
 }
 
@@ -189,7 +190,7 @@ async function edit_unneed(id: number, form: FormData): Promise<T_Answer>
 {
     const part: null | number = whole(form, 'component_id');
 
-    if (part !== null) await stopNeedingPart(id, part);
+    if (part !== null) await stopNeeding_Part(id, part);
     return answer_done('removed');
 }
 
@@ -203,13 +204,13 @@ async function edit_extra(id: number, form: FormData): Promise<T_Answer>
     if (!is_good_quantity(quantity)) return answer_error(QUANTITY_ERROR);
     if (!is_good_price(price))       return answer_error(PRICE_ERROR);
 
-    await saveExtra(id, item, quantity, price);
+    await save_Extra(id, item, quantity, price);
     return answer_done('extra');
 }
 
 async function edit_unextra(id: number, form: FormData): Promise<T_Answer>
 {
-    await removeExtra(id, text(form, 'item', 100));
+    await remove_Extra(id, text(form, 'item', 100));
     return answer_done('no-extra');
 }
 
@@ -217,9 +218,9 @@ async function edit_feature(id: number, form: FormData): Promise<T_Answer>
 {
     const project: null | number = whole(form, 'project_id');
 
-    if (!has_project(await projectOptions(), project)) return answer_error('Pick a project from the list.');
+    if (!has_project(await get_ProjectOptions(), project)) return answer_error('Pick a project from the list.');
 
-    await featureProject(id, project!);                     // it's in the list, so it isn't null
+    await feature_Project(id, project!);                    // it's in the list, so it isn't null
     return answer_done('featured');
 }
 
@@ -227,7 +228,7 @@ async function edit_unfeature(id: number, form: FormData): Promise<T_Answer>
 {
     const project: null | number = whole(form, 'project_id');
 
-    if (project !== null) await stopFeaturing(id, project);
+    if (project !== null) await stopFeaturing_Project(id, project);
     return answer_done('unfeatured');
 }
 
@@ -322,7 +323,7 @@ function letter_of(contents: T_Content[], id: string): string
 const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
-const found: undefined | DB_TTutorial = await tutorial(id);
+const found: undefined | DB_TTutorial = await get_Tutorial(id);
 if (found === undefined) return Astro.rewrite('/404');
 
 const actor:       null | DB_TActor = Astro.locals.actor;
@@ -340,7 +341,7 @@ if (Astro.request.method === 'POST') {
     const action: string   = text(form, 'action', 20);
 
     if (action === 'cart' && actor.is_customer) {
-        const short:  number[] = await addTutorialToCart(actor.user_id, id);            // the parts it had to leave out
+        const short:  number[] = await addTutorialTo_Cart(actor.user_id, id);           // the parts it had to leave out
         const result: string   = (short.length > 0) ? 'short=' + short.join('-') : 'done=cart';
         return Astro.redirect(`/tutorials/${id}?${result}#parts`, 303);
     }
@@ -363,13 +364,13 @@ if (Astro.request.method === 'POST') {
 }
 
 const [parts, costs, extras, totals, featured, all_parts, all_projects]: T_TutorialData = await Promise.all([
-    neededParts(id),
-    tutorialCost(id),
-    tutorialExtras(id),
-    tutorialTotal(id),
-    featuredProjects(id),
-    is_own ? componentOptions() : [],                       // for the two lists in the edit section
-    is_own ? projectOptions()   : [],
+    get_NeededParts(id),
+    get_TutorialCost(id),
+    get_TutorialExtras(id),
+    calc_TutorialTotal(id),
+    get_FeaturedProjects(id),
+    is_own ? get_ComponentOptions() : [],                   // for the two lists in the edit section
+    is_own ? get_ProjectOptions()   : [],
 ]);
 
 const quantities:    Map<number, number>   = quantities_of(costs);

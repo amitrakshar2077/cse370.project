@@ -72,7 +72,7 @@ export const SQL_ACTOR: string = `
 `;
 
 /* null ==> nobody is logged in with this token. */
-export async function actorBySession(tokenHash: string): Promise<null | DB_TActor>
+export async function get_ActorBySession(tokenHash: string): Promise<null | DB_TActor>
 {
     const user: undefined | DB_TActorRow = await queryMaybe<DB_TActorRow>(SQL_ACTOR, [tokenHash]);
 
@@ -99,7 +99,7 @@ export const SQL_USER_BY_LOGIN: string = `
 `;
 
 /* A username never contains "@", so one text can't match two different users. */
-export function userByLogin(login: string): Promise<undefined | DB_TLogin> { return queryMaybe<DB_TLogin>(SQL_USER_BY_LOGIN, [login, login]); }
+export function get_UserByLogin(login: string): Promise<undefined | DB_TLogin> { return queryMaybe<DB_TLogin>(SQL_USER_BY_LOGIN, [login, login]); }
 
 
 export const SQL_USER_INSERT: string = `
@@ -109,7 +109,7 @@ export const SQL_USER_INSERT: string = `
 export const SQL_CUSTOMER_INSERT: string = `INSERT INTO customer (user_id) VALUES (?)`;
 
 /* Add the user and their CUSTOMER row together. Returns the new id, or which of the two unique columns is taken. */
-export async function registerCustomer(user: DB_TNewCustomer): Promise<number | 'username' | 'email'>
+export async function register_Customer(user: DB_TNewCustomer): Promise<number | 'username' | 'email'>
 {
     async function work(db: DB_TConn): Promise<number>
     {
@@ -145,7 +145,7 @@ export const SQL_SESSION_INSERT:  string = `
     VALUES (?, ?, CURRENT_TIMESTAMP + INTERVAL '7' DAY)
 `;
 
-export function createSession(tokenHash: string, userId: number, oldTokenHash: null | string): Promise<void>
+export function create_Session(tokenHash: string, userId: number, oldTokenHash: null | string): Promise<void>
 {
     async function work(db: DB_TConn): Promise<void>
     {
@@ -156,7 +156,7 @@ export function createSession(tokenHash: string, userId: number, oldTokenHash: n
     return transaction(work);
 }
 
-export async function deleteSession(tokenHash: string): Promise<void> { await query(SQL_SESSION_DELETE, [tokenHash]); }
+export async function delete_Session(tokenHash: string): Promise<void> { await query(SQL_SESSION_DELETE, [tokenHash]); }
 
 
 
@@ -173,11 +173,11 @@ export const SQL_PHONE_INSERT: string = `INSERT INTO user_phone (user_id, phone)
 export const SQL_PHONE_DELETE: string = `DELETE FROM user_phone WHERE user_id = ? AND phone = ?`;
 export const SQL_USER_LOCK:    string = `SELECT user_id FROM users WHERE user_id = ? FOR UPDATE`;
 
-export       function userPhones (userId: number):                Promise<string[]>  { return queryColumn(SQL_PHONES,       [userId], 'phone'); }
-export async function removePhone(userId: number, phone: string): Promise<void>      { await  query      (SQL_PHONE_DELETE, [userId, phone]);   }
+export       function get_UserPhones(userId: number):                Promise<string[]>  { return queryColumn(SQL_PHONES,       [userId], 'phone'); }
+export async function remove_Phone  (userId: number, phone: string): Promise<void>      { await  query      (SQL_PHONE_DELETE, [userId, phone]);   }
 
 /* Two quick clicks run one after the other, so neither gets past the limit. */
-export function addPhone(userId: number, phone: string): Promise<'ok' | 'have' | 'full'>
+export function add_Phone(userId: number, phone: string): Promise<'ok' | 'have' | 'full'>
 {
     async function work(db: DB_TConn): Promise<'ok' | 'have' | 'full'>
     {
@@ -209,5 +209,5 @@ export type DB_TEducator = {
 export const SQL_EDUCATOR:           string = `SELECT bio, expertise FROM educator WHERE user_id = ?`;
 export const SQL_EDUCATOR_TUTORIALS: string = `SELECT tutorial_id, title FROM tutorial WHERE educator_id = ? ORDER BY title`;
 
-export function educator         (userId: number): Promise<undefined | DB_TEducator>  { return queryMaybe<DB_TEducator>(SQL_EDUCATOR,           [userId]); }
-export function educatorTutorials(userId: number): Promise<DB_TTutorialLink[]>        { return query<DB_TTutorialLink> (SQL_EDUCATOR_TUTORIALS, [userId]); }
+export function get_Educator         (userId: number): Promise<undefined | DB_TEducator>  { return queryMaybe<DB_TEducator>(SQL_EDUCATOR,           [userId]); }
+export function get_EducatorTutorials(userId: number): Promise<DB_TTutorialLink[]>        { return query<DB_TTutorialLink> (SQL_EDUCATOR_TUTORIALS, [userId]); }

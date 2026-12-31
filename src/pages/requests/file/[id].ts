@@ -7,7 +7,7 @@
 
 import type * as astro               from 'astro';
 import type { DB_TTicketContent }    from '../../../sql.queries';
-import { ticketFile }                from '../../../sql.queries';
+import { get_TicketFile }            from '../../../sql.queries';
 
 
 
@@ -28,7 +28,7 @@ export async function GET(context: astro.APIContext): Promise<Response>
 {
     const actor: App.Locals['actor']           = context.locals.actor;
     const id:    string                        = context.params.id ?? '';
-    const file:  undefined | DB_TTicketContent = actor !== null && /^\d{1,9}$/.test(id) ? await ticketFile(Number(id), actor) : undefined;
+    const file:  undefined | DB_TTicketContent = actor !== null && /^\d{1,9}$/.test(id) ? await get_TicketFile(Number(id), actor) : undefined;
 
     if (file === undefined) {
         return new Response('There is no such file.', { status: 404 });

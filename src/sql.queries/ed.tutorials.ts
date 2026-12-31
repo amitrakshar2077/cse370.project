@@ -88,9 +88,9 @@ export const SQL_PART_TUTORIALS: string = `
     ORDER BY t.title
 `;
 
-export function     tutorials():                    Promise<DB_TTutorialRow[]>         { return query<DB_TTutorialRow>  (SQL_TUTORIALS);                     }
-export function     tutorial (id: number):          Promise<undefined | DB_TTutorial>  { return queryMaybe<DB_TTutorial>(SQL_TUTORIAL,       [id]);          }
-export function partTutorials(componentId: number): Promise<DB_TTutorialLink[]>        { return query<DB_TTutorialLink> (SQL_PART_TUTORIALS, [componentId]); }
+export function     get_Tutorials():                    Promise<DB_TTutorialRow[]>         { return query<DB_TTutorialRow>  (SQL_TUTORIALS);                     }
+export function     get_Tutorial (id: number):          Promise<undefined | DB_TTutorial>  { return queryMaybe<DB_TTutorial>(SQL_TUTORIAL,       [id]);          }
+export function get_PartTutorials(componentId: number): Promise<DB_TTutorialLink[]>        { return query<DB_TTutorialLink> (SQL_PART_TUTORIALS, [componentId]); }
 
 
 
@@ -155,10 +155,10 @@ export const SQL_TUTORIAL_TOTAL: string = `
     WHERE t.tutorial_id = ?
 `;
 
-export function   neededParts (tutorialId: number): Promise<DB_TPartRow[]>      { return query<DB_TPartRow>         (SQL_NEEDED_PARTS,    [tutorialId]); }
-export function tutorialCost  (tutorialId: number): Promise<DB_TCostRow[]>      { return query<DB_TCostRow>         (SQL_TUTORIAL_COST,   [tutorialId]); }
-export function tutorialExtras(tutorialId: number): Promise<DB_TExtraRow[]>     { return query<DB_TExtraRow>        (SQL_TUTORIAL_EXTRAS, [tutorialId]); }
-export function tutorialTotal (tutorialId: number): Promise<DB_TTutorialTotal>  { return queryOne<DB_TTutorialTotal>(SQL_TUTORIAL_TOTAL,  [tutorialId]); }
+export function get_NeededParts   (tutorialId: number): Promise<DB_TPartRow[]>      { return query<DB_TPartRow>         (SQL_NEEDED_PARTS,    [tutorialId]); }
+export function get_TutorialCost  (tutorialId: number): Promise<DB_TCostRow[]>      { return query<DB_TCostRow>         (SQL_TUTORIAL_COST,   [tutorialId]); }
+export function get_TutorialExtras(tutorialId: number): Promise<DB_TExtraRow[]>     { return query<DB_TExtraRow>        (SQL_TUTORIAL_EXTRAS, [tutorialId]); }
+export function calc_TutorialTotal(tutorialId: number): Promise<DB_TTutorialTotal>  { return queryOne<DB_TTutorialTotal>(SQL_TUTORIAL_TOTAL,  [tutorialId]); }
 
 
 
@@ -190,10 +190,10 @@ export const SQL_NEEDED_INSERT: string = `INSERT INTO tutorial_components (tutor
 export const SQL_NEEDED_UPDATE: string = `UPDATE tutorial_components SET quantity = ? WHERE tutorial_id = ? AND component_id = ?`;
 export const SQL_NEEDED_DELETE: string = `DELETE FROM tutorial_components WHERE tutorial_id = ? AND component_id = ?`;
 
-export async function        setVideo(tutorialId: number, url: null | string):                    Promise<void>  { await query     (SQL_VIDEO_UPDATE,  [url, tutorialId]);                   }
-export async function        needPart(tutorialId: number, componentId: number, quantity: number): Promise<void>  { await insertOnce(SQL_NEEDED_INSERT, [tutorialId, componentId, quantity]); }
-export async function       setNeeded(tutorialId: number, componentId: number, quantity: number): Promise<void>  { await query     (SQL_NEEDED_UPDATE, [quantity, tutorialId, componentId]); }
-export async function stopNeedingPart(tutorialId: number, componentId: number):                   Promise<void>  { await query     (SQL_NEEDED_DELETE, [tutorialId, componentId]);           }
+export async function        set_Video(tutorialId: number, url: null | string):                    Promise<void>  { await query     (SQL_VIDEO_UPDATE,  [url, tutorialId]);                   }
+export async function        need_Part(tutorialId: number, componentId: number, quantity: number): Promise<void>  { await insertOnce(SQL_NEEDED_INSERT, [tutorialId, componentId, quantity]); }
+export async function       set_Needed(tutorialId: number, componentId: number, quantity: number): Promise<void>  { await query     (SQL_NEEDED_UPDATE, [quantity, tutorialId, componentId]); }
+export async function stopNeeding_Part(tutorialId: number, componentId: number):                   Promise<void>  { await query     (SQL_NEEDED_DELETE, [tutorialId, componentId]);           }
 
 
 // ---------------- Things we don't sell ----------------
@@ -204,8 +204,8 @@ export const SQL_EXTRA_SAVE: string = `
 `;
 export const SQL_EXTRA_DELETE: string = `DELETE FROM tutorial_components_extra WHERE tutorial_id = ? AND item = ?`;
 
-export async function   saveExtra(tutorialId: number, item: string, quantity: number, price: number): Promise<void>  { await query(SQL_EXTRA_SAVE,   [tutorialId, item, quantity, price]); }
-export async function removeExtra(tutorialId: number, item: string):                                  Promise<void>  { await query(SQL_EXTRA_DELETE, [tutorialId, item]);                  }
+export async function   save_Extra(tutorialId: number, item: string, quantity: number, price: number): Promise<void>  { await query(SQL_EXTRA_SAVE,   [tutorialId, item, quantity, price]); }
+export async function remove_Extra(tutorialId: number, item: string):                                  Promise<void>  { await query(SQL_EXTRA_DELETE, [tutorialId, item]);                  }
 
 
 // ---------------- TUTORIAL_FEATURED_IN: the projects a tutorial is for ----------------
@@ -220,8 +220,8 @@ export const SQL_PROJECT_OPTIONS: string = `SELECT project_id, title, difficulty
 export const SQL_FEATURE_INSERT:  string = `INSERT INTO tutorial_featured_in (tutorial_id, project_id) VALUES (?, ?)`;
 export const SQL_FEATURE_DELETE:  string = `DELETE FROM tutorial_featured_in WHERE tutorial_id = ? AND project_id = ?`;
 
-export function featuredProjects(tutorialId: number): Promise<DB_TProjectLink[]>  { return query<DB_TProjectLink>(SQL_FEATURED_PROJECTS, [tutorialId]); }
-export function projectOptions  ():                   Promise<DB_TProjectLink[]>  { return query<DB_TProjectLink>(SQL_PROJECT_OPTIONS);                 }
+export function get_FeaturedProjects(tutorialId: number): Promise<DB_TProjectLink[]>  { return query<DB_TProjectLink>(SQL_FEATURED_PROJECTS, [tutorialId]); }
+export function get_ProjectOptions  ():                   Promise<DB_TProjectLink[]>  { return query<DB_TProjectLink>(SQL_PROJECT_OPTIONS);                 }
 
-export async function featureProject(tutorialId: number, projectId: number): Promise<void>  { await insertOnce(SQL_FEATURE_INSERT, [tutorialId, projectId]); }
-export async function stopFeaturing (tutorialId: number, projectId: number): Promise<void>  { await query     (SQL_FEATURE_DELETE, [tutorialId, projectId]); }
+export async function feature_Project      (tutorialId: number, projectId: number): Promise<void>  { await insertOnce(SQL_FEATURE_INSERT, [tutorialId, projectId]); }
+export async function stopFeaturing_Project(tutorialId: number, projectId: number): Promise<void>  { await query     (SQL_FEATURE_DELETE, [tutorialId, projectId]); }
