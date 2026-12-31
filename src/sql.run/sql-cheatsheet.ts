@@ -90,7 +90,7 @@ export const SHEET: T_Group[] = [
     },
     {
         title:   'Change rows',
-        note:    'With Transactionize on, ROLLBACK brings everything back.',
+        note:    'With “TRANSACTION - wrap” on, ROLLBACK brings everything back.',
         queries: [
             { name: 'Change a price',                sql: 'UPDATE component SET price = 999 WHERE component_id = 1;\nSELECT name, price FROM component WHERE component_id = 1;\n\n-- a trigger added this row by itself\nSELECT * FROM price_history WHERE component_id = 1 ORDER BY changed_at DESC LIMIT 1;' },
             { name: 'Add a row',                     sql: "INSERT INTO category (name, parent_id)\nVALUES ('My category', NULL);" },
@@ -100,7 +100,7 @@ export const SHEET: T_Group[] = [
     },
     {
         title:   'Change tables',
-        note:    'Turn Transactionize off for these. They are saved right away, and there is no undo.',
+        note:    'Turn off “TRANSACTION - wrap” for these. They are saved right away, and there is no undo.',
         queries: [
             { name: 'Make a table',                  sql: 'CREATE TABLE my_notes (\n    note_id INT AUTO_INCREMENT PRIMARY KEY,\n    text    VARCHAR(200) NOT NULL\n);' },
             { name: 'Add a column',                  sql: 'ALTER TABLE my_notes ADD COLUMN is_done BOOLEAN NOT NULL DEFAULT FALSE;' },

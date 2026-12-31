@@ -26,7 +26,7 @@ import { sql_split, sql_without_comments }  from './sql-split';
  * 4. The run goes to the end of `store.history`. The page shows all of it above the editor, as tables or like the
  *    terminal (sql-terminal.ts). It's only in memory: stop npm run dev, and it's gone.
  *
- * With Transactionize on, the first statement gets a START TRANSACTION in front of it, a SELECT too.
+ * With “TRANSACTION - wrap” on, the first statement gets a START TRANSACTION in front of it, a SELECT too.
  * That transaction stays open after the run, so the next runs don't get another one. You decide at the end:
  *
  *      Run  ==>  Run  ==>  Run  ==>  COMMIT        all of it is saved
@@ -173,7 +173,7 @@ function refusal_find(sql: string): undefined | string
 
     const first_word: string = words.match(/^\w+/)?.[0].toUpperCase() ?? 'This';
     const first_step: string = store.open === undefined ? 'To run it,' : 'To run it, first end this transaction, then';
-    return `Nothing was run. ${first_word} has a typo, or it is something that ROLLBACK can't undo. ${first_step} turn Transactionize off.`;
+    return `Nothing was run. ${first_word} has a typo, or it is something that ROLLBACK can't undo. ${first_step} turn off “TRANSACTION - wrap”.`;
 }
 
 /* The first statement gets a START TRANSACTION, a SELECT too. Only not if you typed it yourself, or if you typed the COMMIT or ROLLBACK. */

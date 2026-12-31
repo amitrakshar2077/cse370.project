@@ -5,7 +5,7 @@
 
 
 
-import type { Conn }                              from '../lib/db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                          from '../lib/db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TMethod }                        from './checkout';
 import type { DB_TOrderLock, DB_TOrderPayment }   from './shared';
 import type { DB_TTicketStatus }                  from './tickets';
@@ -265,7 +265,7 @@ export function advanceOrder(orderId: number, to: 'shipped' | 'delivered'): Prom
 {
     const step_before: DB_TOrderStatus = (to === 'shipped') ? 'pending' : 'shipped';
 
-    async function work(db: Conn): Promise<boolean>
+    async function work(db: DB_TConn): Promise<boolean>
     {
         const orders: DB_TOrderLock[]           = await db.query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
         const order:  undefined | DB_TOrderLock = orders[0];
@@ -327,7 +327,7 @@ export const SQL_WALLET_REFUND: string = `
  */
 export function cancelOrder(customerId: number, orderId: number): Promise<boolean>
 {
-    async function work(db: Conn): Promise<boolean>
+    async function work(db: DB_TConn): Promise<boolean>
     {
         const orders: DB_TOrderLock[]           = await db.query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
         const order:  undefined | DB_TOrderLock = orders[0];

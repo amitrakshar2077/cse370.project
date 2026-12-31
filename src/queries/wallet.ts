@@ -5,7 +5,7 @@
 
 
 
-import type { Conn }                       from '../lib/db';    // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                   from '../lib/db';    // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TBalance, DB_TPoints }    from './shared';
 import { query, transaction }              from '../lib/db';
 import { queryMaybe, queryOne }            from './shared';
@@ -90,7 +90,7 @@ export async function rewardPoints(customerId: number): Promise<number>
 /* Turn points into wallet money. Returns false if the customer doesn't have that many. */
 export function convertPoints(customerId: number, points: number): Promise<boolean>
 {
-    async function work(db: Conn): Promise<boolean>
+    async function work(db: DB_TConn): Promise<boolean>
     {
         const customers: DB_TPoints[]           = await db.query<DB_TPoints>(SQL_POINTS_LOCK, [customerId]);
         const customer:  undefined | DB_TPoints = customers[0];

@@ -8,8 +8,14 @@ USE electro2077;
 -- ---------------------------------------------------------------------------
 -- People
 -- ---------------------------------------------------------------------------
+-- USER:       renamed users: USER is a reserved word.
+--
+-- USER_PHONE: USER's multivalued attribute PHONE. Saved as + and digits, so one number is always written one way.
+--
+-- CUSTOMER, STAFF, EDUCATOR:
+--             specialization of USER: overlapping, one user can be a customer, staff and an educator.
+-- ---------------------------------------------------------------------------
 
--- USER (renamed users: USER is a reserved word)
 CREATE TABLE users (
   user_id    INT           NOT NULL AUTO_INCREMENT,
   first_name VARCHAR(50)   NOT NULL,
@@ -23,7 +29,6 @@ CREATE TABLE users (
   UNIQUE KEY uq_users_email (email)
 );
 
--- USER_PHONE: USER's multivalued attribute PHONE. Saved as + and digits, so one number is always written one way.
 CREATE TABLE user_phone (
   user_id INT          NOT NULL,
   phone   VARCHAR(16)  NOT NULL,
@@ -33,7 +38,6 @@ CREATE TABLE user_phone (
     REFERENCES users (user_id) ON DELETE CASCADE
 );
 
--- Specialization of USER (overlapping: one user can be a customer, staff and an educator).
 CREATE TABLE customer (
   user_id       INT           NOT NULL,
   reward_points INT           NOT NULL DEFAULT 0,

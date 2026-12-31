@@ -5,7 +5,7 @@
 
 
 
-import type { Conn }                                                  from '../lib/db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                                              from '../lib/db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { T_FileType, T_Upload }                                  from '../lib/uploads';
 import type { DB_TOrderLock, DB_TOrderPayment, DB_TPoints }           from './shared';
 import type { DB_TActor }                                             from './users';
@@ -180,7 +180,7 @@ export const SQL_TICKET_FILE_ADD: string = `
 `;
 
 /* message_id = null ==> they belong to the first message */
-async function filesSave(db: Conn, ticketId: number, message_id: null | number, files: T_Upload[]): Promise<void>
+async function filesSave(db: DB_TConn, ticketId: number, message_id: null | number, files: T_Upload[]): Promise<void>
 {
     for (const file of files) {
         await db.query(SQL_TICKET_FILE_ADD, [ticketId, message_id, file.name, file.type, file.content.length, file.content]);
@@ -190,7 +190,7 @@ async function filesSave(db: Conn, ticketId: number, message_id: null | number, 
 /* Returns the number of the new ticket. */
 export function askHelp(customerId: number, message: string, files: T_Upload[]): Promise<number>
 {
-    async function work(db: Conn): Promise<number>
+    async function work(db: DB_TConn): Promise<number>
     {
         const ticket_id: number = await db.insert(SQL_TICKET_HELP, [message, customerId]);
 
@@ -204,7 +204,7 @@ export function askHelp(customerId: number, message: string, files: T_Upload[]):
  * null ==> it isn't their order, it wasn't delivered, or they asked before. */
 export function askRefund(customerId: number, orderId: number, message: string, files: T_Upload[]): Promise<null | number>
 {
-    async function work(db: Conn): Promise<null | number>
+    async function work(db: DB_TConn): Promise<null | number>
     {
         const orders: DB_TOrderLock[]           = await db.query<DB_TOrderLock>(SQL_ORDER_LOCK, [orderId]);
         const order:  undefined | DB_TOrderLock = orders[0];
@@ -255,9 +255,9 @@ export const SQL_TICKET_REOPEN: string = `
     WHERE ticket_id = ?
 `;
 
-async function ticketLock(db: Conn, ticketId: number): Promise<undefined | DB_TTicketLock> { return (await db.query<DB_TTicketLock>(SQL_TICKET_LOCK, [ticketId]))[0]; }
+async function ticketLock(db: DB_TConn, ticketId: number): Promise<undefined | DB_TTicketLock> { return (await db.query<DB_TTicketLock>(SQL_TICKET_LOCK, [ticketId]))[0]; }
 
-async function files_fit(db: Conn, ticketId: number, files: T_Upload[]): Promise<boolean>
+async function files_fit(db: DB_TConn, ticketId: number, files: T_Upload[]): Promise<boolean>
 {
     if (files.length === 0) {
         return true;
@@ -267,7 +267,7 @@ async function files_fit(db: Conn, ticketId: number, files: T_Upload[]): Promise
     return counts[0].files + files.length <= FILES_TICKET;
 }
 
-async function messageSave(db: Conn, ticketId: number, userId: number, body: string, files: T_Upload[]): Promise<void>
+async function messageSave(db: DB_TConn, ticketId: number, userId: number, body: string, files: T_Upload[]): Promise<void>
 {
     const message_id: number = await db.insert(SQL_TICKET_MESSAGE_ADD, [ticketId, userId, body]);
     await filesSave(db, ticketId, message_id, files);
@@ -282,7 +282,7 @@ async function messageSave(db: Conn, ticketId: number, userId: number, body: str
  */
 export function replyTicket(ticketId: number, actor: DB_TActor, body: string, files: T_Upload[]): Promise<'ok' | 'none' | 'full'>
 {
-    async function work(db: Conn): Promise<'ok' | 'none' | 'full'>
+    async function work(db: DB_TConn): Promise<'ok' | 'none' | 'full'>
     {
         const ticket:  undefined | DB_TTicketLock = await ticketLock(db, ticketId);
         const is_mine: boolean                    = (ticket?.customer_id === actor.user_id);
@@ -318,7 +318,7 @@ export type DB_TDecision = {
  * Put what was paid for the parts (not delivery) in the wallet, and take back the points the order earned.
  * Points that the customer already turned into money come off the refund instead.
  */
-async function refundPay(db: Conn, ticket: DB_TTicketLock, restock: boolean): Promise<void>
+async function refundPay(db: DB_TConn, ticket: DB_TTicketLock, restock: boolean): Promise<void>
 {
     const customers: DB_TPoints[]       = await db.query<DB_TPoints>      (SQL_POINTS_LOCK,      [ticket.customer_id]);
     if (restock)                          await db.query                  (SQL_ORDER_PARTS_LOCK, [ticket.order_id]);
@@ -345,7 +345,7 @@ async function refundPay(db: Conn, ticket: DB_TTicketLock, restock: boolean): Pr
  */
 export function decideRefund(ticketId: number, actor: DB_TActor, decision: DB_TDecision): Promise<'ok' | 'own' | 'closed' | 'full'>
 {
-    async function work(db: Conn): Promise<'ok' | 'own' | 'closed' | 'full'>
+    async function work(db: DB_TConn): Promise<'ok' | 'own' | 'closed' | 'full'>
     {
         const ticket: undefined | DB_TTicketLock = await ticketLock(db, ticketId);
 

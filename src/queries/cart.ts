@@ -5,7 +5,7 @@
 
 
 
-import type { Conn }                      from '../lib/db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                  from '../lib/db';     // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TMoneyOff, DB_TTotal }   from './shared';
 import { query, transaction }             from '../lib/db';
 import { queryMaybe, queryOne }           from './shared';
@@ -90,7 +90,7 @@ export async function removeFromCart(customerId: number, componentId: number): P
 /* Add pieces of a part, on top of any already in the cart. If that is more than the stock, nothing changes. */
 export function addToCart(customerId: number, componentId: number, quantity: number): Promise<DB_TCartAdded>
 {
-    async function work(db: Conn): Promise<DB_TCartAdded>
+    async function work(db: DB_TConn): Promise<DB_TCartAdded>
     {
         await db.query(SQL_CART_LOCK, [customerId]);
 
@@ -128,7 +128,7 @@ export function addToCart(customerId: number, componentId: number, quantity: num
 /* Set the quantity and return null, or change nothing and return the stock if there isn't enough. */
 export function setCartQuantity(customerId: number, componentId: number, quantity: number): Promise<null | number>
 {
-    async function work(db: Conn): Promise<null | number>
+    async function work(db: DB_TConn): Promise<null | number>
     {
         await db.query(SQL_CART_LOCK, [customerId]);
 
@@ -205,7 +205,7 @@ export function sqlCartAddAll(list: DB_TList): string
 /* Returns the ids of the parts that were left out. `times` is the value for the ? in source.quantity, a tutorial has none. */
 function addListToCart(list: DB_TList, customerId: number, id: number, times: number[]): Promise<number[]>
 {
-    async function work(db: Conn): Promise<number[]>
+    async function work(db: DB_TConn): Promise<number[]>
     {
         await db.query(SQL_CART_LOCK, [customerId]);
 

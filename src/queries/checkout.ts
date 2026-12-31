@@ -5,7 +5,7 @@
 
 
 
-import type { Conn }                                                       from '../lib/db';        // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                                                   from '../lib/db';        // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TBalance, DB_TMoneyOff, DB_TTotal }                       from './shared';
 import type { DB_TTopUps }                                                 from './wallet';
 import type { DB_TVoucher }                                                from './cart';
@@ -159,7 +159,7 @@ function newTrackingNo(): string { return 'E77-' + randomBytes(5).toString('hex'
  */
 export function placeOrder(customerId: number, checkout: DB_TCheckout): Promise<DB_TCheckoutResult>
 {
-    async function work(db: Conn): Promise<DB_TCheckoutResult>
+    async function work(db: DB_TConn): Promise<DB_TCheckoutResult>
     {
         // ======== 1. Lock ========
         // Both locks come first. A second click waits here, then finds the cart empty.

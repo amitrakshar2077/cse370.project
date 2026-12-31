@@ -1,60 +1,139 @@
-// Logging a visitor in and out.
-// The browser gets a random token in a cookie; USER_SESSION keeps only the token's SHA-256,
-// so reading the table is not enough to log in as somebody. Deleting the row ends the session.
-import { createHash, randomBytes } from 'node:crypto';
-import type { APIContext } from 'astro';
-import { checkPassword, hashPassword } from './password';
-import { actorBySession, createSession, deleteSession, userByLogin } from '../queries';
 
-const COOKIE = 'session';
-const DAYS = 7; // the same as SQL_SESSION_INSERT
 
-type Context = Pick<APIContext, 'cookies' | 'url'>;
-const sha256 = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** The logged-in user, or null. */
-export async function currentActor({ cookies }: Pick<Context, 'cookies'>) {
-  const token = cookies.get(COOKIE)?.value;
-  return token ? actorBySession(sha256(token)) : null;
+
+
+
+
+import type { APIContext }                                            from 'astro';         // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TActor, DB_TLogin }                                  from '../queries';
+import { createHash, randomBytes }                                    from 'node:crypto';
+import { checkPassword, hashPassword }                                from './password';
+import { actorBySession, createSession, deleteSession, userByLogin }  from '../queries';
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  SESSION:  logging in and out                         │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * 1. Somebody logs in. checkLogin() checks the password.
+ * 2. logIn() makes a random token. The browser gets it in a cookie, and USER_SESSION gets its SHA-256.
+ * 3. The browser sends the cookie with every request, and currentActor() finds the user who belongs to it.
+ * 4. logOut() deletes the row, so the token doesn't work anymore.
+ *
+ * The table only has the SHA-256 of the token. So reading the table is not enough to log in as somebody.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type SESSION_TContext = Pick<APIContext, 'cookies' | 'url'>;                // only what we need, so a page can give us its whole Astro
+type SESSION_TCookies = Pick<APIContext, 'cookies'>;
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - The cookie
+
+const COOKIE: string = 'session';
+const DAYS:   number = 7;                                   // same as SQL_SESSION_INSERT
+
+function sha256    (token:   string):           string              { return createHash('sha256').update(token).digest('hex'); }
+function token_read(context: SESSION_TCookies): undefined | string  { return context.cookies.get(COOKIE)?.value;               }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Session
+
+/* The user who is logged in, null ==> nobody is */
+export async function currentActor(context: SESSION_TCookies): Promise<null | DB_TActor>
+{
+    const token: undefined | string = token_read(context);
+
+    if (token) return actorBySession(sha256(token));
+    else       return null;
 }
 
-/** Starts a new session. Any session this browser already had is ended. */
-export async function logIn({ cookies, url }: Context, userId: number) {
-  const old = cookies.get(COOKIE)?.value;
-  const token = randomBytes(32).toString('base64url');
-  await createSession(sha256(token), userId, old ? sha256(old) : null);
-  cookies.set(COOKIE, token, {
-    path: '/',
-    httpOnly: true, // page scripts can't read it
-    sameSite: 'lax',
-    secure: url.protocol === 'https:', // plain http is still needed on localhost and the Wi-Fi address
-    maxAge: DAYS * 24 * 60 * 60,
-  });
+/* Start a new session. If this browser already had one, that one ends. */
+export async function logIn(context: SESSION_TContext, userId: number): Promise<void>
+{
+    const old_token: undefined | string = token_read(context);
+    const new_token: string             = randomBytes(32).toString('base64url');
+
+    await createSession(sha256(new_token), userId, old_token ? sha256(old_token) : null);
+
+    context.cookies.set(COOKIE, new_token, {
+        path:     '/',
+        httpOnly: true,                                     // scripts on the page can't read it
+        sameSite: 'lax',
+        secure:   context.url.protocol === 'https:',        // localhost and the Wi-Fi address are plain http, it has to work there too
+        maxAge:   DAYS * 24 * 60 * 60,
+    });
 }
 
-export async function logOut({ cookies }: Pick<Context, 'cookies'>) {
-  const token = cookies.get(COOKIE)?.value;
-  cookies.delete(COOKIE, { path: '/' });
-  if (token) await deleteSession(sha256(token));
+export async function logOut(context: SESSION_TCookies): Promise<void>
+{
+    const token: undefined | string = token_read(context);
+
+    context.cookies.delete(COOKIE, { path: '/' });
+    if (token) await deleteSession(sha256(token));
 }
 
-let decoy: Promise<string> | undefined;
 
-/** The user's id if the email or username and the password match, otherwise null. */
-export async function checkLogin(login: string, password: string) {
-  const user = await userByLogin(login);
-  // An unknown name is checked against a throwaway hash, so it takes as long as a wrong password
-  // and the response time doesn't reveal which accounts exist.
-  const ok = await checkPassword(password, user?.password ?? (await (decoy ??= hashPassword('no such user'))));
-  return user && ok ? user.user_id : null;
+
+
+// ══════════════════════════════════════════════
+// MARK: - Checking a login
+
+let decoy: undefined | Promise<string> = undefined;
+
+/* A hash that belongs to nobody. We make it once, when it's needed the first time. */
+function decoy_hash(): Promise<string>
+{
+    if (decoy === undefined) {
+        decoy = hashPassword('no such user');
+    }
+    return decoy;
 }
 
-/** A path on this site, or "/". Refuses "//evil.example", "/\t/evil.example" and the like. */
-export function localPath(value: unknown) {
-  if (typeof value !== 'string' || !value.startsWith('/')) return '/';
-  const base = 'http://this.site';
-  if (!URL.canParse(value, base)) return '/';
-  const url = new URL(value, base);
-  if (url.origin !== base || url.pathname.startsWith('//')) return '/';
-  return url.pathname + url.search + url.hash;
+/*
+ * The id of the user, null ==> wrong name or wrong password.
+ *
+ * If there is no such user we still check the password, against the decoy. So both take equally long.
+ * Otherwise a fast "no" would tell everybody which accounts exist. Don't return early in here!
+ */
+export async function checkLogin(login: string, password: string): Promise<null | number>
+{
+    const user:   undefined | DB_TLogin = await userByLogin(login);
+    const stored: string                = user?.password ?? await decoy_hash();
+    const ok:     boolean               = await checkPassword(password, stored);
+
+    if (user !== undefined && ok) return user.user_id;
+    else                          return null;
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Where to go after the login
+
+/* A path on this site, otherwise '/'. So nobody can make a link to our login that ends on their site: "//evil.example", "/\t/evil.example" */
+export function localPath(value: unknown): string
+{
+    const base: string = 'http://this.site';                // only to have something in front of the path, nobody ever goes there
+
+    if (typeof value !== 'string')  return '/';
+    if (!value.startsWith('/'))     return '/';
+    if (!URL.canParse(value, base)) return '/';
+
+    const url: URL = new URL(value, base);
+
+    if (url.origin !== base)            return '/';
+    if (url.pathname.startsWith('//'))  return '/';
+    return url.pathname + url.search + url.hash;
 }

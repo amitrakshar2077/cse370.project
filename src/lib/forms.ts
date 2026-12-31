@@ -1,157 +1,263 @@
-// Small helpers for reading and checking submitted forms.
-import { SUBTYPES } from './subtypes';
-import type { DB_TComponentInput } from '../queries';
-import type { DB_TKind } from '../queries';
 
-export const text = (f: FormData, key: string, max = 255) => String(f.get(key) ?? '').trim().slice(0, max);
-export const optional = (f: FormData, key: string, max = 255) => text(f, key, max) || null;
 
-/** A text with more lines. A form sends every line break as \r\n, but the browser counts it as one letter, so we do too. */
-export const paragraph = (f: FormData, key: string, max: number) => String(f.get(key) ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 
-export function whole(f: FormData, key: string): number | null {
-  const v = text(f, key, 12);
-  return /^-?\d+$/.test(v) ? Number(v) : null;
-}
 
-export function decimal(f: FormData, key: string): number | null {
-  const v = text(f, key, 20);
-  return /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : null;
-}
 
-/** The submitted text fields as plain strings, to put back in the form after an error. */
-export function draftOf(f: FormData): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of f.entries()) if (typeof v === 'string') out[k] = v;
-  return out;
-}
 
-/**
- * A phone number as + and digits, or null if it isn't one. A number without a country code is Bangladeshi:
- * "01712-345678", "8801712345678" and "+880 1712 345678" all give "+8801712345678".
+
+import type { DB_TComponentInput, DB_TKind }   from '../queries';           // import "type" ==> only the declarations, nothing is loaded while the code runs
+import { SUBTYPES }                            from './subtypes';
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  FORMS:  reading and checking what people send        │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * 1. Somebody presses the button of a form, and the page gets a FormData. Everything in there is text.
+ * 2. text(), whole(), decimal()... take one field out of it.
+ * 3. The parse...() functions check a whole form. They give back the values, or all the sentences about what is wrong.
+ *
+ * The browser checks the forms too, but anybody can skip that. So we never believe what comes in, and check it all again.
  */
-export function parsePhone(raw: string): string | null {
-  if (!/^\+?[0-9 ()-]+$/.test(raw)) return null;
-  const phone = raw.replace(/[ ()-]/g, '')
-    .replace(/^00/, '+')
-    .replace(/^0/, '+880')
-    .replace(/^880/, '+880')
-    .replace(/^\+8800/, '+880');
-  const valid = phone.startsWith('+880') ? /^\+880(1\d{9}|[2-9]\d{6,9})$/ : /^\+[1-9]\d{7,14}$/;
-  return valid.test(phone) ? phone : null;
-}
 
-export const PASSWORD_MIN = 8;
-export const PASSWORD_MAX = 128;
-const USERNAME = /^[a-z0-9][a-z0-9._]{2,29}$/;
 
-export interface Registration {
-  first_name: string;
-  last_name: string | null;
-  username: string;
-  email: string;
-  password: string;
-}
+// ══════════════════════════════════════════════
+// MARK: - Types
 
-export function parseRegistration(f: FormData): { value?: Registration; errors: string[] } {
-  const errors: string[] = [];
+export type FORM_TResult<T> = {
+    value?: T;                                              // missing ==> something was wrong
+    errors: string[];                                       // sentences for the visitor
+};
 
-  const first_name = text(f, 'first_name');
-  const last_name = optional(f, 'last_name');
-  if (!first_name) errors.push('Fill in your first name.');
-  if (first_name.length > 50 || (last_name ?? '').length > 50) errors.push('Names can have up to 50 characters.');
+export type FORM_TSubtypeValues = Record<string, string | number>;
 
-  // No "@", so a username can never look like somebody's email.
-  const username = text(f, 'username').toLowerCase();
-  if (!USERNAME.test(username)) errors.push('The username must have 3 to 30 letters, digits, dots or underscores, starting with a letter or digit.');
+export type FORM_TSubtypeResult = {
+    values?: FORM_TSubtypeValues;                           // missing ==> something was wrong
+    errors:  string[];
+};
 
-  // Lowercase, so Rey@x.com and rey@x.com are one account.
-  const email = text(f, 'email').toLowerCase();
-  if (email.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push('Enter a valid email address, up to 100 characters.');
+export type FORM_TRegistration = {
+    first_name: string;
+    last_name:  null | string;
+    username:   string;
+    email:      string;
+    password:   string;
+};
 
-  // Taken exactly as typed: spaces count, and nothing is cut off.
-  const password = String(f.get('password') ?? '');
-  // The dev mode override on /register lifts the minimum. It only weakens the account being made, and gives no role.
-  const min = f.get('override') === 'on' ? 1 : PASSWORD_MIN;
-  if (password.length < min || password.length > PASSWORD_MAX) errors.push(`The password must have ${min} to ${PASSWORD_MAX} characters.`);
-  else if (password !== String(f.get('password_again') ?? '')) errors.push('The two passwords are different.');
+export type FORM_TChoices = {                               // what really exists, so nobody can send us an id that doesn't
+    categoryIds:  Set<number>;
+    componentIds: Set<number>;
+};
 
-  return errors.length > 0 ? { errors } : { value: { first_name, last_name, username, email, password }, errors };
-}
 
-/** "a, b ,A" -> ['a', 'b'] (trimmed, no empties, no repeats ignoring case). */
-export function parseBrands(raw: string): string[] {
-  const seen = new Set<string>();
-  const brands: string[] = [];
-  for (const part of raw.split(',')) {
-    const b = part.trim().slice(0, 60);
-    if (b && !seen.has(b.toLowerCase())) {
-      seen.add(b.toLowerCase());
-      brands.push(b);
+
+
+// ══════════════════════════════════════════════
+// MARK: - One field
+
+const WHOLE:   RegExp = /^-?\d+$/;
+const DECIMAL: RegExp = /^-?\d+(\.\d+)?$/;
+
+/* null ==> it doesn't look like a number */
+function to_number(typed: string, pattern: RegExp): null | number { return pattern.test(typed) ? Number(typed) : null; }
+
+/* A form sends every new line as \r\n, but the browser counts it as one letter. So paragraph() counts it as one too. */
+export function text     (form: FormData, key: string, max: number = 255): string         { return String(form.get(key) ?? '').trim().slice(0, max);                         }
+export function paragraph(form: FormData, key: string, max: number):       string         { return String(form.get(key) ?? '').replace(/\r\n/g, '\n').trim().slice(0, max); }
+export function optional (form: FormData, key: string, max: number = 255): null | string  { return text(form, key, max) || null;                                             }
+export function whole    (form: FormData, key: string):                    null | number  { return to_number(text(form, key, 12), WHOLE);                                    }
+export function decimal  (form: FormData, key: string):                    null | number  { return to_number(text(form, key, 20), DECIMAL);                                  }
+
+/* Everything they typed. After an error we put it back into the form, so they don't have to type it again. */
+export function draftOf(form: FormData): Record<string, string>
+{
+    const draft: Record<string, string> = {};
+
+    for (const [key, value] of form.entries()) {
+        if (typeof value === 'string') draft[key] = value;  // the others are files
     }
-  }
-  return brands;
+    return draft;
 }
 
-export interface Choices {
-  categoryIds: Set<number>;
-  componentIds: Set<number>;
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Phone numbers
+
+const PHONE_LETTERS:    RegExp = /^\+?[0-9 ()-]+$/;
+const PHONE_BANGLADESH: RegExp = /^\+880(1\d{9}|[2-9]\d{6,9})$/;            // mobile | landline
+const PHONE_OTHER:      RegExp = /^\+[1-9]\d{7,14}$/;
+
+/*
+ * + and digits, null ==> it isn't a phone number. If there is no country code, it's a number from Bangladesh.
+ *
+ *      01712-345678        ==>  +8801712345678
+ *      8801712345678       ==>  +8801712345678
+ *      +880 1712 345678    ==>  +8801712345678
+ */
+export function parsePhone(raw: string): null | string
+{
+    if (!PHONE_LETTERS.test(raw)) return null;
+
+    const phone: string = raw
+        .replace(/[ ()-]/g,  '')
+        .replace(/^00/,      '+')
+        .replace(/^0/,       '+880')
+        .replace(/^880/,     '+880')
+        .replace(/^\+8800/,  '+880');
+
+    const pattern: RegExp = phone.startsWith('+880') ? PHONE_BANGLADESH : PHONE_OTHER;
+
+    if (pattern.test(phone)) return phone;
+    else                     return null;
 }
 
-/** The fields every part has, whatever its subtype. */
-export function parseComponent(f: FormData, ok: Choices, selfId?: number): { value?: DB_TComponentInput; errors: string[] } {
-  const errors: string[] = [];
 
-  const name = text(f, 'name', 120);
-  if (!name) errors.push('Give the part a name.');
 
-  const price = decimal(f, 'price');
-  if (price === null || price < 0 || price > 99999999.99) errors.push('Price must be a number from 0 to 99,999,999.99.');
 
-  const category_id = whole(f, 'category_id');
-  if (category_id === null || !ok.categoryIds.has(category_id)) errors.push('Pick a category.');
+// ══════════════════════════════════════════════
+// MARK: - Making an account
 
-  const altRaw = text(f, 'alternative_of', 12);
-  let alternative_of: number | null = null;
-  if (altRaw) {
-    alternative_of = whole(f, 'alternative_of');
-    if (alternative_of === null || !ok.componentIds.has(alternative_of)) errors.push('Pick an existing part as the alternative, or leave it empty.');
-    else if (alternative_of === selfId) errors.push('A part cannot be its own alternative.');
-  }
+export const PASSWORD_MIN: number = 8;
+export const PASSWORD_MAX: number = 128;
 
-  // The datasheet is rendered as a link, so only web addresses are accepted.
-  const datasheet = optional(f, 'datasheet', 255);
-  if (datasheet && !/^https?:\/\//i.test(datasheet)) errors.push('The datasheet must be a web address starting with http:// or https://.');
+const NAME_MAX:  number = 50;
+const EMAIL_MAX: number = 100;
 
-  if (errors.length > 0) return { errors };
-  return {
-    errors,
-    value: {
-      name,
-      price: Math.round(price! * 100) / 100,
-      description: optional(f, 'description', 2000),
-      package: optional(f, 'package', 40),
-      datasheet,
-      category_id: category_id!,
-      alternative_of,
-    },
-  };
+const USERNAME: RegExp = /^[a-z0-9][a-z0-9._]{2,29}$/;                      // no "@", so a username can never look like somebody's email
+const EMAIL:    RegExp = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function parseRegistration(form: FormData): FORM_TResult<FORM_TRegistration>
+{
+    const first_name:     string        = text(form, 'first_name');
+    const last_name:      null | string = optional(form, 'last_name');
+    const username:       string        = text(form, 'username').toLowerCase();
+    const email:          string        = text(form, 'email').toLowerCase();                // so Rey@x.com and rey@x.com are one account
+    const password:       string        = String(form.get('password')       ?? '');         // exactly as they typed it. Spaces count, and we don't cut anything off
+    const password_again: string        = String(form.get('password_again') ?? '');
+
+    // The dev mode switch on /register allows short passwords. It only makes the new account weaker, it doesn't give anybody a role.
+    const password_min: number   = (form.get('override') === 'on') ? 1 : PASSWORD_MIN;
+    const errors:       string[] = [];
+
+    if (first_name === '')                                                       errors.push('Fill in your first name.');
+    if (first_name.length > NAME_MAX || (last_name ?? '').length > NAME_MAX)     errors.push('Names can have up to 50 characters.');
+    if (!USERNAME.test(username))                                                errors.push('The username must have 3 to 30 letters, digits, dots or underscores, starting with a letter or digit.');
+    if (email.length > EMAIL_MAX || !EMAIL.test(email))                          errors.push('Enter a valid email address, up to 100 characters.');
+
+    if      (password.length < password_min || password.length > PASSWORD_MAX)   errors.push(`The password must have ${password_min} to ${PASSWORD_MAX} characters.`);
+    else if (password !== password_again)                                        errors.push('The two passwords are different.');
+
+    if (errors.length > 0) return { errors: errors };
+
+    return {
+        value: {
+            first_name: first_name,
+            last_name:  last_name,
+            username:   username,
+            email:      email,
+            password:   password,
+        },
+        errors: errors,
+    };
 }
 
-/** The columns of one subtype table, checked against that column's range. */
-export function parseSubtype(f: FormData, kind: DB_TKind): { values?: Record<string, string | number>; errors: string[] } {
-  const errors: string[] = [];
-  const values: Record<string, string | number> = {};
-  for (const field of SUBTYPES[kind].fields) {
-    if (field.type === 'text') {
-      const v = text(f, field.name, field.max);
-      if (!v) errors.push(`${field.label} is required.`);
-      values[field.name] = v;
-    } else {
-      const v = field.type === 'int' ? whole(f, field.name) : decimal(f, field.name);
-      if (v === null || v < 0 || v > field.max) errors.push(`${field.label} must be a number from 0 to ${field.max}.`);
-      values[field.name] = v ?? 0;
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Suppliers
+
+const BRAND_MAX: number = 60;
+
+/* "a, b ,A"  ==>  ['a', 'b'].  Nothing empty, and nothing twice. "A" and "a" are the same brand. */
+export function parseBrands(raw: string): string[]
+{
+    const seen:   Set<string> = new Set<string>();
+    const brands: string[]    = [];
+
+    for (const part of raw.split(',')) {
+        const brand: string = part.trim().slice(0, BRAND_MAX);
+        const lower: string = brand.toLowerCase();
+
+        if (brand === '' || seen.has(lower)) continue;
+
+        seen.add(lower);
+        brands.push(brand);
     }
-  }
-  return errors.length > 0 ? { errors } : { values, errors };
+    return brands;
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Parts
+
+const PRICE_MAX: number = 99999999.99;                      // same as component.price
+
+/* What every part has, whatever kind it is. selfId ==> the part we are editing, missing ==> it's a new one. */
+export function parseComponent(form: FormData, choices: FORM_TChoices, selfId?: number): FORM_TResult<DB_TComponentInput>
+{
+    const name:            string        = text    (form, 'name', 120);
+    const price:           null | number = decimal (form, 'price');
+    const category_id:     null | number = whole   (form, 'category_id');
+    const has_alternative: boolean       = text    (form, 'alternative_of', 12) !== '';
+    const alternative_of:  null | number = whole   (form, 'alternative_of');
+    const datasheet:       null | string = optional(form, 'datasheet', 255);
+
+    const errors: string[] = [];
+
+    if (name === '')                                                    errors.push('Give the part a name.');
+    if (price === null || price < 0 || price > PRICE_MAX)               errors.push('Price must be a number from 0 to 99,999,999.99.');
+    if (category_id === null || !choices.categoryIds.has(category_id))  errors.push('Pick a category.');
+
+    if (has_alternative) {
+        if      (alternative_of === null || !choices.componentIds.has(alternative_of)) errors.push('Pick an existing part as the alternative, or leave it empty.');
+        else if (alternative_of === selfId)                                            errors.push('A part cannot be its own alternative.');
+    }
+
+    // The page makes a link out of it. So only web addresses, a javascript: link would run code.
+    if (datasheet !== null && !/^https?:\/\//i.test(datasheet))         errors.push('The datasheet must be a web address starting with http:// or https://.');
+
+    if (errors.length > 0) return { errors: errors };
+
+    return {
+        value: {
+            name:           name,
+            price:          Math.round(price! * 100) / 100,                 // ! ==> not null, otherwise there was an error above
+            description:    optional(form, 'description', 2000),
+            package:        optional(form, 'package', 40),
+            datasheet:      datasheet,
+            category_id:    category_id!,
+            alternative_of: alternative_of,
+        },
+        errors: errors,
+    };
+}
+
+/* The two columns that only this kind of part has. SUBTYPES says how big they can be. */
+export function parseSubtype(form: FormData, kind: DB_TKind): FORM_TSubtypeResult
+{
+    const values: FORM_TSubtypeValues = {};
+    const errors: string[]            = [];
+
+    for (const field of SUBTYPES[kind].fields) {
+        if (field.type === 'text') {
+            const typed: string = text(form, field.name, field.max);
+
+            if (typed === '') errors.push(`${field.label} is required.`);
+            values[field.name] = typed;
+        }
+        else {
+            const typed: null | number = (field.type === 'int') ? whole(form, field.name) : decimal(form, field.name);
+
+            if (typed === null || typed < 0 || typed > field.max) errors.push(`${field.label} must be a number from 0 to ${field.max}.`);
+            values[field.name] = typed ?? 0;
+        }
+    }
+
+    if (errors.length > 0) return { errors: errors };
+    else                   return { values: values, errors: errors };
 }

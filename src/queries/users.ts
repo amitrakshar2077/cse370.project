@@ -5,7 +5,7 @@
 
 
 
-import type { Conn }                 from '../lib/db';      // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }             from '../lib/db';      // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TError }            from './shared';
 import type { DB_TTutorialLink }     from './tutorials';
 import { query, transaction }        from '../lib/db';
@@ -111,7 +111,7 @@ export const SQL_CUSTOMER_INSERT: string = `INSERT INTO customer (user_id) VALUE
 /* Add the user and their CUSTOMER row together. Returns the new id, or which of the two unique columns is taken. */
 export async function registerCustomer(user: DB_TNewCustomer): Promise<number | 'username' | 'email'>
 {
-    async function work(db: Conn): Promise<number>
+    async function work(db: DB_TConn): Promise<number>
     {
         const id: number = await db.insert(SQL_USER_INSERT, [user.first_name, user.last_name, user.username, user.email, user.password_hash]);
         await db.query(SQL_CUSTOMER_INSERT, [id]);
@@ -147,7 +147,7 @@ export const SQL_SESSION_INSERT:  string = `
 
 export function createSession(tokenHash: string, userId: number, oldTokenHash: null | string): Promise<void>
 {
-    async function work(db: Conn): Promise<void>
+    async function work(db: DB_TConn): Promise<void>
     {
                           await db.query(SQL_SESSION_CLEANUP);
         if (oldTokenHash) await db.query(SQL_SESSION_DELETE, [oldTokenHash]);
@@ -179,7 +179,7 @@ export async function removePhone(userId: number, phone: string): Promise<void> 
 /* Two quick clicks run one after the other, so neither gets past the limit. */
 export function addPhone(userId: number, phone: string): Promise<'ok' | 'have' | 'full'>
 {
-    async function work(db: Conn): Promise<'ok' | 'have' | 'full'>
+    async function work(db: DB_TConn): Promise<'ok' | 'have' | 'full'>
     {
         await db.query(SQL_USER_LOCK, [userId]);
         const saved: DB_TPhone[] = await db.query<DB_TPhone>(SQL_PHONES, [userId]);

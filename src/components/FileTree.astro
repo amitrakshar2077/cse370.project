@@ -1,9 +1,9 @@
 ---
 // One level of the folder tree on /code; subfolders render this component again.
-import { codeUrl, type Folder } from '../lib/source-files';
+import { codeUrl, type CODE_TFolder } from '../lib/source-files';
 
 interface Props {
-  folder: Folder;
+  folder: CODE_TFolder;
   /** Path of the open file: its folders start expanded. */
   current: string;
 }

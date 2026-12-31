@@ -5,7 +5,7 @@
 
 
 
-import type { Conn }                    from '../lib/db';   // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                from '../lib/db';   // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TKind, DB_TPartRow }   from './parts';
 import { query, transaction }           from '../lib/db';
 import { SUBTYPES }                     from '../lib/subtypes';
@@ -117,7 +117,7 @@ export function sqlSubtypeInsert(kind: DB_TKind): string
 /* A new part and its one subtype row go in together (disjoint, total specialization). Returns the new id. */
 export function createComponent(component: DB_TComponentInput, kind: DB_TKind, sub: Record<string, string | number>): Promise<number>
 {
-    async function work(db: Conn): Promise<number>
+    async function work(db: DB_TConn): Promise<number>
     {
         const id:         number              = await db.insert(SQL_COMPONENT_INSERT, componentValues(component));
         const sub_values: (string | number)[] = [id];
@@ -207,7 +207,7 @@ export const SQL_STOCK_ADD: string = `
 /* The delivery is logged and the shelf count goes up together, or neither happens. */
 export function recordRestock(componentId: number, supplierId: number, staffId: number, quantity: number): Promise<void>
 {
-    async function work(db: Conn): Promise<void>
+    async function work(db: DB_TConn): Promise<void>
     {
         await db.query(SQL_RESTOCK_INSERT, [componentId, supplierId, staffId, quantity]);
         await db.query(SQL_STOCK_ADD,      [quantity, componentId]);
@@ -287,7 +287,7 @@ export async function stopSupplyingPart(supplierId: number, componentId: number)
 /* Returns the new id. */
 export function createSupplier(name: string, phone: string, brands: string[]): Promise<number>
 {
-    async function work(db: Conn): Promise<number>
+    async function work(db: DB_TConn): Promise<number>
     {
         const id: number = await db.insert(SQL_SUPPLIER_INSERT, [name, phone]);
 
@@ -302,7 +302,7 @@ export function createSupplier(name: string, phone: string, brands: string[]): P
 /* The brand list is replaced as a whole: clear it, then insert the new one. */
 export function updateSupplier(id: number, name: string, phone: string, brands: string[]): Promise<void>
 {
-    async function work(db: Conn): Promise<void>
+    async function work(db: DB_TConn): Promise<void>
     {
         await db.query(SQL_SUPPLIER_UPDATE, [name, phone, id]);
         await db.query(SQL_BRANDS_CLEAR,    [id]);

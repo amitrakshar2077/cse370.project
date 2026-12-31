@@ -1,8 +1,8 @@
 ---
 // The text of a tutorial: paragraphs, numbered steps and code. The look is in styles/paper.css.
-import { pieces, type Block } from '../lib/prose';
+import { pieces, type PROSE_TBlock } from '../lib/prose';
 
-interface Props { blocks: Block[] }
+interface Props { blocks: PROSE_TBlock[] }
 const { blocks } = Astro.props;
 ---
 

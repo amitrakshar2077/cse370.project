@@ -110,7 +110,7 @@ Type `clear` to empty the box, or press **Clear** at its top. If a transaction i
 
 One thing is different from the real terminal. Without an open transaction, every run gets a new connection, so `USE other_database;` and `SET @x = 1;` are forgotten in the next run.
 
-**Transactionize** is on when you open the page. It works like this:
+The switch **TRANSACTION - wrap** is on when you open the page. It works like this:
 
 1. You run your first SQL. The page sends `START TRANSACTION;` in front of it, and the **ROLLBACK** and **COMMIT** buttons next to **Run** wake up.
 2. You run more SQL, as often as you like. All of it belongs to the same transaction, so `START TRANSACTION;` isn't sent again. You see your changes, but nobody else does.
@@ -120,7 +120,7 @@ While the transaction is open, a `SELECT` keeps showing the data from the moment
 
 > **Don't leave a transaction open.** `npm run db:reset` has to wait for it. And the website has to wait when somebody wants to buy a part that you changed. If you run nothing for 10 minutes, the page undoes the transaction by itself.
 
-To run `DROP`, `ALTER` or `CREATE`, turn Transactionize off. A transaction can't undo these, so be careful.
+To run `DROP`, `ALTER` or `CREATE`, turn off **TRANSACTION - wrap**. A transaction can't undo these, so be careful.
 
 Below the editor there are two lists of queries. Click a query and it goes into the editor. Then press **Run**. Click the title of a list to fold it.
 

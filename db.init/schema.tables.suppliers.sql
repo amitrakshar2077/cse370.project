@@ -8,8 +8,16 @@ USE electro2077;
 -- ---------------------------------------------------------------------------
 -- Suppliers
 -- ---------------------------------------------------------------------------
+-- SUPPLIER:           who the store buys its parts from.
+--
+-- SUPPLIER_BRAND:     SUPPLIER's multivalued attribute BRAND.
+--
+-- SUPPLIER_COMPONENT: SUPPLIER can supply COMPONENT (m:n).
+--
+-- RESTOCK:            STAFF logs that a SUPPLIER delivered a COMPONENT.
+--                     The site adds quantity to component.stock_qty in the same transaction.
+-- ---------------------------------------------------------------------------
 
--- SUPPLIER and its multivalued attribute BRAND
 CREATE TABLE supplier (
   supplier_id INT           NOT NULL AUTO_INCREMENT,
   name        VARCHAR(100)  NOT NULL,
@@ -25,7 +33,6 @@ CREATE TABLE supplier_brand (
     REFERENCES supplier (supplier_id) ON DELETE CASCADE
 );
 
--- SUPPLIER can supply COMPONENT (m:n)
 CREATE TABLE supplier_component (
   supplier_id         INT  NOT NULL,
   available_component INT  NOT NULL,
@@ -36,8 +43,6 @@ CREATE TABLE supplier_component (
     REFERENCES component (component_id) ON DELETE CASCADE
 );
 
--- RESTOCK: STAFF logs that a SUPPLIER delivered a COMPONENT.
--- The site adds quantity to component.stock_qty in the same transaction.
 CREATE TABLE restock (
   component_id INT       NOT NULL,
   supplier_id  INT       NOT NULL,

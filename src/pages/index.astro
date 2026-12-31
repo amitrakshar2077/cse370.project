@@ -1,6 +1,6 @@
 ---
 import type { DB_TCategoryCount, DB_TPartRow, DB_TPriceChange }  from '../queries';
-import type { StockLevel }                                       from '../lib/format';
+import type { FORMAT_TStock, FORMAT_TStockLevel }                from '../lib/format';
     // import "type" ==> only the declarations, nothing is loaded while the code runs
 
 import Base     from '../layouts/Base.astro';
@@ -42,7 +42,7 @@ type T_HomeData = [DB_TCategoryCount[], DB_TPartRow[], DB_TPriceChange[], T_Tota
 type T_Row_StockLow = {
     name:  string;
     href:  string;
-    level: StockLevel;                                      // the CSS picks the colour from this
+    level: FORMAT_TStockLevel;                              // the CSS picks the colour from this
     text:  string;                                          // 'Only 4 left'
 };
 
@@ -71,7 +71,7 @@ function MakeTable_StockLow(stockLow_Parts: DB_TPartRow[]): T_Row_StockLow[]
     const rows: T_Row_StockLow[] = [];
 
     for (const part of stockLow_Parts) {
-        const left: { level: StockLevel; text: string } = stock(part.stock_qty);
+        const left: FORMAT_TStock = stock(part.stock_qty);
 
         rows.push({
             name:  part.name,

@@ -1,25 +1,81 @@
-// The voucher applied in the cart. The code stays in a cookie until checkout saves it on an order.
-// It is only a code: whether it is valid and what it is worth is looked up again every time.
-import type { APIContext } from 'astro';
-import { findVoucher } from '../queries';
 
-type Context = Pick<APIContext, 'cookies' | 'url'>;
-const COOKIE = 'voucher';
-const PATH = '/cart'; // also sent to /cart/checkout
 
-export function keepVoucher({ cookies, url }: Context, code: string) {
-  cookies.set(COOKIE, code, {
-    path: PATH, httpOnly: true, sameSite: 'lax', secure: url.protocol === 'https:', maxAge: 7 * 24 * 60 * 60,
-  });
+
+
+
+
+
+import type { APIContext }    from 'astro';                 // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TVoucher }   from '../queries';
+import { findVoucher }        from '../queries';
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  VOUCHER:  the code that is applied in the cart       │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * 1. The customer types a code in /cart. keepVoucher() saves it in a cookie.
+ * 2. Every time /cart or /cart/checkout opens, appliedVoucher() reads the cookie and asks the database about the code again.
+ * 3. Checkout saves the code on the order, and dropVoucher() deletes the cookie.
+ *
+ * The cookie is only a code. If it's valid, and how much it takes off, always comes from the database.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type VOUCHER_TContext = Pick<APIContext, 'cookies' | 'url'>;                // only what we need, so a page can give us its whole Astro
+type VOUCHER_TCookies = Pick<APIContext, 'cookies'>;
+
+export type VOUCHER_TApplied = {                            // both missing ==> no code was applied
+    voucher?: DB_TVoucher;
+    problem?: string;                                       // a sentence for the customer, why their code was taken off
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - The cookie
+
+const COOKIE:  string = 'voucher';
+const PATH:    string = '/cart';                            // the browser also sends it to /cart/checkout
+const SECONDS: number = 7 * 24 * 60 * 60;                   // a week
+
+export function keepVoucher(context: VOUCHER_TContext, code: string): void
+{
+    context.cookies.set(COOKIE, code, {
+        path:     PATH,
+        httpOnly: true,                                     // scripts on the page can't read it
+        sameSite: 'lax',
+        secure:   context.url.protocol === 'https:',
+        maxAge:   SECONDS,
+    });
 }
-export const dropVoucher = ({ cookies }: Pick<Context, 'cookies'>) => cookies.delete(COOKIE, { path: PATH });
 
-/** The applied voucher. One that no longer works is taken off, and problem says why. */
-export async function appliedVoucher(context: Pick<Context, 'cookies'>) {
-  const code = context.cookies.get(COOKIE)?.value;
-  if (!code) return {};
-  const voucher = await findVoucher(code);
-  if (voucher && !voucher.expired) return { voucher };
-  dropVoucher(context);
-  return { problem: voucher ? `The voucher ${voucher.code} has expired, so it was taken off.` : 'That voucher no longer exists, so it was taken off.' };
+export function dropVoucher(context: VOUCHER_TCookies): void
+{
+    context.cookies.delete(COOKIE, { path: PATH });
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Checking it
+
+/* The applied voucher. If it doesn't work anymore we take it off, and problem says why. */
+export async function appliedVoucher(context: VOUCHER_TCookies): Promise<VOUCHER_TApplied>
+{
+    const code: undefined | string = context.cookies.get(COOKIE)?.value;
+    if (!code) return {};
+
+    const voucher: undefined | DB_TVoucher = await findVoucher(code);
+    if (voucher !== undefined && !voucher.expired) return { voucher: voucher };
+
+    dropVoucher(context);
+
+    if (voucher === undefined) return { problem: 'That voucher no longer exists, so it was taken off.' };
+    else                       return { problem: `The voucher ${voucher.code} has expired, so it was taken off.` };
 }

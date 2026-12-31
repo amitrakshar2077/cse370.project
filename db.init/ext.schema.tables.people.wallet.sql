@@ -8,11 +8,12 @@ USE electro2077;
 -- ---------------------------------------------------------------------------
 -- Wallet (not in the diagram)
 -- ---------------------------------------------------------------------------
-
 -- WALLET_ENTRY: money going in (+) and out (-) of a CUSTOMER's wallet. Not in the ER diagram.
--- The balance is the sum of the amounts, so it is worked out, not stored.
--- source is how the money came in (bkash, nagad, card, or points turned into money),
--- the order it paid for, or the order it was refunded for.
+--               The balance is the sum of the amounts, so it is worked out, not stored.
+--               source is how the money came in (bkash, nagad, card, or points turned into money),
+--               the order it paid for, or the order it was refunded for.
+-- ---------------------------------------------------------------------------
+
 CREATE TABLE wallet_entry (
   entry_id    INT            NOT NULL AUTO_INCREMENT,
   customer_id INT            NOT NULL,

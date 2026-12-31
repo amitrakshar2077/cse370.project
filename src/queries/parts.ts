@@ -5,7 +5,7 @@
 
 
 
-import type { Conn }                          from '../lib/db';         // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TConn }                      from '../lib/db';         // import "type" ==> only the declarations, nothing is loaded while the code runs
 import { query, transaction }                 from '../lib/db';
 import { PART_SELECT }                        from './shared';
 import { queryColumn, queryMaybe, queryOne }  from './shared';
@@ -368,7 +368,7 @@ export async function deleteReview(customerId: number, componentId: number): Pro
 /* One review per customer per part: update the row if it's there, otherwise insert it. */
 export function saveReview(customerId: number, componentId: number, rating: number, comment: null | string): Promise<void>
 {
-    async function work(db: Conn): Promise<void>
+    async function work(db: DB_TConn): Promise<void>
     {
         const existing: unknown[] = await db.query(SQL_MY_REVIEW, [customerId, componentId]);
 

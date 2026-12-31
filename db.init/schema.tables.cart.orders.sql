@@ -8,8 +8,13 @@ USE electro2077;
 -- ---------------------------------------------------------------------------
 -- Cart and reviews
 -- ---------------------------------------------------------------------------
+-- CART:      a CUSTOMER has one cart (1:1, so customer_id is unique), made when they first add a part.
+--
+-- CART_ITEM: COMPONENT added to CART (m:n, with a quantity).
+--
+-- REVIEW:    a CUSTOMER rates and comments on a COMPONENT, once per pair.
+-- ---------------------------------------------------------------------------
 
--- CART: a CUSTOMER has one cart (1:1, so customer_id is unique), made when they first add a part
 CREATE TABLE cart (
   cart_id     INT       NOT NULL AUTO_INCREMENT,
   created_at  DATETIME  NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -20,7 +25,6 @@ CREATE TABLE cart (
     REFERENCES customer (user_id) ON DELETE CASCADE
 );
 
--- CART_ITEM: COMPONENT added to CART (m:n, with a quantity)
 CREATE TABLE cart_item (
   cart_id      INT  NOT NULL,
   component_id INT  NOT NULL,
@@ -33,7 +37,6 @@ CREATE TABLE cart_item (
     REFERENCES component (component_id) ON DELETE CASCADE
 );
 
--- REVIEW: a CUSTOMER rates and comments on a COMPONENT, once per pair
 CREATE TABLE review (
   customer_id  INT           NOT NULL,
   component_id INT           NOT NULL,
@@ -61,8 +64,20 @@ CREATE TABLE review (
 -- ---------------------------------------------------------------------------
 -- Orders
 -- ---------------------------------------------------------------------------
+-- VOUCHER:     a discount code, in capitals. It works up to and including its expiry day.
+--
+-- ORDER:       renamed orders: ORDER is a reserved word. A CUSTOMER places many.
+--              order_total is derived in the ER diagram, so it is worked out from ORDER_ITEM, not stored.
+--
+-- ORDER_ITEM:  ORDER contains COMPONENT (m:n). unit_price is the price on the day of the order.
+--
+-- TRANSACTION: how an ORDER is paid (1:1, so order_id is unique). amount is what was charged that day.
+--              Cash on delivery has no paid_at until the customer pays.
+--
+-- SHIPMENT:    how an ORDER is sent (1:1, so order_id is unique). Made at checkout, when the customer picks
+--              a courier and agrees to the charge. How far it is on its way is orders.status.
+-- ---------------------------------------------------------------------------
 
--- VOUCHER: a discount code, in capitals. It works up to and including its expiry day.
 CREATE TABLE voucher (
   code     VARCHAR(30)   NOT NULL,
   discount DECIMAL(5,2)  NOT NULL,   -- percent off the order
@@ -71,8 +86,6 @@ CREATE TABLE voucher (
   CONSTRAINT chk_voucher_discount CHECK (discount > 0 AND discount <= 100)
 );
 
--- ORDER (renamed orders: ORDER is a reserved word). A CUSTOMER places many.
--- order_total is derived in the ER diagram, so it is worked out from ORDER_ITEM, not stored.
 CREATE TABLE orders (
   order_id     INT           NOT NULL AUTO_INCREMENT,
   order_date   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -88,7 +101,6 @@ CREATE TABLE orders (
     REFERENCES voucher (code) ON DELETE RESTRICT
 );
 
--- ORDER_ITEM: ORDER contains COMPONENT (m:n). unit_price is the price on the day of the order.
 CREATE TABLE order_item (
   order_id     INT            NOT NULL,
   component_id INT            NOT NULL,
@@ -103,8 +115,6 @@ CREATE TABLE order_item (
     REFERENCES component (component_id) ON DELETE RESTRICT
 );
 
--- TRANSACTION: how an ORDER is paid (1:1, so order_id is unique). amount is what was charged that day.
--- Cash on delivery has no paid_at until the customer pays.
 CREATE TABLE transaction (
   txn_id   INT            NOT NULL AUTO_INCREMENT,
   method   VARCHAR(10)    NOT NULL,
@@ -120,8 +130,6 @@ CREATE TABLE transaction (
     REFERENCES orders (order_id) ON DELETE RESTRICT
 );
 
--- SHIPMENT: how an ORDER is sent (1:1, so order_id is unique). Made at checkout, when the customer picks
--- a courier and agrees to the charge. How far it is on its way is orders.status.
 CREATE TABLE shipment (
   tracking_no     VARCHAR(20)    NOT NULL,   -- random, so nobody can guess another order's number
   courier         VARCHAR(40)    NOT NULL,

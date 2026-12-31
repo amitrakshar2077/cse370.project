@@ -1,53 +1,107 @@
-// The files shown on /code: db.init/*.sql and everything text-based in src/.
-// Vite copies their text into the build, so /code also works from a build, without the source files beside it.
-// Only these two folders are included: a URL can never reach .env or any other file.
-import self from './source-files.ts?raw'; // import.meta.glob skips the file it is called from
 
+
+
+
+
+
+
+import self   from './source-files.ts?raw';                 // this file as text, because import.meta.glob skips the file it's written in
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  SOURCE FILES:  what /code shows                      │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * All the .sql files in db.init, and everything in src that is text.
+ *
+ * 1. Vite copies the text of those files into the build. So /code also works where the source files aren't there anymore.
+ * 2. file_add() puts every file into its folder, and `root` is the folder with all of them.
+ *
+ * Only those two folders are in here. So no address can ever open .env, or any other file.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+export type CODE_TFile = {
+    path:  string;                                          // from the project folder, "src/lib/db.ts"
+    name:  string;                                          // "db.ts"
+    text:  string;
+    lines: number;
+};
+
+export type CODE_TFolder = {
+    path:    string;
+    name:    string;
+    folders: CODE_TFolder[];
+    files:   CODE_TFile[];
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Reading the files
+
+/* Vite reads this call before the code runs. So the patterns have to be written right here, a const doesn't work. */
 const sources: Record<string, string> = import.meta.glob<string>(
-  ['/db.init/*.sql', '/src/**/*.{astro,ts,tsx,js,jsx,mjs,css,json,md,mdx,html,svg,sql}'],
-  { query: '?raw', import: 'default', eager: true },
+    ['/db.init/*.sql', '/src/**/*.{astro,ts,tsx,js,jsx,mjs,css,json,md,mdx,html,svg,sql}'],
+    { query: '?raw', import: 'default', eager: true },
 );
 sources['/src/lib/source-files.ts'] = self;
 
-export interface SourceFile {
-  /** Path from the project folder, e.g. "src/lib/db.ts". */
-  path: string;
-  name: string;
-  text: string;
-  lines: number;
-}
 
-export interface Folder {
-  path: string;
-  name: string;
-  folders: Folder[];
-  files: SourceFile[];
-}
 
-const files = new Map<string, SourceFile>();
-export const root: Folder = { path: '', name: '', folders: [], files: [] };
 
-for (const key of Object.keys(sources).sort((a, b) => a.localeCompare(b))) {
-  const path = key.slice(1);
-  const parts = path.split('/');
-  const name = parts.pop()!;
-  const text = sources[key].replace(/\r\n/g, '\n').trimEnd() + '\n';
-  const file = { path, name, text, lines: text.split('\n').length - 1 };
-  files.set(path, file);
+// ══════════════════════════════════════════════
+// MARK: - Putting them into folders
 
-  let folder = root;
-  for (const part of parts) {
-    let next = folder.folders.find((f) => f.name === part);
-    if (!next) {
-      next = { path: folder.path ? `${folder.path}/${part}` : part, name: part, folders: [], files: [] };
-      folder.folders.push(next);
+const files: Map<string, CODE_TFile> = new Map<string, CODE_TFile>();
+
+export const root: CODE_TFolder = { path: '', name: '', folders: [], files: [] };
+
+function names_compare(a: string, b: string): number { return a.localeCompare(b); }
+
+/* The folder with this name inside of `parent`. If it isn't there yet, we make it. */
+function folder_get(parent: CODE_TFolder, name: string): CODE_TFolder
+{
+    for (const folder of parent.folders) {
+        if (folder.name === name) return folder;
     }
-    folder = next;
-  }
-  folder.files.push(file);
+
+    const path:   string       = (parent.path === '') ? name : `${parent.path}/${name}`;
+    const folder: CODE_TFolder = { path: path, name: name, folders: [], files: [] };
+
+    parent.folders.push(folder);
+    return folder;
 }
 
-export const sourceFile = (path: string) => files.get(path);
+function file_add(path: string, source: string): void
+{
+    const folder_names: string[]   = path.split('/');
+    const name:         string     = folder_names.pop()!;                                   // the last one is the file, all before it are folders
+    const text:         string     = source.replace(/\r\n/g, '\n').trimEnd() + '\n';
+    const file:         CODE_TFile = { path: path, name: name, text: text, lines: text.split('\n').length - 1 };
 
-/** Page address of a file. Names like "[id].astro" need encoding. */
-export const codeUrl = (path: string) => `/code/${path.split('/').map(encodeURIComponent).join('/')}`;
+    let folder: CODE_TFolder = root;
+    for (const folder_name of folder_names) {
+        folder = folder_get(folder, folder_name);
+    }
+
+    folder.files.push(file);
+    files.set(path, file);
+}
+
+for (const key of Object.keys(sources).sort(names_compare)) {
+    file_add(key.slice(1), sources[key]);                   // the keys start with a slash, "/src/lib/db.ts"
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - For the pages
+
+export function sourceFile(path: string): undefined | CODE_TFile  { return files.get(path);                                             }
+export function codeUrl   (path: string): string                  { return `/code/${path.split('/').map(encodeURIComponent).join('/')}`; }     // "[id].astro" has letters that an address can't have

@@ -8,9 +8,10 @@ USE electro2077;
 -- ---------------------------------------------------------------------------
 -- Tutorial extras (not in the diagram)
 -- ---------------------------------------------------------------------------
+-- TUTORIAL_COMPONENTS_EXTRA: what a tutorial needs that this shop doesn't sell. Not in the ER diagram.
+--                            est_price is a rough price for one at other shops.
+-- ---------------------------------------------------------------------------
 
--- TUTORIAL_COMPONENTS_EXTRA: what a tutorial needs that this shop doesn't sell. est_price is a rough price for one at other shops.
--- Not in the ER diagram.
 CREATE TABLE tutorial_components_extra (
   tutorial_id INT            NOT NULL,
   item        VARCHAR(100)   NOT NULL,

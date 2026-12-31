@@ -8,8 +8,22 @@ USE electro2077;
 -- ---------------------------------------------------------------------------
 -- Components
 -- ---------------------------------------------------------------------------
+-- CATEGORY:        recursive: subcategory_of, 1:n.
+--
+-- COMPONENT:       belongs to one CATEGORY; alternative_of is a recursive 1:n.
+--
+-- COMPONENT_IMAGE: multivalued attribute.
+--
+-- RESISTOR, CAPACITOR, IC, MICROCONTROLLER, SENSOR, MODULE:
+--                  specialization of COMPONENT: disjoint, total.
+--                  Each component has exactly one row in exactly one of these six tables.
+--
+-- PIN:             weak entity owned by COMPONENT.
+--
+-- PRICE_HISTORY:   weak entity, identifying relationship price_log.
+--                  Every price change on COMPONENT is logged automatically, by the trigger trg_component_price_log.
+-- ---------------------------------------------------------------------------
 
--- CATEGORY (recursive: subcategory_of, 1:n)
 CREATE TABLE category (
   category_id INT          NOT NULL AUTO_INCREMENT,
   name        VARCHAR(80)  NOT NULL,
@@ -20,7 +34,6 @@ CREATE TABLE category (
     REFERENCES category (category_id) ON DELETE RESTRICT
 );
 
--- COMPONENT (belongs to one CATEGORY; alternative_of is a recursive 1:n)
 CREATE TABLE component (
   component_id   INT            NOT NULL AUTO_INCREMENT,
   name           VARCHAR(120)   NOT NULL,
@@ -40,7 +53,6 @@ CREATE TABLE component (
     REFERENCES component (component_id) ON DELETE SET NULL
 );
 
--- COMPONENT_IMAGE (multivalued attribute)
 CREATE TABLE component_image (
   component_id INT          NOT NULL,
   image        VARCHAR(255) NOT NULL,
@@ -49,8 +61,6 @@ CREATE TABLE component_image (
     REFERENCES component (component_id) ON DELETE CASCADE
 );
 
--- Specialization of COMPONENT: disjoint, total.
--- Each component has exactly one row in exactly one of the six tables below.
 CREATE TABLE resistor (
   component_id INT            NOT NULL,
   resistance   DECIMAL(12,2)  NOT NULL,   -- ohms
@@ -105,7 +115,6 @@ CREATE TABLE module (
     REFERENCES component (component_id) ON DELETE CASCADE
 );
 
--- PIN (weak entity owned by COMPONENT)
 CREATE TABLE pin (
   component_id INT           NOT NULL,
   pin_no       INT           NOT NULL,
@@ -116,7 +125,6 @@ CREATE TABLE pin (
     REFERENCES component (component_id) ON DELETE CASCADE
 );
 
--- PRICE_HISTORY (weak entity, identifying relationship price_log)
 CREATE TABLE price_history (
   component_id INT            NOT NULL,
   changed_at   DATETIME       NOT NULL,
@@ -127,7 +135,6 @@ CREATE TABLE price_history (
     REFERENCES component (component_id) ON DELETE CASCADE
 );
 
--- Every price change on COMPONENT is logged automatically.
 CREATE TRIGGER trg_component_price_log
 AFTER UPDATE ON component
 FOR EACH ROW

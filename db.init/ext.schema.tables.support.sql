@@ -8,11 +8,20 @@ USE electro2077;
 -- ---------------------------------------------------------------------------
 -- Support tickets (not in the diagram)
 -- ---------------------------------------------------------------------------
+-- TICKET:         a CUSTOMER asks for something and STAFF answer. Not in the ER diagram.
+--                 A refund ticket is about one delivered ORDER (one per order, so order_id is unique);
+--                 a help ticket is just a message.
+--                 message is what the customer asked first, everything written after it is in TICKET_MESSAGE.
+--                 An answered help ticket opens again when the customer writes back.
+--
+-- TICKET_MESSAGE: the conversation in a TICKET, from the customer or from STAFF. Not in the ER diagram.
+--                 body can be empty, if there is only a file.
+--
+-- TICKET_FILE:    a picture or document sent with a message. Not in the ER diagram.
+--                 message_id is NULL for the files of the first message, because that one is in TICKET.
+--                 The file itself is in here too, not in a folder: a folder under public/ could be opened by everybody.
+-- ---------------------------------------------------------------------------
 
--- TICKET: a CUSTOMER asks for something and STAFF answer. Not in the ER diagram.
--- A refund ticket is about one delivered ORDER (one per order, so order_id is unique); a help ticket is just a message.
--- message is what the customer asked first, everything written after it is in TICKET_MESSAGE.
--- An answered help ticket opens again when the customer writes back.
 CREATE TABLE ticket (
   ticket_id   INT           NOT NULL AUTO_INCREMENT,
   kind        VARCHAR(10)   NOT NULL,
@@ -37,8 +46,6 @@ CREATE TABLE ticket (
     REFERENCES staff (user_id) ON DELETE RESTRICT
 );
 
--- TICKET_MESSAGE: the conversation in a TICKET, from the customer or from STAFF. Not in the ER diagram.
--- body can be empty, if there is only a file.
 CREATE TABLE ticket_message (
   message_id INT            NOT NULL AUTO_INCREMENT,
   ticket_id  INT            NOT NULL,
@@ -52,9 +59,6 @@ CREATE TABLE ticket_message (
     REFERENCES users (user_id) ON DELETE RESTRICT
 );
 
--- TICKET_FILE: a picture or document sent with a message. Not in the ER diagram.
--- message_id is NULL for the files of the first message, because that one is in TICKET.
--- The file itself is in here too, not in a folder: a folder under public/ could be opened by everybody.
 CREATE TABLE ticket_file (
   file_id    INT           NOT NULL AUTO_INCREMENT,
   ticket_id  INT           NOT NULL,
