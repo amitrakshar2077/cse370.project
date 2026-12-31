@@ -1,0 +1,174 @@
+---
+import type { DB_TPartRow, DB_TPin }                        from '../sql.queries';              // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TSchematic, DB_TSchematicPart }            from '../sql.queries';
+import type { SCHEM_TDrawing, SCHEM_TItem, SCHEM_TSymbol }  from './drawing';
+
+import Schematic                                            from './Schematic.astro';
+
+import { drawing_read }                                     from './drawing';
+import { symbol_make }                                      from './symbol';
+import { taka }                                             from '../lib/format';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  PART SCHEMATICS:  "Schematic" on /component/9        │
+ * └───────────────────────────────────────────────────────┘
+ *
+ *      Symbol          the part on its own.  symbol.ts makes it from the PIN rows, nobody has to draw it
+ *      Circuits        what people build with it, from the table SCHEMATIC.  Next to each one: what else it needs
+ *
+ * A part without both doesn't get this section at all.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    part:       DB_TPartRow;
+    pins:       DB_TPin[];
+    schematics: DB_TSchematic[];
+    needed:     DB_TSchematicPart[];                        // of all the circuits together
+};
+
+type T_Need = {
+    ref:  string;                                           // 'R1'
+    name: string;
+    sold: null | DB_TSchematicPart;                         // null ==> this shop doesn't sell it
+};
+
+type T_Circuit = {
+    title:   string;
+    note:    null | string;
+    drawing: null | SCHEM_TDrawing;                         // null ==> there is a mistake in its text
+    error:   string;
+    needs:   T_Need[];
+};
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+/* For the things that have no row in SCHEMATIC_PART. */
+const CALLED: Partial<Record<SCHEM_TSymbol, string>> = {
+    resistor:  'resistor',
+    pot:       'potentiometer',
+    capacitor: 'capacitor',
+    polar:     'electrolytic capacitor',
+    ldr:       'LDR',
+    led:       'LED, any colour',
+    speaker:   'speaker',
+};
+
+function name_of(item: SCHEM_TItem): string
+{
+    const called: string = CALLED[item.symbol] ?? item.value;
+
+    return (item.symbol === 'led' || item.symbol === 'ldr') ? called : `${item.value} ${called}`;
+}
+
+/* Every named thing in the drawing, except the part that this page is about. */
+function needs_make(drawing: SCHEM_TDrawing, sold:DB_TSchematicPart[]): T_Need[]
+{
+    const has_box: boolean  = drawing.items.some((item: SCHEM_TItem) => item.symbol === 'part');
+    const itself:  string   = has_box ? 'U1' : 'R1';        // a resistor is R1 in its own circuit
+    const needs:   T_Need[] = [];
+
+    for (const item of drawing.items) {
+        if (item.ref === '' || item.ref === itself) continue;
+
+        const row: undefined | DB_TSchematicPart = sold.find((other: DB_TSchematicPart) => other.ref === item.ref);
+        needs.push({ ref: item.ref, name: row?.name ?? name_of(item), sold: row ?? null });
+    }
+    return needs.sort((one: T_Need, other: T_Need) => one.ref.localeCompare(other.ref, 'en', { numeric: true }));
+}
+
+function circuit_make(row: DB_TSchematic, pins: DB_TPin[], needed: DB_TSchematicPart[]): T_Circuit
+{
+    const sold: DB_TSchematicPart[] = needed.filter((one: DB_TSchematicPart) => one.schematic_id === row.schematic_id);
+
+    try {
+        const drawing: SCHEM_TDrawing = drawing_read(row.drawing, pins);
+        return { title: row.title, note: row.note, drawing: drawing, error: '', needs: needs_make(drawing, sold) };
+    }
+    catch (error) {                                         // the rest of the page still has to work
+        return { title: row.title, note: row.note, drawing: null, error: (error as Error).message, needs: [] };
+    }
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Section
+
+const { part, pins, schematics, needed }: Props = Astro.props;
+
+const symbol:   null | string = symbol_make(part, pins);
+const circuits: T_Circuit[]   = schematics.map((row: DB_TSchematic) => circuit_make(row, pins, needed));
+---
+
+{(symbol !== null || circuits.length > 0) && (
+    <section class="section" aria-labelledby="schematic">
+        <h2 id="schematic">Schematic</h2>
+
+        {circuits.map((circuit: T_Circuit) => (
+            <figure class="circuit panel">
+                <div class="drawing">
+                    {circuit.drawing !== null
+                        ? <Schematic drawing={circuit.drawing} label={`Schematic with the ${part.name}: ${circuit.title}`} />
+                        : <p class="flash error">{circuit.error}</p>}
+                </div>
+                <figcaption>
+                    <h3>{circuit.title}</h3>
+                    {circuit.note && <p>{circuit.note}</p>}
+                    {circuit.needs.length > 0 && (
+                        <dl>
+                            {circuit.needs.map((need: T_Need) => (
+                                <div>
+                                    <dt>{need.ref}</dt>
+                                    {need.sold !== null
+                                        ? <dd><a href={`/component/${need.sold.component_id}`}>{need.name}</a> <span class="muted">{taka(need.sold.price)}</span></dd>
+                                        : <dd>{need.name} <span class="muted">not sold here</span></dd>}
+                                </div>
+                            ))}
+                        </dl>
+                    )}
+                </figcaption>
+            </figure>
+        ))}
+
+        {symbol !== null && (
+            <figure class="symbol panel">
+                <Schematic drawing={drawing_read(symbol, pins)} label={`Schematic symbol of the ${part.name}`} />
+                <figcaption class="muted">Its symbol</figcaption>
+            </figure>
+        )}
+    </section>
+)}
+
+<style>
+    figure { margin: 0 0 1rem; }
+
+    /* The drawing gets as much room as it needs, the text beside it the rest. */
+    .circuit { display: flex; flex-wrap: wrap; gap: 1.5rem 2.5rem; align-items: center; }
+    .drawing { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+    .circuit figcaption { flex: 1 1 17rem; display: grid; gap: 0.6rem; align-self: start; }
+
+    .circuit p { text-wrap: pretty; }
+
+    dl     { margin: 0.4rem 0 0; display: grid; gap: 0.3rem; }
+    dl div { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); }
+    dt     { font-weight: 700; }
+    dd     { margin: 0; }
+
+    .symbol            { width: fit-content; max-width: 100%; padding-inline: 2rem; }
+    .symbol figcaption { margin-top: 0.4rem; text-align: center; font-size: var(--fs-small); }
+</style>

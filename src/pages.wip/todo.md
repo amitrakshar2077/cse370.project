@@ -190,7 +190,7 @@ Waits for: 12
 ## 18. EER and data
 - [ ] Photos of the parts
 - [ ] Circuit diagrams
-- [ ] Schematics of parts [EER]
+- [x] Schematics of parts [EER]
 - [ ] Missing datasheets
 - [ ] Missing pins
 - [x] Extra tables in the EER

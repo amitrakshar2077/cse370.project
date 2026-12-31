@@ -1,0 +1,280 @@
+---
+import type { SCHEM_TBoxPin, SCHEM_TDrawing, SCHEM_TItem }  from './drawing';                   // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { SCHEM_TPoint, SCHEM_TSymbol, SCHEM_TTurn }    from './drawing';
+import type { SCHEM_TWire }                                 from './drawing';
+import { LENGTH }                                           from './drawing';
+
+
+
+
+
+
+/*
+ * ┌───────────────────────────────────────────────────────┐
+ * │  SCHEMATIC:  draws what drawing_read() has read       │
+ * └───────────────────────────────────────────────────────┘
+ *
+ * 1. The symbols are in SHAPES, all of them lying down, from left to right. For the other directions, the browser turns them.
+ * 2. Texts are never turned. texts_make() finds a place for each of them, next to its symbol.
+ * 3. picture_size() looks how far everything goes, and that's how big the picture is.
+ *
+ * A new symbol needs: its shape in SHAPES, its room for the text in ROOM, and its name in drawing.ts, in SCHEM_TSymbol and SYMBOLS.
+ */
+
+
+// ══════════════════════════════════════════════
+// MARK: - Types
+
+type Props = {                                              // the name Props is from Astro, Fixed Value
+    drawing: SCHEM_TDrawing;
+    label:   string;                                        // for screen readers
+};
+
+type T_Anchor = 'start' | 'middle' | 'end';                 // where the text is, seen from its point.  start ==> to the right of it
+
+type T_Text = {
+    x:      number;                                         // in pixels, like everything in this file
+    y:      number;
+    anchor: T_Anchor;
+    kind:   'name' | 'value' | 'pin' | 'number';
+    text:   string;
+};
+
+type T_Size = { x: number;  y: number;  width: number;  height: number };
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Symbols
+
+const PX:     number                      = 10;             // one step
+const LETTER: number                      = 7;              // how wide a letter is, more or less
+const TURN:   Record<SCHEM_TTurn, number> = { right: 0, down: 90, left: 180, up: -90 };
+
+const ZIGZAG: string = 'M0 0H12l3 -7l6 14l6 -14l6 14l6 -14l6 14l3 -7H60';
+
+/* One path each. They start at 0,0, and the ones with two ends stop at 60,0. */
+const SHAPES: Record<Exclude<SCHEM_TSymbol, 'part'>, string> = {
+    resistor:  ZIGZAG,
+    pot:       ZIGZAG + 'M30 30V9M25 16L30 8L35 16',
+    ldr:       ZIGZAG + 'M20 -27L27 -14M21.5 -17L27 -14L27.5 -20M31 -27L38 -14M32.5 -17L38 -14L38.5 -20',
+    capacitor: 'M0 0H26M26 -11V11M34 -11V11M34 0H60',
+    polar:     'M0 0H26M26 -11V11M38 -11Q30 0 38 11M34 0H60M13 -9H19M16 -12V-6',
+    led:       'M0 0H20M20 -9V9L38 0ZM38 -9V9M38 0H60M24 -13L31 -26M25.5 -23L31 -26L31.5 -20M34 -13L41 -26M35.5 -23L41 -26L41.5 -20',
+    speaker:   'M0 0H24V-6M60 0H36V-6M20 -6H40V-18H20ZM20 -18L10 -32H50L40 -18',
+    power:     'M0 0V-8M-9 -8H9',
+    ground:    'M0 0V8M-10 8H10M-6 12H6M-2 16H2',
+    tag:       '',                                          // only a small circle
+};
+
+/* From the middle of a symbol to its text. "over" is the side with the arrows of an LED, "under" the other one. */
+const ROOM: Partial<Record<SCHEM_TSymbol, { over: number;  under: number }>> = {
+    resistor:  { over: 15, under: 15 },
+    pot:       { over: 15, under: 15 },
+    capacitor: { over: 18, under: 18 },
+    polar:     { over: 18, under: 18 },
+    ldr:       { over: 34, under: 15 },
+    led:       { over: 34, under: 16 },
+    speaker:   { over: 40, under: 12 },
+};
+
+function has_box(item: SCHEM_TItem): boolean { return item.symbol === 'part'; }
+
+/* The connection points are turned with it, so point and shape always fit. */
+function transform_of(item: SCHEM_TItem): string
+{
+    return `translate(${item.at.x * PX} ${item.at.y * PX}) rotate(${TURN[item.turn]})`;
+}
+
+function shape_of(item: SCHEM_TItem): string { return has_box(item) ? '' : SHAPES[item.symbol as Exclude<SCHEM_TSymbol, 'part'>]; }
+
+function path_of(wire: SCHEM_TWire): string { return 'M' + wire.map((point: SCHEM_TPoint) => `${point.x * PX} ${point.y * PX}`).join('L'); }
+
+function pin_path(pin: SCHEM_TBoxPin): string { return path_of([pin.edge, pin.end]); }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Texts
+
+/* A pin has two: its name inside the box, and its number outside. */
+function pin_texts(pin: SCHEM_TBoxPin): T_Text[]
+{
+    const x: number = pin.edge.x * PX;
+    const y: number = pin.edge.y * PX;
+
+    const name:   Pick<T_Text, 'kind' | 'text'> = { kind: 'pin',    text: pin.label };
+    const number: Pick<T_Text, 'kind' | 'text'> = { kind: 'number', text: String(pin.number) };
+
+    switch (pin.side) {
+        case 'left':    return [{ x: x + 6, y: y + 4,  anchor: 'start',  ...name },  { x: x - 5, y: y - 4,  anchor: 'end',   ...number }];
+        case 'right':   return [{ x: x - 6, y: y + 4,  anchor: 'end',    ...name },  { x: x + 5, y: y - 4,  anchor: 'start', ...number }];
+        case 'top':     return [{ x: x,     y: y + 15, anchor: 'middle', ...name },  { x: x - 4, y: y - 5,  anchor: 'end',   ...number }];
+        case 'bottom':  return [{ x: x,     y: y - 7,  anchor: 'middle', ...name },  { x: x - 4, y: y + 13, anchor: 'end',   ...number }];
+    }
+}
+
+function box_texts(item: SCHEM_TItem): T_Text[]
+{
+    const x: number = (item.at.x + item.size.x / 2) * PX;
+    const y: number = (item.at.y + item.size.y / 2) * PX;
+
+    return [
+        { x: x, y: y + 5, anchor: 'middle', kind: 'name', text: item.value },
+        ...item.box_pins.flatMap(pin_texts),
+    ];
+}
+
+/* What a wire is connected to, outside of the picture. */
+function tag_text(item: SCHEM_TItem): T_Text
+{
+    const x: number = item.at.x * PX;
+    const y: number = item.at.y * PX;
+
+    switch (item.turn) {
+        case 'right':  return { x: x + 9, y: y + 4,  anchor: 'start',  kind: 'value', text: item.value };
+        case 'left':   return { x: x - 9, y: y + 4,  anchor: 'end',    kind: 'value', text: item.value };
+        case 'up':     return { x: x,     y: y - 9,  anchor: 'middle', kind: 'value', text: item.value };
+        case 'down':   return { x: x,     y: y + 18, anchor: 'middle', kind: 'value', text: item.value };
+    }
+}
+
+/* Standing ==> its name and its value below each other, beside it. Lying ==> both in one line, above it. */
+function two_end_texts(item: SCHEM_TItem): T_Text[]
+{
+    const room:  { over: number;  under: number } = ROOM[item.symbol]!;
+    const from:  SCHEM_TPoint = item.at;
+    const to:    SCHEM_TPoint = item.ends.get('b')!;
+    const x:     number       = (from.x + to.x) / 2 * PX;
+    const y:     number       = (from.y + to.y) / 2 * PX;
+
+    if (from.y === to.y) {
+        const above: number = (item.turn === 'right') ? room.over : room.under;
+        const both:  string = [item.ref, item.value].filter(Boolean).join('  ');
+
+        return [{ x: x, y: y - above, anchor: 'middle', kind: 'value', text: both }];
+    }
+
+    const arrows_right: boolean  = (item.turn === 'down');                                  // the browser turned it, and "over" is on the right now
+    const beside:       number   = (arrows_right !== item.text_left) ? room.over : room.under;
+    const text_x:       number   = item.text_left ? x - beside : x + beside;
+    const anchor:       T_Anchor = item.text_left ? 'end' : 'start';
+
+    return [
+        { x: text_x, y: y - 3,  anchor: anchor, kind: 'name',  text: item.ref   },
+        { x: text_x, y: y + 13, anchor: anchor, kind: 'value', text: item.value },
+    ];
+}
+
+function texts_make(item: SCHEM_TItem): T_Text[]
+{
+    if (has_box(item))               return box_texts(item);
+    if (item.symbol === 'tag')       return [tag_text(item)];
+    if (item.symbol === 'ground')    return [];
+    if (item.symbol === 'power')     return [{ x: item.at.x * PX, y: item.at.y * PX - 14, anchor: 'middle', kind: 'value', text: item.value }];
+    return                                  two_end_texts(item);
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Size of the picture
+
+const EDGE: number = 6;                                     // free space around everything
+
+/* The four numbers are the outermost places: left, top, right, bottom. */
+function item_reach(item: SCHEM_TItem): number[][]
+{
+    const x: number = item.at.x * PX;
+    const y: number = item.at.y * PX;
+
+    if (has_box(item))              return [[x, y, x + item.size.x * PX, y + item.size.y * PX]];
+    if (item.symbol === 'ground')   return [[x - 10, y, x + 10, y + 16]];
+    if (item.symbol === 'power')    return [[x - 9,  y - 8, x + 9, y]];
+    if (item.symbol === 'tag')      return [[x - 4,  y - 4, x + 4, y + 4]];
+
+    const end:  SCHEM_TPoint = item.ends.get('b')!;
+    const over: number       = ROOM[item.symbol]!.over;     // the text starts where the symbol stops, so this is enough
+
+    if (item.at.y === end.y) return [[Math.min(x, end.x * PX), y - over, Math.max(x, end.x * PX), y + 12]];
+    else                     return [[x - over, Math.min(y, end.y * PX), x + over, Math.max(y, end.y * PX)]];
+}
+
+function text_reach(text: T_Text): number[]
+{
+    const width: number = text.text.length * LETTER;
+    const part:  number = (text.anchor === 'start') ? 0 : (text.anchor === 'end') ? 1 : 0.5;                    // how much of it is left of its point
+
+    return [text.x - width * part, text.y - 12, text.x + width * (1 - part), text.y + 4];
+}
+
+function point_reach(point: SCHEM_TPoint): number[] { return [point.x * PX, point.y * PX, point.x * PX, point.y * PX]; }
+
+function picture_size(drawing: SCHEM_TDrawing, texts: T_Text[]): T_Size
+{
+    const points: SCHEM_TPoint[] = [...drawing.wires.flat(), ...drawing.items.flatMap((item: SCHEM_TItem) => [...item.ends.values()])];
+    const reach:  number[][]     = [...drawing.items.flatMap(item_reach), ...texts.map(text_reach), ...points.map(point_reach)];
+
+    const left:   number = Math.min(...reach.map((one: number[]) => one[0])) - EDGE;
+    const top:    number = Math.min(...reach.map((one: number[]) => one[1])) - EDGE;
+    const right:  number = Math.max(...reach.map((one: number[]) => one[2])) + EDGE;
+    const bottom: number = Math.max(...reach.map((one: number[]) => one[3])) + EDGE;
+
+    return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Schematic
+
+const { drawing, label }: Props = Astro.props;
+
+const texts: T_Text[] = drawing.items.flatMap(texts_make);
+const size:  T_Size   = picture_size(drawing, texts);
+
+const boxes: SCHEM_TItem[]   = drawing.items.filter(has_box);
+const pins:  SCHEM_TBoxPin[] = boxes.flatMap((item: SCHEM_TItem) => item.box_pins);
+const tags:  SCHEM_TItem[]   = drawing.items.filter((item: SCHEM_TItem) => item.symbol === 'tag');
+---
+
+<div class="scroll">
+    <svg
+        viewBox={`${size.x} ${size.y} ${size.width} ${size.height}`}
+        width={size.width}
+        height={size.height}
+        style={`min-width: ${Math.round(size.width * 0.8)}px`}
+        role="img"
+        aria-label={label}
+    >
+        {drawing.wires.map((wire: SCHEM_TWire) => <path class="line" d={path_of(wire)} />)}
+        {pins.map((pin: SCHEM_TBoxPin) => <path class="line" d={pin_path(pin)} />)}
+        {drawing.items.map((item: SCHEM_TItem) => !has_box(item) && <path class="line" d={shape_of(item)} transform={transform_of(item)} />)}
+        {boxes.map((item: SCHEM_TItem) => (
+            <rect class="box" x={item.at.x * PX} y={item.at.y * PX} width={item.size.x * PX} height={item.size.y * PX} rx="2" />
+        ))}
+        {tags.map((item: SCHEM_TItem) => <circle class="end" cx={item.at.x * PX} cy={item.at.y * PX} r="3.5" />)}
+        {drawing.dots.map((dot: SCHEM_TPoint) => <circle class="dot" cx={dot.x * PX} cy={dot.y * PX} r="3.5" />)}
+        {texts.map((text: T_Text) => <text class={text.kind} x={text.x} y={text.y} text-anchor={text.anchor}>{text.text}</text>)}
+    </svg>
+</div>
+
+<style>
+    /* On a narrow screen it gets a bit smaller, and then it scrolls sideways. Smaller than 80% nobody can read it. */
+    .scroll { overflow-x: auto; }
+    svg     { display: block; max-width: 100%; height: auto; margin-inline: auto; }
+
+    .line { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .box  { fill: #fdf3cf; stroke: var(--ink); stroke-width: 1.8; }                         /* a light version of --tape */
+    .dot  { fill: var(--ink); }
+    .end  { fill: var(--face); stroke: var(--ink); stroke-width: 1.8; }
+
+    text    { font-size: 13px; fill: var(--ink); }
+    .name   { font-weight: 700; }
+    .pin    { font-size: 12px; font-stretch: 85%; }
+    .number { font-size: 10.5px; fill: var(--ink-soft); }
+</style>

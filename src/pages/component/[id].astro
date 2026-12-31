@@ -2,11 +2,13 @@
 import type { DB_TActor, DB_TCartAdded, DB_TCrumb, DB_TMyReview, DB_TPartDetail }       from '../../sql.queries';       // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TLowestPrice, DB_TPartRow, DB_TPin, DB_TPriceChange, DB_TProjectLink } from '../../sql.queries';
 import type { DB_TRating,DB_TReview, DB_TTutorialLink }                                from '../../sql.queries';
+import type { DB_TSchematic, DB_TSchematicPart }                                        from '../../sql.queries';
 import type { FORMAT_TSpec, FORMAT_TStock }                                             from '../../lib/format';
 import type { IMAGE_TCredit }                                                           from '../../lib/part-images';
 
 import Base                                                                             from '../../layouts/Base.astro';
 import Breadcrumb                                                                       from '../../components/Breadcrumb.astro';
+import PartSchematics                                                                   from '../../schematics/PartSchematics.astro';
 import PartTable                                                                        from '../../components/PartTable.astro';
 import Quantity                                                                         from '../../components/Quantity.astro';
 import SqlNote                                                                          from '../../components/SqlNote.astro';
@@ -15,6 +17,7 @@ import { G12_addTo_Cart, G12_get_CategoryPath, G12_get_Part }                   
 import { G12_get_PartAlternatives, G12_get_PartImages, G12_get_PartLowestPrice }        from '../../sql.queries';
 import { G12_get_PartPins, G12_get_PartPriceHistory }                                   from '../../sql.queries';
 import { G12_get_PartProjects, G12_get_PartTutorials }                                  from '../../sql.queries';
+import { G12_get_PartSchematicParts, G12_get_PartSchematics }                           from '../../sql.queries';
 import { G12_calc_RatingSummary, G12_delete_Review, G12_get_MyReview }                  from '../../sql.queries';
 import { G12_get_PartReviews, G12_save_Review }                                         from '../../sql.queries';
 import { SQL_ALTERNATIVES, SQL_CATEGORY_PATH, SQL_IMAGES, SQL_LOWEST_PRICE, SQL_PART }  from '../../sql.queries';
@@ -22,6 +25,7 @@ import { SQL_CART_ADD, SQL_CART_INSERT, SQL_CART_UPDATE }                       
 import { SQL_MY_REVIEW, SQL_RATING, SQL_REVIEWS }                                       from '../../sql.queries';
 import { SQL_PART_PROJECTS, SQL_PART_TUTORIALS, SQL_PINS, SQL_PRICE_HISTORY }           from '../../sql.queries';
 import { SQL_REVIEW_DELETE, SQL_REVIEW_INSERT, SQL_REVIEW_UPDATE }                      from '../../sql.queries';
+import { SQL_SCHEMATIC_PARTS, SQL_SCHEMATICS }                                          from '../../sql.queries';
 import { cartRefusal, date, specRows, stars, stock, taka }                              from '../../lib/format';
 import { optional, text, whole }                                                        from '../../lib/forms';
 import { image_credit, image_url }                                                      from '../../lib/part-images';
@@ -37,7 +41,7 @@ import { image_credit, image_url }                                              
  * └───────────────────────────────────────────────────────┘
  *
  *      Photo           Name, price, stock, "Add to cart"
- *      Specifications, pinout, price history
+ *      Specifications, schematic, pinout, price history
  *      Alternatives, and the tutorials and projects that use it
  *      Reviews, and a form for your own
  *
@@ -77,6 +81,8 @@ type T_PartData = [
     DB_TReview[],
     DB_TRating,
     undefined | DB_TMyReview,
+    DB_TSchematic[],
+    DB_TSchematicPart[],
 ];
 
 type T_Statement = {
@@ -194,7 +200,7 @@ if (Astro.request.method === 'POST') {
     }
 }
 
-const [path, images, pins, history, lowest, alternatives, tutorials, projects, reviews, rating, mine]: T_PartData = await Promise.all([
+const [path, images, pins, history, lowest, alternatives, tutorials, projects, reviews, rating, mine, schematics, needed]: T_PartData = await Promise.all([
     G12_get_CategoryPath(found.category_id),
     G12_get_PartImages(id),
     G12_get_PartPins(id),
@@ -206,6 +212,8 @@ const [path, images, pins, history, lowest, alternatives, tutorials, projects, r
     G12_get_PartReviews(id),
     G12_calc_RatingSummary(id),
     is_customer ? G12_get_MyReview(actor!.user_id, id) : undefined,
+    G12_get_PartSchematics(id),
+    G12_get_PartSchematicParts(id),
 ]);
 
 const photos: T_Photo[]    = photos_make(images);
@@ -234,7 +242,9 @@ const statements: T_Statement[] = [
     { label: 'The part, with its subtype columns, brand and manufacturer',      sql: SQL_PART },
     { label: 'Breadcrumb',                                                      sql: SQL_CATEGORY_PATH },
     { label: 'Photos (COMPONENT_IMAGE)',                                        sql: SQL_IMAGES },
-    { label: 'Pinout (PIN)',                                                    sql: SQL_PINS },
+    { label: 'Circuits with this part (SCHEMATIC)',                             sql: SQL_SCHEMATICS },
+    { label: 'What else those circuits need (SCHEMATIC_PART)',                  sql: SQL_SCHEMATIC_PARTS },
+    { label: 'Pinout (PIN)',                                                   sql: SQL_PINS },
     { label: 'Price history (filled by trigger trg_component_price_log)',       sql: SQL_PRICE_HISTORY },
     { label: 'Lowest price ever (today’s price and every old one)',             sql: SQL_LOWEST_PRICE },
     { label: 'Alternatives (alternative_of, both directions)',                  sql: SQL_ALTERNATIVES },
@@ -319,6 +329,8 @@ const statements: T_Statement[] = [
             ))}
         </dl>
     </section>
+
+    <PartSchematics part={found} pins={pins} schematics={schematics} needed={needed} />
 
     {pins.length > 0 && (
         <section class="section" aria-labelledby="pins">

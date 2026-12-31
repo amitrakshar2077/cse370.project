@@ -70,10 +70,12 @@ DB_NAME=electro2077
 MariaDB is running now, but there's no `electro2077` in it yet. This command makes it, with all the tables and the sample data from `db.init/`:
 
 ```powershell
-npm run db:reset
+npm run db:init
 ```
 
-> **Careful:** this command first deletes the old `electro2077` database. The first time there's nothing to lose. Later, it wipes every account, order and price change that you made on the site.
+You only need it once. If the database is already there, it changes nothing.
+
+> **Careful with `npm run db:reset`:** it makes the same database, but it deletes the old one first, with every account, order and price change that you made on the site. Use it only to start over.
 
 ### Step 5. Start the website
 
@@ -317,7 +319,7 @@ cd $HOME\Desktop
 | :-- | :-- | :-- |
 | `ECONNREFUSED 127.0.0.1:3306` | MariaDB isn't running, or it uses another port | run `Get-Service MariaDB`. If it says `Stopped`, open PowerShell as administrator and run `Start-Service MariaDB` |
 | `Access denied for user 'root'` | the password is wrong | fix `DB_PASSWORD` in `.env`, then restart `npm run dev` |
-| `Unknown database 'electro2077'` | you skipped step 4 | run `npm run db:reset` |
+| `Unknown database 'electro2077'` | you skipped step 4 | run `npm run db:init` |
 | `Get-Service` can't find `MariaDB` | the service has another name, or wasn't installed | run `Get-Service *maria*, *mysql*` to find it |
 
 

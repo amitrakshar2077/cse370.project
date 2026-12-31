@@ -1,6 +1,6 @@
 -- Electro2077 · phase 2 sample data: users, suppliers, restocks, reviews, orders, tutorials, projects.
 -- The passwords here are placeholders that never match, because this file is public (/code, GitHub).
--- scripts/db.reset.mjs replaces them with the hash of DEMO_PASSWORD from .env (see README).
+-- scripts/db.reset.ts replaces them with the hash of DEMO_PASSWORD from .env (see README).
 USE electro2077;
 
 INSERT INTO users (user_id, first_name, last_name, username, email, password, joined_at) VALUES

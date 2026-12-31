@@ -22,7 +22,7 @@ import * as crypto   from 'node:crypto';
  *
  * The settings are saved inside the string. So we can raise them later, and the old accounts still work.
  *
- * scripts/db.reset.mjs loads this file too, without Astro. So don't import anything from Astro or Vite in here.
+ * scripts/db.reset.ts loads this file too, without Astro. So don't import anything from Astro or Vite in here.
  */
 
 

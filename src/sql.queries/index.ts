@@ -76,7 +76,8 @@
 // Two files must never import from each other, or one of them starts before the other is ready. Only "import type" can go both ways.
 
 export * from './parts';                // categories, parts, the lists on the home page, reviews
-export * from './search';               // the search page and the lists in the categories: filters, sorting
+export * from './schematics';           // the circuits on a part's page
+export * from './search';              // the search page and the lists in the categories: filters, sorting
 export * from './.subtypes';           // the six kinds of parts, with the table and columns of each
 export * from './users';                // accounts, sessions, phone numbers, educators
 export * from './ed.tutorials';         // tutorials, and how their educator changes them

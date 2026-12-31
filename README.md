@@ -15,9 +15,12 @@ Stack: Astro (server-rendered) + MySQL/MariaDB through `mysql2`.
 
 ```sh
 npm install
-npm run db:reset     # drops and recreates the electro2077 database, then loads sample data
+npm run db:init      # only the first time: makes the electro2077 database, with the sample data
 npm run dev          # http://localhost:4322, and on your Wi-Fi at http://<this PC's IP>:4322
 ```
+
+`npm run db:init` changes nothing if the database is already there. To start over, run `npm run db:reset`: it deletes the
+database, with all accounts and orders in it, and makes it again.
 
 ## Pages
 
@@ -25,7 +28,7 @@ npm run dev          # http://localhost:4322, and on your Wi-Fi at http://<this 
 | :-- | :-- |
 | `/` | Top-level categories as cabinet drawers, parts running low, recent price changes |
 | `/category/:id` | Breadcrumb, subcategories, every part in the category and below it, sort and stock filters |
-| `/component/:id` | Price, stock, subtype specs, pinout, price history, alternatives, photos |
+| `/component/:id` | Price, stock, subtype specs, schematic, pinout, price history, alternatives, photos |
 | `/search?q=` | Parts whose name, description, package or category matches |
 | `/register`, `/login` | Create a customer account, log in. The header has the log out button (`POST /logout`) |
 | `/cart` | Customers only. Parts in the cart, change quantities, remove parts, apply a voucher code, total. Parts are added from `/component/:id` or the button in any list of parts (`POST /cart/add`) |
@@ -55,13 +58,14 @@ Each page has a "SQL behind this page" section at the bottom that shows the exac
 
 ## Database
 
-`db.init/` is only the starting point: `npm run db:reset` builds the database from it. The site saves accounts, orders and changes in MariaDB, never in these files.
+`db.init/` is only the starting point: `npm run db:init` (the first time) and `npm run db:reset` (to start over) build the database from it. The site saves accounts, orders and changes in MariaDB, never in these files.
 
-- `db.init/schema.tables.sql`: makes the empty database, and lists the files with the tables in the order they run: `ext.…companies` (not in the ER diagram, but components and suppliers point to it), `components`, `people`, `suppliers`, `cart.orders`, `project.tutorials`, then the tables that are not in the ER diagram, in files that start with `ext.`: `people.session`, `people.wallet`, `support`, `project.tutorials`. A new file also goes in the list in `scripts/db.reset.mjs`.
+- `db.init/schema.tables.sql`: makes the empty database, and lists the files with the tables in the order they run: `ext.…companies` (not in the ER diagram, but components and suppliers point to it), `components`, `people`, `suppliers`, `cart.orders`, `project.tutorials`, then the tables that are not in the ER diagram, in files that start with `ext.`: `people.session`, `people.wallet`, `support`, `project.tutorials`, `components.schematics`. A new file also goes in the list in `scripts/db.reset.ts`.
 - `db.init/schema.tables.components.sql`: the tables for CATEGORY, COMPONENT, COMPONENT_IMAGE, PIN, PRICE_HISTORY and the six component subtypes (RESISTOR, CAPACITOR, IC, MICROCONTROLLER, SENSOR, MODULE).
 - `db.init/data.components.sql`: the first 32 COMPONENT rows. `db.init/data.sql`: their 22 categories, subtypes, pins and price history. Prices are in taka.
 - `db.init/data.components.more.sql`: 38 more parts and 8 more categories, with their subtypes, pins, brands and suppliers. Their prices are guesses. A database that already has data can run this file on its own, once; the command is at its top.
 - `db.init/data.components.images.sql`: one photo per part (COMPONENT_IMAGE), for 30 of the first 32 parts. The files are in `db.init/images/`, and the database only has their names. `credits.json` there says who made each photo and under which license; the part's page shows it. A database that already has data can run this file on its own.
+- `db.init/ext.schema.tables.components.schematics.sql` and `db.init/data.components.schematics.sql`: SCHEMATIC, a typical circuit for 15 of the parts, and SCHEMATIC_PART, which shop part is R1, C1 and so on in it (neither is in the ER diagram). `schematic.drawing` is the picture as text, one line per symbol or wire; how to write one is at the top of `src/schematics/drawing.ts`. The symbol of a part isn't stored, `src/schematics/symbol.ts` makes it from the subtype and the PIN rows. A database that already has data can run both files once, in this order; the commands are at their tops.
 - The subtypes are a disjoint, total specialization: each component has exactly one subtype row.
 - Trigger `trg_component_price_log` adds a PRICE_HISTORY row whenever a component's price changes.
 - Category pages use recursive CTEs (`WITH RECURSIVE`) to walk the category tree.

@@ -18,7 +18,7 @@ USE electro2077;
 --               reusable: one is enough, however many of the project you build.
 --
 -- REQUIRES:     PROJECT requires COMPONENT (m:n). Every project needs at least one part (total);
---               scripts/db.reset.mjs checks that, because a foreign key can't.
+--               scripts/db.reset.ts checks that, because a foreign key can't.
 -- ---------------------------------------------------------------------------
 
 CREATE TABLE project (

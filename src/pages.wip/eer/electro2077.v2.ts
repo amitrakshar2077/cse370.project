@@ -45,6 +45,7 @@ export default eer({
     Shipment: { at: [1080, 2040], pen: 'orange', attributes: [key('tracking_no'), 'courier', 'delivery_charge'] },
 
     Component: { at: [1880, 1610], pen: 'teal', width: 440, columns: 2, attributes: [key('component_id'), 'name', 'price', 'stock_qty', 'description', 'package', multi('Images'), 'datasheet'] },
+    Schematic: { at: [1390, 2010], pen: 'teal', added: true, attributes: [key('schematic_id'), 'title', 'note', 'drawing'] },
     Pin: { at: [2560, 1738], pen: 'teal', weak: true, attributes: [partial('pin_no'), 'label', 'function'] },
     PriceHistory: { at: [2560, 1926], pen: 'teal', weak: true, attributes: [partial('changed_at'), 'old_price', 'new_price'] },
     Category: { at: [2560, 2152], pen: 'teal', attributes: [key('category_id'), 'name'] },
@@ -99,6 +100,8 @@ export default eer({
     shipped_via: { at: [1080, 1924], links: [['Order', '1'], ['Shipment', '1', { total: true }]] },
 
     has_alternatives: { at: [2300, 1566], links: [['Component', 'n', { from: 'top', shift: 185 }], ['Component', '1', { from: 'right', shift: -80 }]] },
+    shown_in: { at: [1580, 1890], added: true, links: [['Component', '1', { from: 'left', shift: 70 }], ['Schematic', 'n', { from: 'top', into: 'left', total: true }]] },
+    uses: { at: [1700, 2087], added: true, links: [['Schematic', 'm'], ['Component', 'n', { from: 'bottom', shift: -180 }]], attributes: ['ref'] },
     has_pin: { at: [2285, 1818], identifying: true, links: [['Component', '1', { from: 'right', shift: 8 }], ['Pin', 'n', { total: true }]] },
     price_log: { at: [2285, 2006], identifying: true, links: [['Component', '1', { from: 'right', shift: 50, bend: 2150 }], ['PriceHistory', 'n', { total: true }]] },
     belongs_to: { at: [2285, 2217], links: [['Component', 'n', { from: 'bottom', shift: 120, total: true }], ['Category', '1']] },
