@@ -5,7 +5,7 @@ import SqlNote from '../components/SqlNote.astro';
 import { text } from '../lib/forms';
 import {
   SQL_ACTOR, SQL_SESSION_CLEANUP, SQL_SESSION_DELETE, SQL_SESSION_INSERT, SQL_USER_BY_LOGIN,
-} from '../queries';
+} from '../sql.queries';
 import { checkLogin, localPath, logIn } from '../lib/session';
 
 const next = localPath(Astro.url.searchParams.get('next'));

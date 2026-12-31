@@ -8,7 +8,7 @@ import { appliedVoucher, dropVoucher, keepVoucher } from '../lib/voucher';
 import {
   cartDiscount, cartItems, cartTotal, findVoucher, removeFromCart, setCartQuantity,
   SQL_CART_DISCOUNT, SQL_CART_ITEMS, SQL_CART_REMOVE, SQL_CART_STOCK, SQL_CART_TOTAL, SQL_CART_UPDATE, SQL_VOUCHER,
-} from '../queries';
+} from '../sql.queries';
 
 const actor = Astro.locals.actor;
 if (!actor) return Astro.redirect('/login?next=/cart');

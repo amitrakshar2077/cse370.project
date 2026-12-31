@@ -6,8 +6,8 @@
 
 
 import type * as astro               from 'astro';
-import type { DB_TTicketContent }    from '../../../queries';
-import { ticketFile }                from '../../../queries';
+import type { DB_TTicketContent }    from '../../../sql.queries';
+import { ticketFile }                from '../../../sql.queries';
 
 
 

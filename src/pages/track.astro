@@ -4,7 +4,7 @@ import Base from '../layouts/Base.astro';
 import OrderSteps from '../components/OrderSteps.astro';
 import SqlNote from '../components/SqlNote.astro';
 import { date } from '../lib/format';
-import { courierName, SQL_TRACK, track } from '../queries';
+import { courierName, SQL_TRACK, track } from '../sql.queries';
 
 const no = (Astro.url.searchParams.get('no') ?? '').trim().toUpperCase().slice(0, 20);
 const found = no ? await track(no) : undefined;

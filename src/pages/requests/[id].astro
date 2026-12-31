@@ -11,7 +11,7 @@ import {
   decideRefund, replyTicket, ticketFiles, ticketFind, ticketMessages,
   SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT, SQL_POINTS_LOCK, SQL_POINTS_TAKE, SQL_STOCK_RETURN, SQL_TICKET_CLOSE, SQL_TICKET_FILE_ADD,
   SQL_TICKET_FILE_COUNT, SQL_TICKET_FILES, SQL_TICKET_FIND, SQL_TICKET_LOCK, SQL_TICKET_MESSAGE_ADD, SQL_TICKET_MESSAGES, SQL_TICKET_REOPEN, SQL_WALLET_REFUND,
-} from '../../queries';
+} from '../../sql.queries';
 
 const actor = Astro.locals.actor;
 if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);

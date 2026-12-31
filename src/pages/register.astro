@@ -5,7 +5,7 @@ import PasswordField from '../components/PasswordField.astro';
 import SqlNote from '../components/SqlNote.astro';
 import { parseRegistration, PASSWORD_MAX, PASSWORD_MIN, text } from '../lib/forms';
 import { hashPassword } from '../lib/password';
-import { registerCustomer, SQL_CUSTOMER_INSERT, SQL_USER_INSERT } from '../queries';
+import { registerCustomer, SQL_CUSTOMER_INSERT, SQL_USER_INSERT } from '../sql.queries';
 import { localPath, logIn } from '../lib/session';
 
 const next = localPath(Astro.url.searchParams.get('next'));

@@ -4,7 +4,7 @@
 import Base from '../../layouts/Base.astro';
 import SqlNote from '../../components/SqlNote.astro';
 import TicketCard from '../../components/TicketCard.astro';
-import { sqlStaffTickets, staffTickets } from '../../queries';
+import { sqlStaffTickets, staffTickets } from '../../sql.queries';
 
 const actor = Astro.locals.actor;
 if (!actor?.is_staff) return Astro.redirect(`/login?need=staff&next=${encodeURIComponent(Astro.url.pathname)}`);

@@ -2,7 +2,7 @@
 // The parts of a tutorial, two ways, with a switch (the browser remembers which):
 // a parts tray, with a compartment for each part (never an empty one: the last ones grow to fill the row), or a table, one part under the other.
 // Both are the same list, only its styles change. Under 560px there is room for one way only, so no switch.
-import type { DB_TPartRow } from '../queries';
+import type { DB_TPartRow } from '../sql.queries';
 import { keySpec, stock, taka } from '../lib/format';
 
 interface Props {

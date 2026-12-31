@@ -11,7 +11,7 @@ import { TOO_BIG, upload_too_big, uploads_read } from '../lib/uploads';
 import {
   askHelp, askRefund, customerOrders, customerTickets, ticketFind,
   SQL_ORDER_LOCK, SQL_TICKET_FILE_ADD, SQL_TICKET_HELP, SQL_TICKET_OF_ORDER, SQL_TICKET_REFUND, SQL_TICKETS,
-} from '../queries';
+} from '../sql.queries';
 
 const actor = Astro.locals.actor;
 if (!actor) return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`);

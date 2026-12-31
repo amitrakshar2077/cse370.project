@@ -8,7 +8,7 @@ import {
   convertPoints, rewardPoints, TAKA_FOR_POINT, TAKA_PER_POINT, topUp, TOP_UP_MAX, TOP_UP_MIN, TOP_UPS, walletBalance, walletEntries,
   SQL_POINTS, SQL_POINTS_LOCK, SQL_POINTS_TAKE, SQL_WALLET_ADD, SQL_WALLET_BALANCE, SQL_WALLET_ENTRIES,
   type DB_TWalletEntry,
-} from '../queries';
+} from '../sql.queries';
 
 const actor = Astro.locals.actor;
 if (!actor) return Astro.redirect('/login?next=/wallet');

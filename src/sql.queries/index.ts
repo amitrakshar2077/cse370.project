@@ -15,7 +15,7 @@
  * 3. That function gives the SQL to query(), and query() sends it to MariaDB (src/lib/db.ts).
  * 4. The rows come back, and the page draws them.
  *
- * Pages import everything from '../queries', which is this file. It only passes on what the files below have.
+ * Pages import everything from '../sql.queries', which is this file. It only passes on what the files below have.
  *
  *
  * How is each file built?

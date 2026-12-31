@@ -1,5 +1,5 @@
 ---
-import type { DB_TCategoryCount, DB_TPartRow, DB_TPriceChange }  from '../queries';
+import type { DB_TCategoryCount, DB_TPartRow, DB_TPriceChange }  from '../sql.queries';
 import type { FORMAT_TStock, FORMAT_TStockLevel }                from '../lib/format';
     // import "type" ==> only the declarations, nothing is loaded while the code runs
 
@@ -7,8 +7,8 @@ import Base     from '../layouts/Base.astro';
 import Drawer   from '../components/Drawer.astro';
 import SqlNote  from '../components/SqlNote.astro';
 
-import { categoryDrawers, lowStock, recentPriceChanges, totals }                                             from '../queries';
-import { sqlCategoryDrawers, SQL_CHILD_NAMES, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS }          from '../queries';
+import { categoryDrawers, lowStock, recentPriceChanges, totals }                                             from '../sql.queries';
+import { sqlCategoryDrawers, SQL_CHILD_NAMES, SQL_LOW_STOCK, SQL_RECENT_PRICE_CHANGES, SQL_TOTALS }          from '../sql.queries';
 import { date, stock, taka }                                                                                 from '../lib/format';
 
 
@@ -25,7 +25,7 @@ import { date, stock, taka }                                                    
  * 2. MakeTable_StockLow() and MakeTable_PriceChanged() turn the rows from the database into the text that we show.
  * 3. The HTML below only draws them.
  *
- * The SQL is in src/queries/parts.ts
+ * The SQL is in src/sql.queries/parts.ts
  */
 
 

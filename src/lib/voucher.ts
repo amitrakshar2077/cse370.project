@@ -6,8 +6,8 @@
 
 
 import type { APIContext }    from 'astro';                 // import "type" ==> only the declarations, nothing is loaded while the code runs
-import type { DB_TVoucher }   from '../queries';
-import { findVoucher }        from '../queries';
+import type { DB_TVoucher }   from '../sql.queries';
+import { findVoucher }        from '../sql.queries';
 
 /*
  * ┌───────────────────────────────────────────────────────┐

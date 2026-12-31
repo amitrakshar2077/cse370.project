@@ -46,7 +46,7 @@
 
 declare namespace App {                                         // the names App and Locals are from Astro, Fixed Values
     interface Locals {
-        actor: null | import('./queries').DB_TActor;            // the user who is logged in, null ==> nobody is
+        actor: null | import('./sql.queries').DB_TActor;        // the user who is logged in, null ==> nobody is
     }
 }
 

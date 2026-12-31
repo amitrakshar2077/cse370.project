@@ -1,7 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import SqlNote from '../../components/SqlNote.astro';
-import { projects, SQL_PROJECTS } from '../../queries';
+import { projects, SQL_PROJECTS } from '../../sql.queries';
 import { taka } from '../../lib/format';
 
 const list = await projects();

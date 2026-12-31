@@ -7,7 +7,7 @@ import SqlNote from '../../components/SqlNote.astro';
 import {
   categoryDrawers, categoryPath, isSortKey, partsInCategory, sqlPartsInCategory,
   sqlCategoryDrawers, SQL_CATEGORY_PATH, type DB_TSortKey,
-} from '../../queries';
+} from '../../sql.queries';
 
 const id = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');

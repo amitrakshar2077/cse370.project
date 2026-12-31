@@ -5,7 +5,7 @@
 
 
 
-import type { DB_TPartRow }   from '../queries';            // import "type" ==> only the declarations. Keep it a type, this file also runs in the browser
+import type { DB_TPartRow }   from '../sql.queries';        // import "type" ==> only the declarations. Keep it a type, this file also runs in the browser
 
 /*
  * ┌───────────────────────────────────────────────────────┐

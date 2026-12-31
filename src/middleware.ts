@@ -6,7 +6,7 @@
 
 
 import type * as astro      from 'astro';                   // import "type" ==> only the declarations, nothing is loaded while the code runs
-import type { DB_TActor }   from './queries';
+import type { DB_TActor }   from './sql.queries';
 import { currentActor }     from './lib/session';
 
 

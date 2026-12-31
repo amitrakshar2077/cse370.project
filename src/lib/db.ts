@@ -23,7 +23,7 @@ import mysql                                                          from 'mysq
  * 2. query() takes any free connection from the pool.
  * 3. transaction() keeps one connection for itself until the end, because START TRANSACTION only counts for the connection that said it.
  *
- * The SQL itself is in src/queries/
+ * The SQL itself is in src/sql.queries/
  */
 
 

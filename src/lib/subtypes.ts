@@ -5,7 +5,7 @@
 
 
 
-import type { DB_TKind }   from '../queries';               // import "type" ==> only the declarations, nothing is loaded while the code runs
+import type { DB_TKind }   from '../sql.queries';           // import "type" ==> only the declarations, nothing is loaded while the code runs
 
 /*
  * ┌───────────────────────────────────────────────────────┐

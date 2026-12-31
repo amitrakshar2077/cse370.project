@@ -9,7 +9,7 @@ import {
   educator, educatorTutorials, SQL_EDUCATOR, SQL_EDUCATOR_TUTORIALS,
   cancelOrder, courierName, customerOrders, METHODS, rewardPoints, SQL_ORDER_LINES, SQL_ORDERS, SQL_POINTS, SQL_WALLET_BALANCE, walletBalance,
   SQL_CART_LOCK, SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT, SQL_ORDER_STATUS, SQL_STOCK_RETURN, SQL_WALLET_REFUND,
-} from '../queries';
+} from '../sql.queries';
 
 const actor = Astro.locals.actor;
 if (!actor) return Astro.redirect('/login?next=/account');

@@ -3,7 +3,7 @@ import Base from '../../layouts/Base.astro';
 import SqlNote from '../../components/SqlNote.astro';
 import {
   allBrands, createSupplier, suppliers, SQL_ALL_BRANDS, SQL_BRAND_INSERT, SQL_SUPPLIER_INSERT, SQL_SUPPLIERS,
-} from '../../queries';
+} from '../../sql.queries';
 import { draftOf, parseBrands, text } from '../../lib/forms';
 
 const actor = Astro.locals.actor;

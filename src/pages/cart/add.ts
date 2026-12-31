@@ -3,7 +3,7 @@
 import type { APIRoute } from 'astro';
 import { whole } from '../../lib/forms';
 import { cartRefusal } from '../../lib/format';
-import { addToCart, part } from '../../queries';
+import { addToCart, part } from '../../sql.queries';
 import { localPath } from '../../lib/session';
 
 export const POST: APIRoute = async ({ request, locals, redirect }) => {

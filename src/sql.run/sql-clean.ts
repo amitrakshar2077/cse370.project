@@ -10,7 +10,7 @@
  * │  SQL CLEAN:  the SQL without the spaces of our code   │
  * └───────────────────────────────────────────────────────┘
  *
- * In src/queries/ the SQL is moved to the right, so that it lines up with the code:
+ * In src/sql.queries/ the SQL is moved to the right, so that it lines up with the code:
  *
  *      const SQL_PINS: string = `
  *          SELECT pin_no, label

@@ -6,10 +6,10 @@
 
 
 import type { APIContext }                                            from 'astro';         // import "type" ==> only the declarations, nothing is loaded while the code runs
-import type { DB_TActor, DB_TLogin }                                  from '../queries';
+import type { DB_TActor, DB_TLogin }                                  from '../sql.queries';
 import { createHash, randomBytes }                                    from 'node:crypto';
 import { checkPassword, hashPassword }                                from './password';
-import { actorBySession, createSession, deleteSession, userByLogin }  from '../queries';
+import { actorBySession, createSession, deleteSession, userByLogin }  from '../sql.queries';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
