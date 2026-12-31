@@ -39,10 +39,7 @@ export type DB_TOrderPayment = {
     points:     number;
 };
 
-export type DB_TError = {
-    code?:   string;                                        // 'ER_DUP_ENTRY' ==> a unique key said no
-    message: string;
-};
+type DB_TError = { code?: string };                         // what kind of error, like 'ER_DUP_ENTRY'
 
 
 
@@ -65,6 +62,9 @@ export async function G12_queryColumn(sql: string, params: unknown[], column: st
     }
     return values;
 }
+
+/* MariaDB says ER_DUP_ENTRY when a row like this is already there, for example a user with the same email. Any other error is a real problem. */
+export function G12_is_already_there(error: unknown): boolean { return (error as DB_TError).code === 'ER_DUP_ENTRY'; }
 
 /* ৳12.50 ==> 1250. Whole numbers, because 0.1 + 0.2 isn't exactly 0.3 on a computer. */
 export function G12_paisa(taka: number): number { return Math.round(taka * 100); }

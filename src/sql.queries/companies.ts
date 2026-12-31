@@ -28,7 +28,7 @@ import { G12_queryColumn }   from './shared';
  * 2. G12_save_Brand() or G12_save_Manufacturer() writes down that it's a brand or a manufacturer too, if that isn't known yet.
  * 3. They give back the id, and the part or the supplier saves that.
  *
- * What a supplier has more, like the phone number, is in staff.ts
+ * What a supplier has more, like the phone number, is in parts.inventory.supplier.ts
  */
 
 

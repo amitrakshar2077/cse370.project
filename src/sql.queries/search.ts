@@ -8,7 +8,7 @@
 import type { DB_TKind, DB_TPartRow }        from './parts';            // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TProjectLink }              from './ed.projects';
 import type { DB_TTutorialLink }             from './ed.tutorials';
-import type { SUBTYPE_TField, SUBTYPE_THow } from './.subtypes';
+import type { SUBTYPE_THow }                 from './.subtypes';
 import { G12_query }                         from './.db';
 import { PART_SELECT }                       from './shared';
 import { KINDS, SUBTYPES }                   from './.subtypes';
@@ -19,13 +19,23 @@ import { KINDS, SUBTYPES }                   from './.subtypes';
  * └───────────────────────────────────────────────────────┘
  *
  * The search page and the category pages both show a list of parts, with the same filters and the same "Sort by".
- * So both use G12_find_Parts():
+ * So both use G12_find_Parts().
  *
- * 1. DB_TPlace says where to look: in a category, or for a word, or in the whole shop.
- * 2. G12_found_make() makes the first piece of the SQL from that. It's called `found`, and has every part of that place.
- * 3. G12_filters_make() makes the WHERE, only from the filters that somebody picked.
- * 4. G12_get_PartChoices() counts what is in `found`, so the page only offers filters that can find something.
+ * Everywhere else the SQL is a fixed text. Here it can't be, because we don't know which filters somebody will pick.
+ * So we put it together from pieces. For the word "led", only parts up to ৳50, cheapest first, it becomes:
  *
+ *      WITH RECURSIVE found AS (                                           1. G12_make_Found()
+ *          SELECT ... FROM component co ...
+ *          WHERE LOWER(co.name) LIKE '%led%' ...
+ *      )
+ *      SELECT found.*, ... AS sold, ... AS used_in FROM found              2. SQL_FOUND_PARTS
+ *      WHERE price <= 50                                                   3. G12_make_FilterWhere()
+ *      ORDER BY price, name                                                4. ORDER_BY
+ *
+ * "WITH found AS (...)" gives the result of a SELECT a name. After that we can use found like a table.
+ * In the real SQL there is a ? in place of '%led%' and 50. index.ts says why.
+ *
+ * The filters should only offer what is really there, so G12_get_PartChoices() counts what is in found.
  * Tutorials and projects are searched too, at the bottom of this file.
  */
 
@@ -34,6 +44,17 @@ import { KINDS, SUBTYPES }                   from './.subtypes';
 
 // ══════════════════════════════════════════════
 // MARK: - Types
+
+/*
+ * DB_TSortKey              what somebody can pick in "Sort by"
+ * DB_TPlace                where to look: in a category, or for a word, or in the whole shop
+ * DB_TFilters              what somebody picked in the filters. null ==> nothing
+ * DB_TFoundPart            one part in the list
+ * DB_TChoice               one thing that somebody can pick in a filter
+ * DB_TFoundTutorial        one tutorial in the list
+ * DB_TCommand              a piece of SQL, together with the values for its ?s
+ * DB_TWhere                the conditions of a WHERE, while we are still collecting them
+ */
 
 export type DB_TSortKey = 'in-stock' | 'name' | 'price-asc' | 'price-desc' | 'stock' | 'sold' | 'used';
 
@@ -57,7 +78,6 @@ export type DB_TFoundPart = DB_TPartRow & {
     used_in: number;                                        // how many projects need it
 };
 
-/* One thing that somebody can pick in a filter. */
 export type DB_TChoice = {
     field: string;                                          // 'kind', 'package', or a column of a kind like 'voltage'
     value: string;                                          // numbers are text here too, '25.0'
@@ -69,19 +89,28 @@ export type DB_TFoundTutorial = DB_TTutorialLink & {
     last_name:  null | string;
 };
 
-/* A piece of SQL, together with the values for its ?s. */
-type DB_TPiece = {
+type DB_TCommand = {
     sql:    string;
     params: unknown[];
+};
+
+type DB_TWhere = {
+    conditions: string[];                                   // ['price >= ?', 'price <= ?']
+    params:     unknown[];                                  // [10, 50]
 };
 
 
 
 
 // ══════════════════════════════════════════════
-// MARK: - Helpers
+// MARK: - Sorting
 
-/* Only these strings can reach ORDER BY. The visitor picks a key, never SQL. */
+/*
+ * ORDER_BY                 the SQL for each key. The visitor only picks a key, so nothing that they typed can get into the SQL
+ *                          'stock_qty = 0' is 0 for parts that we have, and 1 for the others. So the ones we have come first
+ * G12_isSortKey()          is this text one of the keys?
+ */
+
 const ORDER_BY: Record<DB_TSortKey, string> = {
     'in-stock':   'stock_qty = 0, name',
     'name':       'name',
@@ -92,95 +121,150 @@ const ORDER_BY: Record<DB_TSortKey, string> = {
     'used':       'used_in DESC, name',
 };
 
-const COMPARE: Record<SUBTYPE_THow, string> = { is: '=', min: '>=', max: '<=' };
-
 export function G12_isSortKey(value: null | string): value is DB_TSortKey { return value !== null && Object.hasOwn(ORDER_BY, value); }
 
-/* For LIKE. % ==> anything can be before and after the word. The % and _ that somebody typed are only letters, so they get a \ */
-function G12_like_make(term: string): string { return '%' + term.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%'; }
 
-/* Every part of the place, before any filter. Lowercase on both sides, so the search ignores case. */
-function G12_found_make(place: DB_TPlace): DB_TPiece
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
+
+/*
+ * G12_add_Condition()      adds one condition, and the values for the ?s in it. So the two lists always fit together
+ * G12_make_WhereText()     ['price >= ?', 'price <= ?']  ==>  'WHERE price >= ? AND price <= ?'.  No conditions ==> no WHERE at all
+ * G12_make_LikeText()      'LED'  ==>  '%led%'.  In LIKE, % means that anything can be there
+ *                          If somebody types a % or a _ it's only a letter, so it gets a \ in front
+ * G12_indent_Sql()         moves a piece 2 spaces to the right. Only for the eyes, pages show this SQL
+ */
+
+function G12_add_Condition(where: DB_TWhere, condition: string, values: unknown[]): void
 {
-    const params: unknown[] = [];
-    const where:  string[]  = [];
-    let   tree:   string    = '';
+    where.conditions.push(condition);
+    where.params.push(...values);
+}
 
-    if (place.category_id !== null) {
-        tree = `
+function G12_make_WhereText(where: DB_TWhere): string
+{
+    if (where.conditions.length === 0) {
+        return '';
+    }
+    return 'WHERE ' + where.conditions.join('\n      AND ');
+}
+
+function G12_make_LikeText(term: string): string { return '%' + term.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%'; }
+function G12_indent_Sql   (sql: string):  string { return sql.trim().replace(/\n/g, '\n  ');                          }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - 1. Every part of the place
+
+/*
+ * SQL_CATEGORY_TREE        sub is the category, and every category below it. It starts with one, and keeps adding the children until there are none left
+ * SQL_IS_IN_CATEGORY       the part is in one of those
+ * SQL_HAS_WORD             the word is in the name, the description, the package or the category. LOWER() ==> capital letters don't matter
+ *
+ * G12_make_Found()         "WITH found AS (...)", every part of the place, before any filter
+ */
+
+const SQL_CATEGORY_TREE: string = `
     sub AS (
       SELECT category_id FROM category WHERE category_id = ?
       UNION ALL
       SELECT c.category_id FROM category c JOIN sub ON c.parent_id = sub.category_id
     ),`;
-        where.push('co.category_id IN (SELECT category_id FROM sub)');
-        params.push(place.category_id);
+
+const SQL_IS_IN_CATEGORY: string = `co.category_id IN (SELECT category_id FROM sub)`;
+
+const SQL_HAS_WORD: string = `(LOWER(co.name) LIKE ? OR LOWER(co.description) LIKE ?
+      OR LOWER(co.package) LIKE ? OR LOWER(cat.name) LIKE ?)`;
+
+function G12_make_Found(place: DB_TPlace): DB_TCommand
+{
+    const where: DB_TWhere = { conditions: [], params: [] };
+    let   tree:  string    = '';
+
+    if (place.category_id !== null) {
+        tree = SQL_CATEGORY_TREE;
+        G12_add_Condition(where, SQL_IS_IN_CATEGORY, [place.category_id]);          // its ? is in the tree
     }
     if (place.term !== '') {
-        const like: string = G12_like_make(place.term);
-
-        where.push(`(LOWER(co.name) LIKE ? OR LOWER(co.description) LIKE ?
-        OR LOWER(co.package) LIKE ? OR LOWER(cat.name) LIKE ?)`);
-        params.push(like, like, like, like);
+        const like: string = G12_make_LikeText(place.term);
+        G12_add_Condition(where, SQL_HAS_WORD, [like, like, like, like]);
     }
 
     const sql: string = `
     WITH RECURSIVE${tree}
     found AS (
-      ${PART_SELECT.trim().replace(/\n/g, '\n  ')}
-      ${where.length > 0 ? 'WHERE ' + where.join('\n        AND ') : ''}
+      ${G12_indent_Sql(PART_SELECT)}
+      ${G12_indent_Sql(G12_make_WhereText(where))}
     )`;
-    return { sql: sql, params: params };
-}
-
-/* The names of the columns come from SUBTYPES, never from the visitor. */
-function G12_filters_make(filters: DB_TFilters): DB_TPiece
-{
-    const params: unknown[] = [];
-    const where:  string[]  = [];
-
-    function add(condition: string, value: unknown): void
-    {
-        where.push(condition);
-        params.push(value);
-    }
-
-    if (filters.kind      !== null) add('kind = ?',    filters.kind);
-    if (filters.package   !== null) add('package = ?', filters.package);
-    if (filters.price_min !== null) add('price >= ?',  filters.price_min);
-    if (filters.price_max !== null) add('price <= ?',  filters.price_max);
-
-    if (filters.kind !== null) {
-        for (const field of SUBTYPES[filters.kind].fields) {
-            if (Object.hasOwn(filters.specs, field.name)) add(`${field.name} ${COMPARE[field.how]} ?`, filters.specs[field.name]);
-        }
-    }
-    if (filters.in_stock) where.push('stock_qty > 0');
-
-    // It must have changed at least once. Otherwise every part with one price would be "the cheapest ever".
-    if (filters.lowest) {
-        where.push('EXISTS (SELECT 1 FROM price_history ph WHERE ph.component_id = found.component_id)');
-        where.push('NOT EXISTS (SELECT 1 FROM price_history ph WHERE ph.component_id = found.component_id AND ph.old_price < found.price)');
-    }
-
-    return {
-        sql:    (where.length > 0) ? 'WHERE ' + where.join('\n      AND ') : '',
-        params: params,
-    };
+    return { sql: sql, params: where.params };
 }
 
 
 
 
 // ══════════════════════════════════════════════
-// MARK: - Parts
+// MARK: - 2. The filters
 
-function G12_parts_command(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): DB_TPiece
+/*
+ * COMPARE                  what a pick means:  exactly 25,  25 or more,  25 or less. SUBTYPES says which one, for every column
+ * SQL_PRICE_CHANGED        the price has changed at least once. Without this, every part with only one price would be "the cheapest ever"
+ * SQL_NEVER_CHEAPER        no old price is below the price of today
+ *
+ * G12_add_SpecFilters()    the filters that only one kind has, like the voltage of a capacitor
+ *                          The names of the columns come from SUBTYPES, never from the visitor
+ * G12_make_FilterWhere()   one condition for every filter that somebody picked
+ */
+
+const COMPARE: Record<SUBTYPE_THow, string> = { is: '=', min: '>=', max: '<=' };
+
+const SQL_PRICE_CHANGED: string = `EXISTS (SELECT 1 FROM price_history ph WHERE ph.component_id = found.component_id)`;
+const SQL_NEVER_CHEAPER: string = `NOT EXISTS (SELECT 1 FROM price_history ph WHERE ph.component_id = found.component_id AND ph.old_price < found.price)`;
+
+function G12_add_SpecFilters(where: DB_TWhere, kind: DB_TKind, specs: Record<string, number | string>): void
 {
-    const found: DB_TPiece = G12_found_make(place);
-    const where: DB_TPiece = G12_filters_make(filters);
+    for (const field of SUBTYPES[kind].fields) {
+        if (Object.hasOwn(specs, field.name)) {
+            const condition: string = field.name + ' ' + COMPARE[field.how] + ' ?';         // 'voltage >= ?'
+            G12_add_Condition(where, condition, [specs[field.name]]);
+        }
+    }
+}
 
-    const sql: string = `${found.sql}
+function G12_make_FilterWhere(filters: DB_TFilters): DB_TCommand
+{
+    const where: DB_TWhere = { conditions: [], params: [] };
+
+    if (filters.kind      !== null) G12_add_Condition  (where, 'kind = ?',        [filters.kind]);
+    if (filters.package   !== null) G12_add_Condition  (where, 'package = ?',     [filters.package]);
+    if (filters.price_min !== null) G12_add_Condition  (where, 'price >= ?',      [filters.price_min]);
+    if (filters.price_max !== null) G12_add_Condition  (where, 'price <= ?',      [filters.price_max]);
+    if (filters.kind      !== null) G12_add_SpecFilters(where, filters.kind, filters.specs);
+    if (filters.in_stock)           G12_add_Condition  (where, 'stock_qty > 0',   []);
+    if (filters.lowest)             G12_add_Condition  (where, SQL_PRICE_CHANGED, []);
+    if (filters.lowest)             G12_add_Condition  (where, SQL_NEVER_CHEAPER, []);
+
+    return { sql: G12_make_WhereText(where), params: where.params };
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Search
+
+/*
+ * SQL_FOUND_PARTS          everything in found, and two more numbers: how many were sold, and how many projects use it
+ *
+ * G12_make_PartsCommand()  puts the pieces together. The values have to be in the same order as the ?s: first the ones in found, then the filters
+ * G12_sqlFindParts()       only the SQL, for "SQL behind this page"
+ * G12_find_Parts()         runs it
+ */
+
+const SQL_FOUND_PARTS: string = `
     SELECT found.*,
            (SELECT COALESCE(SUM(oi.quantity), 0)
             FROM order_item oi
@@ -189,27 +273,65 @@ function G12_parts_command(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSor
            (SELECT COUNT(*)
             FROM requires rq
             WHERE rq.component_id = found.component_id) AS used_in
-    FROM found
+    FROM found`;
+
+function G12_make_PartsCommand(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): DB_TCommand
+{
+    const found: DB_TCommand = G12_make_Found(place);
+    const where: DB_TCommand = G12_make_FilterWhere(filters);
+
+    const sql: string = `${found.sql}${SQL_FOUND_PARTS}
     ${where.sql}
     ORDER BY ${ORDER_BY[sort]}
     `;
-    return { sql: sql, params: [...found.params, ...where.params] };        // in the same order as the ?s
+    return { sql: sql, params: [...found.params, ...where.params] };
 }
 
-/* One SELECT for each filter, all of them put together with UNION ALL. */
-function G12_choices_command(place: DB_TPlace): DB_TPiece
+export function G12_sqlFindParts(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): string { return G12_make_PartsCommand(place, filters, sort).sql; }
+
+export function G12_find_Parts(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): Promise<DB_TFoundPart[]>
 {
-    const found:   DB_TPiece = G12_found_make(place);
-    const columns: string[]  = ['kind', 'package'];
-    const counts:  string[]  = [];
+    const command: DB_TCommand = G12_make_PartsCommand(place, filters, sort);
+    return G12_query<DB_TFoundPart>(command.sql, command.params);
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - What the filters can offer
+
+/*
+ * It counts before the filters. So after somebody picks one package, they can still pick another one.
+ *
+ * G12_get_FilterColumns()      kind, package, and the columns of all six kinds
+ * G12_sqlCountColumn()         a SELECT that counts one column:  how many parts are 'THT', how many are 'SMD', ...
+ * G12_make_ChoicesCommand()    one of those for every column. UNION ALL puts their rows into one list
+ * G12_sqlPartChoices()         only the SQL, for "SQL behind this page"
+ * G12_get_PartChoices()        runs it
+ */
+
+function G12_get_FilterColumns(): string[]
+{
+    const columns: string[] = ['kind', 'package'];
 
     for (const kind of KINDS) {
         for (const field of SUBTYPES[kind].fields) {
             columns.push(field.name);
         }
     }
-    for (const column of columns) {
-        counts.push(`SELECT '${column}' AS field, CAST(${column} AS CHAR) AS value, COUNT(*) AS parts FROM found WHERE ${column} IS NOT NULL GROUP BY ${column}`);
+    return columns;
+}
+
+function G12_sqlCountColumn(column: string): string { return `SELECT '${column}' AS field, CAST(${column} AS CHAR) AS value, COUNT(*) AS parts FROM found WHERE ${column} IS NOT NULL GROUP BY ${column}`; }
+
+function G12_make_ChoicesCommand(place: DB_TPlace): DB_TCommand
+{
+    const found:  DB_TCommand = G12_make_Found(place);
+    const counts: string[]    = [];
+
+    for (const column of G12_get_FilterColumns()) {
+        counts.push(G12_sqlCountColumn(column));
     }
 
     const sql: string = `${found.sql}
@@ -218,19 +340,11 @@ function G12_choices_command(place: DB_TPlace): DB_TPiece
     return { sql: sql, params: found.params };
 }
 
-export function G12_sqlFindParts  (place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): string { return G12_parts_command(place, filters, sort).sql; }
-export function G12_sqlPartChoices(place: DB_TPlace):                                          string { return G12_choices_command(place).sql;              }
+export function G12_sqlPartChoices(place: DB_TPlace): string { return G12_make_ChoicesCommand(place).sql; }
 
-export function G12_find_Parts(place: DB_TPlace, filters: DB_TFilters, sort: DB_TSortKey): Promise<DB_TFoundPart[]>
-{
-    const command: DB_TPiece = G12_parts_command(place, filters, sort);
-    return G12_query<DB_TFoundPart>(command.sql, command.params);
-}
-
-/* Counted before the filters. So after picking one package, the other packages can still be picked. */
 export function G12_get_PartChoices(place: DB_TPlace): Promise<DB_TChoice[]>
 {
-    const command: DB_TPiece = G12_choices_command(place);
+    const command: DB_TCommand = G12_make_ChoicesCommand(place);
     return G12_query<DB_TChoice>(command.sql, command.params);
 }
 
@@ -240,7 +354,12 @@ export function G12_get_PartChoices(place: DB_TPlace): Promise<DB_TChoice[]>
 // ══════════════════════════════════════════════
 // MARK: - Tutorials and projects
 
-/* In the title, the text, or the name of a part that it needs. The ones with the word in the title come first. */
+/*
+ * SQL_FIND_TUTORIALS       the word is in the title, the text, or the name of a part that it needs
+ * SQL_FIND_PROJECTS        the word is in the title, a step, or the name of a part that it needs
+ *                          In both, the ones with the word in the title come first. That's the last LIKE, in ORDER BY
+ */
+
 export const SQL_FIND_TUTORIALS: string = `
     SELECT t.tutorial_id, t.title, u.first_name, u.last_name
     FROM tutorial t
@@ -253,7 +372,6 @@ export const SQL_FIND_TUTORIALS: string = `
     ORDER BY LOWER(t.title) LIKE ? DESC, t.title
 `;
 
-/* In the title, a step, or the name of a part that it needs. */
 export const SQL_FIND_PROJECTS: string = `
     SELECT p.project_id, p.title, p.difficulty
     FROM project p
@@ -266,5 +384,14 @@ export const SQL_FIND_PROJECTS: string = `
     ORDER BY LOWER(p.title) LIKE ? DESC, p.title
 `;
 
-export function G12_find_Tutorials(term: string): Promise<DB_TFoundTutorial[]> { return G12_query<DB_TFoundTutorial>(SQL_FIND_TUTORIALS, Array(4).fill(G12_like_make(term))); }
-export function G12_find_Projects (term: string): Promise<DB_TProjectLink[]>   { return G12_query<DB_TProjectLink>  (SQL_FIND_PROJECTS,  Array(4).fill(G12_like_make(term))); }
+export function G12_find_Tutorials(term: string): Promise<DB_TFoundTutorial[]>
+{
+    const like: string = G12_make_LikeText(term);
+    return G12_query<DB_TFoundTutorial>(SQL_FIND_TUTORIALS, [like, like, like, like]);
+}
+
+export function G12_find_Projects(term: string): Promise<DB_TProjectLink[]>
+{
+    const like: string = G12_make_LikeText(term);
+    return G12_query<DB_TProjectLink>(SQL_FIND_PROJECTS, [like, like, like, like]);
+}

@@ -5,11 +5,11 @@
 
 
 
-import type { DB_TError }         from './shared';          // import "type" ==> only the declarations, nothing is loaded while the code runs
-import type { DB_TPartRow }       from './parts';
+import type { DB_TPartRow }       from './parts';           // import "type" ==> only the declarations, nothing is loaded while the code runs
 import type { DB_TProjectLink }   from './ed.projects';
 import { G12_query }              from './.db';
 import { PART_SELECT }            from './shared';
+import { G12_is_already_there }   from './shared';
 import { G12_queryMaybe }         from './shared';
 import { G12_queryOne }           from './shared';
 
@@ -176,11 +176,8 @@ async function G12_insertOnce(sql: string, params: unknown[]): Promise<void>
         await G12_query(sql, params);
     }
     catch (error: unknown) {
-        const db_error: DB_TError = error as DB_TError;
-
-        if (db_error.code !== 'ER_DUP_ENTRY') {
-            throw error;
-        }
+        if (G12_is_already_there(error)) return;
+        throw error;
     }
 }
 

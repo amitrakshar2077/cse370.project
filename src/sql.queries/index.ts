@@ -75,11 +75,16 @@
 // .db.ts and shared.ts aren't here, so that pages can't run SQL of their own. .db.ts is the connection, shared.ts is what the files below have in common.
 // Two files must never import from each other, or one of them starts before the other is ready. Only "import type" can go both ways.
 
-export * from './parts';                // categories, parts, the lists on the home page, reviews
+export * from './parts';                // parts, and the lists on the home page
+export * from './parts.categories';     // the drawers, and the breadcrumb
+export * from './parts.reviews';        // reviews
 export * from './schematics';           // the circuits on a part's page
 export * from './search';              // the search page and the lists in the categories: filters, sorting
 export * from './.subtypes';           // the six kinds of parts, with the table and columns of each
-export * from './users';                // accounts, sessions, phone numbers, educators
+export * from './users';                // accounts, and what kind of user it is: customer, staff, educator
+export * from './users.sessions';       // staying logged in
+export * from './users.numbers';        // phone numbers
+export * from './users.educators';      // the profile of an educator
 export * from './ed.tutorials';         // tutorials, and how their educator changes them
 export * from './ed.projects';          // projects
 export * from './ed.tutorials.addToCart'; // "Add all to cart", for tutorials and projects
@@ -87,9 +92,15 @@ export * from './ed.tutorials.addToCart'; // "Add all to cart", for tutorials an
 export * from './cart';                 // the cart
 export * from './voucher';              // voucher codes, and what they take off the cart
 export * from './wallet';               // the wallet and reward points
-export * from './orders';               // orders, shipments, the orders page of the staff, cancelling
+export * from './orders';               // the orders of a customer, and the orders page of the staff
+export * from './orders.shipment';      // couriers, and tracking
+export * from './orders.statusUpdate';  // shipped, delivered or cancelled
 export * from './checkout';             // G12_place_Order(): turns the cart into an order
 export * from './tickets';              // refunds and support messages
 
 export * from './companies';            // brands and manufacturers, and the names of all companies
-export * from './staff';                // inventory, editing parts, restocks, suppliers
+
+export * from './parts.inventory';           // for the staff: all parts with their stock, and the choices in their forms
+export * from './parts.inventory.update';    // adding and editing parts
+export * from './parts.inventory.restock';   // new deliveries
+export * from './parts.inventory.supplier';  // suppliers, and what they can deliver

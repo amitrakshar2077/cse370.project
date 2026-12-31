@@ -13,8 +13,8 @@ import { G12_query, G12_transaction }                                 from './.d
 import { FILES_TICKET }                                               from '../lib/uploads';
 import { G12_paisa, G12_queryMaybe }                                  from './shared';
 import { SQL_POINTS_LOCK, SQL_POINTS_TAKE, TAKA_FOR_POINT }           from './wallet';
-import { SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT }    from './orders';
-import { SQL_STOCK_RETURN, SQL_WALLET_REFUND }                        from './orders';
+import { SQL_ORDER_LOCK, SQL_ORDER_PARTS_LOCK, SQL_ORDER_PAYMENT }    from './orders.statusUpdate';
+import { SQL_STOCK_RETURN, SQL_WALLET_REFUND }                        from './orders.statusUpdate';
 
 /*
  * ┌───────────────────────────────────────────────────────┐
@@ -231,6 +231,20 @@ export function G12_ask_Refund(customerId: number, orderId: number, message: str
 // ══════════════════════════════════════════════
 // MARK: - Writing back
 
+/*
+ * G12_lock_Ticket()        reads the ticket, and locks it. If two people answer at once, the second one waits here. undefined ==> no such ticket
+ * G12_files_fit()          can these files still be added, or would the ticket get more than FILES_TICKET?
+ * G12_messageSave()        one message, and the files that came with it
+ *
+ * G12_reply_Ticket()       the customer or the staff write another message
+ *      'ok'                it's sent
+ *      'none'              there is no such ticket, or it isn't theirs
+ *      'full'              the ticket would get too many files
+ *
+ *                          A help ticket opens again when the customer writes, and is answered when the staff writes.
+ *                          A refund doesn't change here, only in G12_decide_Refund()
+ */
+
 type DB_TTicketLock = {
     kind:        DB_TTicketKind;
     status:      DB_TTicketStatus;
@@ -255,7 +269,11 @@ export const SQL_TICKET_REOPEN: string = `
     WHERE ticket_id = ?
 `;
 
-async function G12_ticketLock(db: DB_TConn, ticketId: number): Promise<undefined | DB_TTicketLock> { return (await db.G12_query<DB_TTicketLock>(SQL_TICKET_LOCK, [ticketId]))[0]; }
+async function G12_lock_Ticket(db: DB_TConn, ticketId: number): Promise<undefined | DB_TTicketLock>
+{
+    const tickets: DB_TTicketLock[] = await db.G12_query<DB_TTicketLock>(SQL_TICKET_LOCK, [ticketId]);
+    return tickets[0];
+}
 
 async function G12_files_fit(db: DB_TConn, ticketId: number, files: T_Upload[]): Promise<boolean>
 {
@@ -273,26 +291,31 @@ async function G12_messageSave(db: DB_TConn, ticketId: number, userId: number, b
     await G12_filesSave(db, ticketId, message_id, files);
 }
 
-/*
- * The customer or the staff write another message.
- *
- *      'ok'         it's sent
- *      'none'       there is no such ticket, or it isn't theirs
- *      'full'       the ticket would get more than FILES_TICKET files
- */
 export function G12_reply_Ticket(ticketId: number, actor: DB_TActor, body: string, files: T_Upload[]): Promise<'ok' | 'none' | 'full'>
 {
     async function work(db: DB_TConn): Promise<'ok' | 'none' | 'full'>
     {
-        const ticket:  undefined | DB_TTicketLock = await G12_ticketLock(db, ticketId);
-        const is_mine: boolean                    = (ticket?.customer_id === actor.user_id);
+        // 1. Lock
+        const ticket: undefined | DB_TTicketLock = await G12_lock_Ticket(db, ticketId);
 
-        if (ticket === undefined || (is_mine === false && actor.is_staff === false)) return 'none';
-        if (await G12_files_fit(db, ticketId, files) === false)                      return 'full';
+        // 2. Check
+        if (ticket === undefined) {
+            return 'none';
+        }
 
+        const is_mine: boolean = (ticket.customer_id === actor.user_id);
+
+        if (is_mine === false && actor.is_staff === false) {
+            return 'none';
+        }
+        if (await G12_files_fit(db, ticketId, files) === false) {
+            return 'full';
+        }
+
+        // 3. Save
         await G12_messageSave(db, ticketId, actor.user_id, body, files);
 
-        if (ticket.kind === 'help') {                       // a refund only changes in G12_decide_Refund()
+        if (ticket.kind === 'help') {
             if (is_mine) await db.G12_query(SQL_TICKET_REOPEN, [ticketId]);
             else         await db.G12_query(SQL_TICKET_CLOSE,  ['answered', actor.user_id, ticketId]);
         }
@@ -307,6 +330,24 @@ export function G12_reply_Ticket(ticketId: number, actor: DB_TActor, body: strin
 // ══════════════════════════════════════════════
 // MARK: - Deciding a refund
 
+/*
+ * DB_TDecision             what the staff picked on the ticket's page
+ * DB_TRefund               what the customer gets back, and what they give back
+ *
+ * G12_calc_Refund()        only the maths, it changes nothing. For example, an order of ৳500 earned 5 points:
+ *                              they still have all 5       ==>  we take 5 points, and pay ৳500
+ *                              they have 2 of them left    ==>  we take 2 points, and pay ৳497, because they turned the other 3 into ৳3 before
+ *                          Delivery isn't paid back, so it starts from parts_paid
+ * G12_pay_Refund()         the money goes into the wallet, the points are taken back. restock ==> the parts go back on the shelf
+ * G12_make_ReplyText()     there is always a message. Without one, the customer would have written last, and the ticket would keep waiting for the staff
+ *
+ * G12_decide_Refund()      staff approve or reject a refund
+ *      'ok'                it's done
+ *      'own'               it's the staff member's own ticket, somebody else has to decide
+ *      'closed'            there is nothing to decide
+ *      'full'              the ticket would get more than FILES_TICKET files
+ */
+
 export type DB_TDecision = {
     status:  'approved' | 'rejected';
     reply:   string;                                        // '' ==> we write one sentence ourselves
@@ -314,51 +355,71 @@ export type DB_TDecision = {
     restock: boolean;                                       // approved refunds only: the parts came back fit to sell
 };
 
-/*
- * Put what was paid for the parts (not delivery) in the wallet, and take back the points the order earned.
- * Points that the customer already turned into money come off the refund instead.
- */
-async function G12_refundPay(db: DB_TConn, ticket: DB_TTicketLock, restock: boolean): Promise<void>
+type DB_TRefund = {
+    points: number;                                         // taken back from the customer
+    money:  number;                                         // paid into their wallet
+};
+
+function G12_calc_Refund(payment: DB_TOrderPayment, points_left: number): DB_TRefund
 {
-    const customers: DB_TPoints[]       = await db.G12_query<DB_TPoints>      (SQL_POINTS_LOCK,      [ticket.customer_id]);
-    if (restock)                          await db.G12_query                  (SQL_ORDER_PARTS_LOCK, [ticket.order_id]);
-    const payments:  DB_TOrderPayment[] = await db.G12_query<DB_TOrderPayment>(SQL_ORDER_PAYMENT,    [ticket.order_id]);
+    const points_taken:   number = Math.min(payment.points, points_left);           // we can't take more than they have
+    const points_missing: number = payment.points - points_taken;
+    const money_missing:  number = points_missing * TAKA_FOR_POINT;
 
-    const payment:        DB_TOrderPayment = payments[0];
-    const points_taken:   number           = Math.min(payment.points, customers[0].reward_points);
-    const points_missing: number           = payment.points - points_taken;
-    const refund:         number           = (G12_paisa(payment.parts_paid) - G12_paisa(points_missing * TAKA_FOR_POINT)) / 100;
-
-    if (points_taken > 0) await db.G12_query(SQL_POINTS_TAKE,   [points_taken, ticket.customer_id]);
-    if (refund > 0)       await db.G12_query(SQL_WALLET_REFUND, [ticket.customer_id, refund, ticket.order_id]);
-    if (restock)          await db.G12_query(SQL_STOCK_RETURN,  [ticket.order_id, ticket.order_id]);
+    return {
+        points: points_taken,
+        money:  (G12_paisa(payment.parts_paid) - G12_paisa(money_missing)) / 100,
+    };
 }
 
-/*
- * Staff approve or reject a refund. Their message goes into the conversation. There is always one,
- * or the customer would have written last, and the ticket would keep waiting for the staff.
- *
- *      'ok'         it's done
- *      'own'        it's the staff member's own ticket, somebody else has to decide
- *      'closed'     there is nothing to decide
- *      'full'       the ticket would get more than FILES_TICKET files
- */
+async function G12_pay_Refund(db: DB_TConn, ticket: DB_TTicketLock, restock: boolean): Promise<void>
+{
+    // 1. Lock
+    const customers: DB_TPoints[] = await db.G12_query<DB_TPoints>(SQL_POINTS_LOCK,      [ticket.customer_id]);
+    if (restock)                    await db.G12_query            (SQL_ORDER_PARTS_LOCK, [ticket.order_id]);
+
+    // 2. How much?
+    const payments: DB_TOrderPayment[] = await db.G12_query<DB_TOrderPayment>(SQL_ORDER_PAYMENT, [ticket.order_id]);
+    const refund:   DB_TRefund         = G12_calc_Refund(payments[0], customers[0].reward_points);
+
+    // 3. Save
+    if (refund.points > 0) await db.G12_query(SQL_POINTS_TAKE,   [refund.points, ticket.customer_id]);
+    if (refund.money  > 0) await db.G12_query(SQL_WALLET_REFUND, [ticket.customer_id, refund.money, ticket.order_id]);
+    if (restock)           await db.G12_query(SQL_STOCK_RETURN,  [ticket.order_id, ticket.order_id]);
+}
+
+function G12_make_ReplyText(decision: DB_TDecision): string
+{
+    if (decision.reply !== '')          return decision.reply;
+    if (decision.status === 'approved') return 'Your refund is approved.';
+    else                                return 'Your refund is rejected.';
+}
+
 export function G12_decide_Refund(ticketId: number, actor: DB_TActor, decision: DB_TDecision): Promise<'ok' | 'own' | 'closed' | 'full'>
 {
     async function work(db: DB_TConn): Promise<'ok' | 'own' | 'closed' | 'full'>
     {
-        const ticket: undefined | DB_TTicketLock = await G12_ticketLock(db, ticketId);
+        // 1. Lock
+        const ticket: undefined | DB_TTicketLock = await G12_lock_Ticket(db, ticketId);
 
-        if (ticket === undefined || ticket.kind !== 'refund' || ticket.status !== 'open') return 'closed';
-        if (ticket.customer_id === actor.user_id || actor.is_staff === false)             return 'own';
-        if (await G12_files_fit(db, ticketId, decision.files) === false)                  return 'full';
+        // 2. Check
+        if (ticket === undefined)                 return 'closed';
+        if (ticket.kind !== 'refund')             return 'closed';
+        if (ticket.status !== 'open')             return 'closed';
+        if (ticket.customer_id === actor.user_id) return 'own';
+        if (actor.is_staff === false)             return 'own';
 
-        if (decision.status === 'approved') {
-            await G12_refundPay(db, ticket, decision.restock);
+        if (await G12_files_fit(db, ticketId, decision.files) === false) {
+            return 'full';
         }
 
-        const reply: string = decision.reply || (decision.status === 'approved' ? 'Your refund is approved.' : 'Your refund is rejected.');
-        await G12_messageSave(db, ticketId, actor.user_id, reply, decision.files);
+        // 3. Pay
+        if (decision.status === 'approved') {
+            await G12_pay_Refund(db, ticket, decision.restock);
+        }
+
+        // 4. Answer, and close the ticket
+        await G12_messageSave(db, ticketId, actor.user_id, G12_make_ReplyText(decision), decision.files);
         await db.G12_query(SQL_TICKET_CLOSE, [decision.status, actor.user_id, ticketId]);
         return 'ok';
     }
