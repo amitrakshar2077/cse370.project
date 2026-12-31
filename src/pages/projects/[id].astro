@@ -33,24 +33,40 @@ import { text, whole }                                                          
  *
  * The parts are sold here, so their prices are real ones. The tools and extras aren't, so those are estimates, always with a ~.
  *
- * "Add all to cart" leaves out the parts that we don't have enough of. It comes back with their ids in the address
- * (?short=1-17), and the page says which ones they are.
+ * What happens when somebody opens /projects/1?builds=3?
+ *
+ * 1. G12_get_Project() looks for project 1. If there is none, they get the 404 page.
+ * 2. load_the_rest() asks for everything around it: the parts, the costs for 3 of them, the steps ...
+ *
+ * What happens when somebody presses "Add all to cart"?
+ *
+ * 1. The form is sent to this same page, and add_all_to_cart() does it.
+ * 2. It leaves out the parts that we don't have enough of. Their ids go into the address (?short=1-17),
+ *    and the page that opens next says which ones they are.
  */
 
 
 // ══════════════════════════════════════════════
 // MARK: - Types
 
+/* Everything around the project, in the order that load_the_rest() asks for it. */
 type T_ProjectData = [
-    DB_TPartRow[],
-    DB_TProjectCostRow[],
-    DB_TProjectTotal,
-    number,
-    DB_TExtraRow[],
-    string[],
-    DB_TProjectLink[],
-    DB_TTutorialPart[],
+    parts:          DB_TPartRow[],
+    costs:          DB_TProjectCostRow[],
+    totals:         DB_TProjectTotal,
+    extra_total:    number,                                 // of the things that aren't sold here
+    tools:          DB_TExtraRow[],
+    steps:          string[],
+    children:       DB_TProjectLink[],                      // the projects based on this one
+    tutorial_parts: DB_TTutorialPart[],
 ];
+
+/* What we answer to the form. */
+type T_Answer = {
+    next_page: string;                                      // '' ==> stay here, and show what went wrong
+    status:    number;                                      // the HTTP status, 200 ==> all good
+    error:     string;
+};
 
 type T_Tutorial = {
     href:  string;
@@ -141,55 +157,88 @@ function change_text(change: number): string
 
 
 // ══════════════════════════════════════════════
+// MARK: - The button "Add all to cart"
+
+/* The kinds of T_Answer. */
+function answer_nothing  ():                              T_Answer { return { next_page: '',        status: 200,    error: ''    }; }
+function answer_open_page(next_page: string):             T_Answer { return { next_page: next_page, status: 303,    error: ''    }; }
+function answer_error    (status: number, error: string): T_Answer { return { next_page: '',        status: status, error: error }; }
+
+async function add_all_to_cart(actor: DB_TActor, project_id: number, form: FormData): Promise<T_Answer>
+{
+    const action: string        = text(form, 'action', 20);
+    const builds: null | number = whole(form, 'builds');
+
+    if (!actor.is_customer)                            return answer_error(403, 'Only customer accounts have a cart.');
+    if (action !== 'cart' || !is_good_builds(builds))  return answer_error(400, BUILDS_ERROR);
+
+    const short: number[] = await G12_addProjectTo_Cart(actor.user_id, project_id, builds);         // the parts it had to leave out
+    const page:  string   = `/projects/${project_id}?builds=${builds}`;
+
+    if (short.length > 0) return answer_open_page(`${page}&short=${short.join('-')}#parts`);
+    else                  return answer_open_page(`${page}&done=cart#parts`);
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - From the database
+
+async function load_the_rest(id: number, builds: number): Promise<T_ProjectData>
+{
+    return Promise.all([                                    // all ==> they run together, we wait for the slowest one
+        G12_get_RequiredParts(id),
+        G12_get_ProjectCost(id, builds),
+        G12_calc_ProjectTotal(id, builds),
+        G12_calc_ProjectExtraTotal(id, builds),
+        G12_get_ProjectTools(id, builds),
+        G12_get_ProjectSteps(id),
+        G12_get_ProjectsBasedOn(id),
+        G12_get_ProjectTutorials(id),
+    ]);
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual Project Page
 
+/* 1. Which project? */
 const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
 const found: undefined | DB_TProject = await G12_get_Project(id);
 if (found === undefined) return Astro.rewrite('/404');
 
+/* 2. Who is it? */
 const actor:       null | DB_TActor = Astro.locals.actor;
 const is_customer: boolean          = (actor !== null && actor.is_customer);
 const can_buy:     boolean          = (actor === null || actor.is_customer);            // without a login too, the button then asks for one
 
+/* 3. How many do they want to build? */
 const params: URLSearchParams = Astro.url.searchParams;
 const asked:  number          = params.has('builds') ? Number(params.get('builds')) : 1;
 const builds: number          = is_good_builds(asked) ? asked : 1;
-let   error:  string          = is_good_builds(asked) ? ''    : BUILDS_ERROR;
 
-/* The button "Add all to cart" */
+/* 4. Did they press "Add all to cart"? */
+let answer: T_Answer = answer_nothing();
+
 if (Astro.request.method === 'POST') {
     if (actor === null) return Astro.redirect('/login?next=' + encodeURIComponent(`/projects/${id}?builds=${builds}`), 303);
 
-    const form:  FormData      = await Astro.request.formData();
-    const times: null | number = whole(form, 'builds');
+    answer = await add_all_to_cart(actor, id, await Astro.request.formData());
 
-    if (!actor.is_customer) {
-        Astro.response.status = 403;
-        error = 'Only customer accounts have a cart.';
-    }
-    else if (text(form, 'action', 20) === 'cart' && is_good_builds(times)) {
-        const short:  number[] = await G12_addProjectTo_Cart(actor.user_id, id, times); // the parts it had to leave out
-        const result: string   = (short.length > 0) ? 'short=' + short.join('-') : 'done=cart';
-        return Astro.redirect(`/projects/${id}?builds=${times}&${result}#parts`, 303);
-    }
-    else {
-        Astro.response.status = 400;
-        error = BUILDS_ERROR;
-    }
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
 }
 
-const [parts, costs, totals, extra_total, tools, steps, children, tutorial_parts]: T_ProjectData = await Promise.all([
-    G12_get_RequiredParts(id),
-    G12_get_ProjectCost(id, builds),
-    G12_calc_ProjectTotal(id, builds),
-    G12_calc_ProjectExtraTotal(id, builds),
-    G12_get_ProjectTools(id, builds),
-    G12_get_ProjectSteps(id),
-    G12_get_ProjectsBasedOn(id),
-    G12_get_ProjectTutorials(id),
-]);
+let error: string = answer.error;
+if (error === '' && !is_good_builds(asked)) error = BUILDS_ERROR;                       // ?builds=0
+
+/* 5. What do we show? */
+const [parts, costs, totals, extra_total, tools, steps, children, tutorial_parts]: T_ProjectData = await load_the_rest(id, builds);
 
 const quantities: Map<number, number> = quantities_of(costs);
 const extras:     DB_TExtraRow[]      = priced_only(tools);

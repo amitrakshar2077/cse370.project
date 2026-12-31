@@ -20,11 +20,24 @@ import { draftOf, parseBrands, text }                                           
  * └───────────────────────────────────────────────────────┘
  *
  * Only for the staff. Changing a supplier, and which parts they have, is on its own page: src/pages/suppliers/[id].astro
+ *
+ * What happens when somebody sends the form?
+ *
+ * 1. It is sent to this same page, and add_supplier() saves it.
+ * 2. That function gives back a T_Answer: either the page of the new supplier, or what went wrong.
  */
 
 
 // ══════════════════════════════════════════════
 // MARK: - Types
+
+/* What we answer to the form. */
+type T_Answer = {
+    next_page: string;                                      // '' ==> stay here, and show what went wrong
+    status:    number;                                      // the HTTP status, 200 ==> all good
+    errors:    string[];
+    typed:     Record<string, string>;                      // what was typed, so a mistake doesn't empty the form
+};
 
 type T_Statement = {
     label: string;
@@ -64,37 +77,57 @@ function brands_text(brands: DB_TBrand[], supplier_id: number): string
 
 
 // ══════════════════════════════════════════════
+// MARK: - The button
+
+/* The kinds of T_Answer. */
+function answer_nothing  ():                                                 T_Answer { return { next_page: '',        status: 200, errors: [],     typed: {}    }; }
+function answer_open_page(next_page: string):                                T_Answer { return { next_page: next_page, status: 303, errors: [],     typed: {}    }; }
+function answer_errors   (errors: string[], typed: Record<string, string>):  T_Answer { return { next_page: '',        status: 400, errors: errors, typed: typed }; }
+
+async function add_supplier(form: FormData): Promise<T_Answer>
+{
+    const name:   string                 = text(form, 'name',  100);
+    const phone:  string                 = text(form, 'phone', 25);
+    const brands: string[]               = parseBrands(text(form, 'brands', 500));      // 'Arduino, Bosch' ==> ['Arduino', 'Bosch']
+    const typed:  Record<string, string> = draftOf(form);
+    const errors: string[]               = errors_find(name, phone);
+
+    if (errors.length > 0) return answer_errors(errors, typed);
+
+    try {
+        const id: null | number = await G12_create_Supplier(name, phone, brands);
+
+        if (id === null) return answer_errors(['There is already a supplier with that name.'], typed);
+        else             return answer_open_page(`/suppliers/${id}?done=created`);
+    }
+    catch (problem: unknown) {
+        console.error(problem);
+        return answer_errors(['The supplier could not be saved. Try again.'], typed);
+    }
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual Suppliers Page
 
+/* 1. Who is it? */
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
 
-let errors: string[]               = [];
-let typed:  Record<string, string> = {};                    // what was typed, so a mistake doesn't empty the form
+/* 2. Did they send the form? */
+let answer: T_Answer = answer_nothing();
 
 if (Astro.request.method === 'POST') {
-    const form:  FormData = await Astro.request.formData();
-    const name:  string   = text(form, 'name',  100);
-    const phone: string   = text(form, 'phone', 25);
+    answer = await add_supplier(await Astro.request.formData());
 
-    typed  = draftOf(form);
-    errors = errors_find(name, phone);
-
-    if (errors.length === 0) {
-        try {
-            const id: null | number = await G12_create_Supplier(name, phone, parseBrands(text(form, 'brands', 500)));
-            if (id !== null) return Astro.redirect(`/suppliers/${id}?done=created`);
-
-            errors.push('There is already a supplier with that name.');
-        }
-        catch (problem: unknown) {
-            console.error(problem);
-            errors.push('The supplier could not be saved. Try again.');
-        }
-    }
-    Astro.response.status = 400;
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
 }
+const { errors, typed }: T_Answer = answer;
 
+/* 3. What do we show? */
 const [list, brands]: [DB_TSupplier[], DB_TBrand[]] = await Promise.all([G12_get_Suppliers(), G12_get_AllBrands()]);
 
 /* For "SQL behind this page", at the bottom. */

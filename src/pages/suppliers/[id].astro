@@ -26,10 +26,18 @@ import { draftOf, parseBrands, text, whole }                                    
  * │  /suppliers/2:  a supplier, and what we buy there     │
  * └───────────────────────────────────────────────────────┘
  *
- * Only for the staff. There are three kinds of forms. The hidden input "action" says which one was sent:
- *      supply      this supplier can also bring that part
- *      unsupply    not anymore. The past deliveries stay in the history
- *      update      the name, phone number and brands
+ * Only for the staff.
+ *
+ * What happens when somebody presses a button?
+ *
+ * 1. The form is sent to this same page. The hidden input "action" says which one it was.
+ * 2. on_form_sent() calls the function for it:
+ *
+ *      supply      add_part()          this supplier can also bring that part
+ *      unsupply    remove_part()       not anymore. The past deliveries stay in the history
+ *      update      save_supplier()     the name, phone number and brands
+ *
+ * 3. That function gives back a T_Answer: either which page to open next, or what went wrong.
  */
 
 
@@ -41,7 +49,20 @@ type T_Row_Part = {
     stock: FORMAT_TStock;                                   // { level: 'low', text: 'Only 4 left' }
 };
 
-type T_SupplierData = [undefined | DB_TSupplier, DB_TPartRow[], DB_TComponentOption[], DB_TRestockRow[]];
+/* What we answer to a form. */
+type T_Answer = {
+    next_page: string;                                      // '' ==> stay here, and show what went wrong
+    status:    number;                                      // the HTTP status, 200 ==> all good
+    errors:    string[];
+    typed:     null | Record<string, string>;               // the details that were refused, so a mistake doesn't empty the form
+};
+
+type T_SupplierData = [
+    now:      undefined | DB_TSupplier,
+    supplied: DB_TPartRow[],
+    open:     DB_TComponentOption[],                        // the parts that can still be added
+    history:  DB_TRestockRow[],
+];
 
 type T_Statement = {
     label: string;
@@ -97,8 +118,88 @@ function done_text(done: null | string): string
 
 
 // ══════════════════════════════════════════════
+// MARK: - The buttons
+
+/* The kinds of T_Answer. */
+function answer_nothing  ():                                                        T_Answer { return { next_page: '',        status: 200, errors: [],     typed: null  }; }
+function answer_open_page(next_page: string):                                       T_Answer { return { next_page: next_page, status: 303, errors: [],     typed: null  }; }
+function answer_errors   (errors: string[], typed: null | Record<string, string>):  T_Answer { return { next_page: '',        status: 400, errors: errors, typed: typed }; }
+
+async function save_supplier(id: number, form: FormData): Promise<T_Answer>
+{
+    const name:   string   = text(form, 'name',  100);
+    const phone:  string   = text(form, 'phone', 25);
+    const brands: string[] = parseBrands(text(form, 'brands', 500));                    // 'Arduino, Bosch' ==> ['Arduino', 'Bosch']
+    const errors: string[] = errors_find(name, phone);
+
+    if (errors.length > 0) return answer_errors(errors, draftOf(form));
+
+    const saved: null | number = await G12_update_Supplier(id, name, phone, brands);
+
+    if (saved === null) return answer_errors(['Another company already has that name.'], draftOf(form));
+    else                return answer_open_page(`/suppliers/${id}?done=saved`);
+}
+
+async function add_part(id: number, form: FormData): Promise<T_Answer>
+{
+    const component_id: null | number         = whole(form, 'component_id');
+    const open:         DB_TComponentOption[] = await G12_get_UnsuppliedParts(id);
+
+    if (!has_part(open, component_id)) return answer_errors(['Pick a part from the list.'], null);
+
+    await G12_supply_Part(id, component_id!);               // it's in the list, so it isn't null
+    return answer_open_page(`/suppliers/${id}?done=added#parts`);
+}
+
+async function remove_part(id: number, form: FormData): Promise<T_Answer>
+{
+    const component_id: null | number = whole(form, 'component_id');
+
+    if (component_id !== null) await G12_stopSupplying_Part(id, component_id);
+    return answer_open_page(`/suppliers/${id}?done=removed#parts`);
+}
+
+/* Which button was it? */
+async function on_form_sent(id: number, form: FormData): Promise<T_Answer>
+{
+    const action: string = text(form, 'action', 20);
+
+    if (action === 'update')   return save_supplier(id, form);
+    if (action === 'supply')   return add_part     (id, form);
+    if (action === 'unsupply') return remove_part  (id, form);
+    return                            answer_nothing();     // not one of our buttons
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - From the database
+
+/* The form for the details, filled in with what the supplier has now. */
+async function load_draft(supplier: DB_TSupplier): Promise<Record<string, string>>
+{
+    const brands: string[] = await G12_get_SupplierBrands(supplier.supplier_id);
+    return { name: supplier.name, phone: supplier.phone, brands: brands.join(', ') };
+}
+
+async function load_supplier(id: number): Promise<T_SupplierData>
+{
+    return Promise.all([                                    // all ==> they run together, we wait for the slowest one
+        G12_get_Supplier(id),
+        G12_get_SuppliedParts(id),
+        G12_get_UnsuppliedParts(id),
+        G12_get_SupplierRestocks(id),
+    ]);
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual Supplier Page
 
+/* 1. Who is it, and which supplier? */
 const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
@@ -108,53 +209,24 @@ if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&
 const before: undefined | DB_TSupplier = await G12_get_Supplier(id);
 if (before === undefined) return Astro.rewrite('/404');
 
-const brands: string[]               = await G12_get_SupplierBrands(id);
-let   errors: string[]               = [];
-let   typed:  Record<string, string> = { name: before.name, phone: before.phone, brands: brands.join(', ') };
+/* 2. Did they press a button? */
+let answer: T_Answer = answer_nothing();
 
 if (Astro.request.method === 'POST') {
-    const form:         FormData      = await Astro.request.formData();
-    const action:       string        = text(form, 'action', 20);
-    const component_id: null | number = whole(form, 'component_id');
+    answer = await on_form_sent(id, await Astro.request.formData());
 
-    if (action === 'update') {
-        const name:  string = text(form, 'name',  100);
-        const phone: string = text(form, 'phone', 25);
-
-        typed  = draftOf(form);
-        errors = errors_find(name, phone);
-
-        if (errors.length === 0) {
-            const saved: null | number = await G12_update_Supplier(id, name, phone, parseBrands(text(form, 'brands', 500)));
-            if (saved !== null) return Astro.redirect(`/suppliers/${id}?done=saved`);
-
-            errors.push('Another company already has that name.');
-        }
-    }
-    else if (action === 'supply') {
-        if (has_part(await G12_get_UnsuppliedParts(id), component_id)) {
-            await G12_supply_Part(id, component_id!);       // it's in the list, so it isn't null
-            return Astro.redirect(`/suppliers/${id}?done=added#parts`);
-        }
-        errors.push('Pick a part from the list.');
-    }
-    else if (action === 'unsupply') {
-        if (component_id !== null) await G12_stopSupplying_Part(id, component_id);
-        return Astro.redirect(`/suppliers/${id}?done=removed#parts`);
-    }
-    if (errors.length > 0) Astro.response.status = 400;
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
 }
 
-const [now, supplied, open, history]: T_SupplierData = await Promise.all([
-    G12_get_Supplier(id),
-    G12_get_SuppliedParts(id),
-    G12_get_UnsuppliedParts(id),                            // the ones that can still be added
-    G12_get_SupplierRestocks(id),
-]);
+/* 3. What do we show? */
+const [now, supplied, open, history]: T_SupplierData = await load_supplier(id);
 
-const fresh:   DB_TSupplier = now!;                         // read again, because the form may have changed it
-const rows:    T_Row_Part[] = MakeTable_Parts(supplied);
-const message: string       = done_text(Astro.url.searchParams.get('done'));
+const fresh:   DB_TSupplier           = now!;               // read again, because somebody may have changed it meanwhile
+const rows:    T_Row_Part[]           = MakeTable_Parts(supplied);
+const errors:  string[]               = answer.errors;
+const typed:   Record<string, string> = answer.typed ?? await load_draft(before);
+const message: string                 = done_text(Astro.url.searchParams.get('done'));
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [

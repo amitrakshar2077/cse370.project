@@ -23,14 +23,24 @@ import { text }                                                         from '..
  *      /login?next=/cart                   after logging in, go to the cart
  *      /login?need=staff&next=/staff       a staff page sent you here
  *
- * 1. checkLogin() finds the account, and checks the password against its hash.
- * 2. logIn() makes a session, and puts its key in a cookie.
- * 3. On every page after that, src/middleware.ts finds you again with that cookie.
+ * What happens when somebody presses "Log in"?
+ *
+ * 1. The form is sent to this same page, and log_in_with_password() reads it.
+ * 2. checkLogin() finds the account, and checks the password against its hash.
+ * 3. logIn() makes a session, and puts its key in a cookie.
+ * 4. On every page after that, src/middleware.ts finds you again with that cookie.
  */
 
 
 // ══════════════════════════════════════════════
 // MARK: - Types
+
+/* What we answer to the form. */
+type T_Answer = {
+    is_logged_in: boolean;                                  // true ==> go on to the next page
+    status:       number;                                   // the HTTP status, 200 ==> all good
+    error:        string;
+};
 
 type T_Statement = {
     label: string;
@@ -62,41 +72,64 @@ function staff_text(actor: null | DB_TActor): string
 
 
 // ══════════════════════════════════════════════
+// MARK: - The button "Log in"
+
+/* We don't say which one of the two is wrong. Otherwise somebody could find out who has an account here. */
+const ERROR_WRONG:  string = 'That email or username and password don’t match an account.';
+const ERROR_SERVER: string = 'Could not log you in. Try again.';
+
+/* The kinds of T_Answer. */
+function answer_nothing  ():                              T_Answer { return { is_logged_in: false, status: 200,    error: ''    }; }
+function answer_logged_in():                              T_Answer { return { is_logged_in: true,  status: 303,    error: ''    }; }
+function answer_error    (status: number, error: string): T_Answer { return { is_logged_in: false, status: status, error: error }; }
+
+async function log_in_with_password(login: string, password: string): Promise<T_Answer>
+{
+    try {
+        const user_id: null | number = await checkLogin(login, password);
+        if (user_id === null) return answer_error(401, ERROR_WRONG);
+
+        await logIn(Astro, user_id);                        // Astro ==> it has the cookies
+        return answer_logged_in();
+    }
+    catch (problem: unknown) {                              // like when the database is off
+        console.error(problem);
+        return answer_error(500, ERROR_SERVER);
+    }
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual Login Page
 
+/* 1. Who is it, and where do they want to go? */
 const actor:      null | DB_TActor = Astro.locals.actor;
 const next:       string           = localPath(Astro.url.searchParams.get('next'));                 // only a page of our own site
 const need_staff: boolean          = Astro.url.searchParams.get('need') === 'staff';
 const is_post:    boolean          = Astro.request.method === 'POST';
 
-/* Already logged in ==> go on. But if the page wants staff and you aren't, it would send you right back here, forever. */
+/* 2. Already logged in ==> go on. But if the page wants staff and you aren't, it would send you right back here, forever. */
 const may_go_on: boolean = (actor !== null) && (!need_staff || actor.is_staff);
 if (may_go_on && !is_post) return Astro.redirect(next);
 
-let error: string = '';
-let login: string = '';                                     // what was typed, so it stays in the box
+/* 3. Did they press "Log in"? */
+let answer: T_Answer = answer_nothing();
+let login:  string   = '';                                  // what was typed, so it stays in the box
 
 if (is_post) {
     const form:     FormData = await Astro.request.formData();
-    const password: string   = String(form.get('password') ?? '').slice(0, PASSWORD_CUT);
-    login = text(form, 'login').toLowerCase();
+    const password: string   = String(form.get('password') ?? '').slice(0, PASSWORD_CUT);           // not text(), because a password can start with a space
+    login  = text(form, 'login').toLowerCase();
+    answer = await log_in_with_password(login, password);
 
-    try {
-        const user_id: null | number = await checkLogin(login, password);
-        if (user_id !== null) {
-            await logIn(Astro, user_id);
-            return Astro.redirect(next, 303);
-        }
-        Astro.response.status = 401;
-        error = 'That email or username and password don’t match an account.';          // we don't say which one is wrong
-    }
-    catch (problem: unknown) {
-        console.error(problem);
-        Astro.response.status = 500;
-        error = 'Could not log you in. Try again.';
-    }
+    if (answer.is_logged_in) return Astro.redirect(next, 303);
+    Astro.response.status = answer.status;
 }
 
+/* 4. What do we show? */
+const error:        string = answer.error;
 const register_url: string = (next === '/') ? '/register' : '/register?next=' + encodeURIComponent(next);
 
 /* For "SQL behind this page", at the bottom. */

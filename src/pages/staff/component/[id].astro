@@ -27,9 +27,15 @@ import { draftOf, parseComponent, text, whole }                                 
  * │  /staff/component/17:  restock a part, or change it   │
  * └───────────────────────────────────────────────────────┘
  *
- * There are two forms. The hidden input "action" says which one was sent:
- *      restock     a delivery came in. It is written down, and the stock goes up
- *      save        the name, price, category ... of the part
+ * What happens when somebody presses a button?
+ *
+ * 1. There are two forms, and both are sent to this same page. The hidden input "action" says which one it was.
+ * 2. on_form_sent() calls the function for it:
+ *
+ *      restock     restock_part()      a delivery came in. It is written down, and the stock goes up
+ *      save        save_part()         the name, price, category ... of the part
+ *
+ * 3. That function gives back a T_Answer: either which page to open next, or what went wrong.
  *
  * The stock can't be typed in. It only changes through restocks and orders, so the log always adds up.
  * A changed price is added to PRICE_HISTORY by the database itself, with a trigger.
@@ -38,6 +44,22 @@ import { draftOf, parseComponent, text, whole }                                 
 
 // ══════════════════════════════════════════════
 // MARK: - Types
+
+/* What the two forms can pick from. */
+type T_Lists = {
+    categories: DB_TCategoryOption[];
+    parts:      DB_TComponentOption[];                      // for "alternative of"
+    suppliers:  DB_TSupplierOption[];                       // only the ones that can bring this part
+};
+
+/* What we answer to a form. */
+type T_Answer = {
+    next_page:      string;                                 // '' ==> stay here, and show what went wrong
+    status:         number;                                 // the HTTP status, 200 ==> all good
+    edit_errors:    string[];                               // above the details
+    restock_errors: string[];                               // above the restock form
+    typed:          null | Record<string, string>;          // the details that were refused, so a mistake doesn't empty the form
+};
 
 type T_Statement = {
     label: string;
@@ -100,8 +122,82 @@ function restock_errors_find(suppliers: DB_TSupplierOption[], supplier_id: null 
 
 
 // ══════════════════════════════════════════════
+// MARK: - The buttons
+
+const ERROR_RESTOCK: string = 'The restock was not saved. If you just logged one for this part and supplier, wait a second and try again.';
+
+/* The kinds of T_Answer. */
+function answer_nothing       ():                                                  T_Answer { return { next_page: '',        status: 200, edit_errors: [],     restock_errors: [],     typed: null  }; }
+function answer_open_page     (next_page: string):                                 T_Answer { return { next_page: next_page, status: 303, edit_errors: [],     restock_errors: [],     typed: null  }; }
+function answer_edit_errors   (errors: string[], typed: Record<string, string>):   T_Answer { return { next_page: '',        status: 400, edit_errors: errors, restock_errors: [],     typed: typed }; }
+function answer_restock_errors(errors: string[]):                                  T_Answer { return { next_page: '',        status: 400, edit_errors: [],     restock_errors: errors, typed: null  }; }
+
+async function save_part(part_id: number, form: FormData, lists: T_Lists): Promise<T_Answer>
+{
+    const choices: FORM_TChoices                    = choices_make(lists.categories, lists.parts);
+    const result:  FORM_TResult<DB_TComponentInput> = parseComponent(form, choices, part_id);
+
+    if (result.value === undefined) {
+        return answer_edit_errors(result.errors, draftOf(form));
+    }
+
+    await G12_update_Component(part_id, result.value);
+    return answer_open_page(`/staff/component/${part_id}?done=saved`);
+}
+
+async function restock_part(part_id: number, staff_id: number, form: FormData, lists: T_Lists): Promise<T_Answer>
+{
+    const supplier_id: null | number = whole(form, 'supplier_id');
+    const quantity:    null | number = whole(form, 'quantity');
+    const errors:      string[]      = restock_errors_find(lists.suppliers, supplier_id, quantity);
+
+    if (errors.length > 0) {
+        return answer_restock_errors(errors);
+    }
+
+    try {
+        await G12_record_Restock(part_id, supplier_id!, staff_id, quantity!);           // no errors ==> both are there
+        return answer_open_page(`/staff/component/${part_id}?done=restocked`);
+    }
+    catch (problem: unknown) {                              // like two for the same part and supplier in the same second
+        console.error(problem);
+        return answer_restock_errors([ERROR_RESTOCK]);
+    }
+}
+
+/* Which button was it? */
+async function on_form_sent(part_id: number, staff_id: number, form: FormData, lists: T_Lists): Promise<T_Answer>
+{
+    const action: string = text(form, 'action', 20);
+
+    if (action === 'save')    return save_part   (part_id, form, lists);
+    if (action === 'restock') return restock_part(part_id, staff_id, form, lists);
+    return                           answer_nothing();      // not one of our buttons
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - From the database
+
+async function load_lists(part_id: number): Promise<T_Lists>
+{
+    const [categories, parts, suppliers]: [DB_TCategoryOption[], DB_TComponentOption[], DB_TSupplierOption[]] = await Promise.all([         // all ==> they run together
+        G12_get_CategoryOptions(),
+        G12_get_ComponentOptions(),
+        G12_get_SuppliersOfPart(part_id),
+    ]);
+    return { categories: categories, parts: parts, suppliers: suppliers };
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual Part Page (staff)
 
+/* 1. Who is it, and which part? */
 const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
@@ -111,57 +207,26 @@ if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&
 const before: undefined | DB_TPartDetail = await G12_get_Part(id);
 if (before === undefined) return Astro.rewrite('/404');
 
-const [categories, options, suppliers]: [DB_TCategoryOption[], DB_TComponentOption[], DB_TSupplierOption[]] = await Promise.all([
-    G12_get_CategoryOptions(),
-    G12_get_ComponentOptions(),
-    G12_get_SuppliersOfPart(id),
-]);
-
-let edit_errors:    string[]               = [];
-let restock_errors: string[]               = [];
-let typed:          Record<string, string> = draft_of_part(before);
+/* 2. Did they press a button? */
+const lists:  T_Lists  = await load_lists(id);
+let   answer: T_Answer = answer_nothing();
 
 if (Astro.request.method === 'POST') {
-    const form:   FormData = await Astro.request.formData();
-    const action: string   = text(form, 'action', 20);
+    answer = await on_form_sent(id, actor.user_id, await Astro.request.formData(), lists);
 
-    if (action === 'save') {
-        const result: FORM_TResult<DB_TComponentInput> = parseComponent(form, choices_make(categories, options), id);
-
-        typed       = draftOf(form);
-        edit_errors = result.errors;
-
-        if (result.value !== undefined) {
-            await G12_update_Component(id, result.value);
-            return Astro.redirect(`/staff/component/${id}?done=saved`);
-        }
-    }
-    else if (action === 'restock') {
-        const supplier_id: null | number = whole(form, 'supplier_id');
-        const quantity:    null | number = whole(form, 'quantity');
-
-        restock_errors = restock_errors_find(suppliers, supplier_id, quantity);
-
-        if (restock_errors.length === 0) {
-            try {
-                await G12_record_Restock(id, supplier_id!, actor.user_id, quantity!);   // no errors ==> both are there
-                return Astro.redirect(`/staff/component/${id}?done=restocked`);
-            }
-            catch (problem: unknown) {
-                console.error(problem);
-                restock_errors.push('The restock was not saved. If you just logged one for this part and supplier, wait a second and try again.');
-            }
-        }
-    }
-    if (edit_errors.length > 0 || restock_errors.length > 0) Astro.response.status = 400;
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
 }
+const { edit_errors, restock_errors }: T_Answer = answer;
 
-const done: null | string = Astro.url.searchParams.get('done');                         // what just happened,  ?done=saved
+/* 3. What do we show? */
+const { categories, parts: options, suppliers }: T_Lists                                       = lists;
+const [now, history]:                            [undefined | DB_TPartDetail, DB_TRestockRow[]] = await Promise.all([G12_get_Part(id), G12_get_PartRestocks(id)]);
 
-const [now, history]: [undefined | DB_TPartDetail, DB_TRestockRow[]] = await Promise.all([G12_get_Part(id), G12_get_PartRestocks(id)]);
-
-const fresh: DB_TPartDetail = now!;                         // read again, because the form may have changed it
-const left:  FORMAT_TStock  = stock(fresh.stock_qty);
+const fresh: DB_TPartDetail         = now!;                 // read again, because somebody may have changed it meanwhile
+const left:  FORMAT_TStock          = stock(fresh.stock_qty);
+const typed: Record<string, string> = answer.typed ?? draft_of_part(before);
+const done:  null | string          = Astro.url.searchParams.get('done');               // what just happened,  ?done=saved
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [

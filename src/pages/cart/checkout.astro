@@ -1,6 +1,6 @@
 ---
 import type { DB_TActor, DB_TAddress, DB_TCartItem }                                    from '../../sql.queries';       // import "type" ==> only the declarations, nothing is loaded while the code runs
-import type { DB_TCheckoutResult, DB_TCourier, DB_TMethod }                             from '../../sql.queries';
+import type { DB_TCheckoutResult, DB_TCourier, DB_TMethod, DB_TVoucher }                from '../../sql.queries';
 import type { VOUCHER_TApplied }                                                        from '../../lib/voucher';
 
 import Base                                                                             from '../../layouts/Base.astro';
@@ -29,10 +29,18 @@ import { taka }                                                                 
  *
  * Nothing here takes real money! We only write down how somebody wants to pay. Never ask for a card number or a PIN.
  *
- * 1. The page shows the total, and also sends it along in the form (expected).
- * 2. G12_place_Order() locks the customer and the parts, and works everything out again. If the total isn't the one
+ * What happens when somebody opens /cart/checkout?
+ *
+ * 1. make_first_draft() fills in the address that they used before.
+ * 2. load_checkout() gets the parts, the total and what is in their wallet.
+ *
+ * What happens when somebody presses "Place order"?
+ *
+ * 1. read_draft() reads the form. The total that the customer saw is also in it (expected).
+ * 2. place_order_from_form() looks if everything is filled in, and calls G12_place_Order().
+ * 3. G12_place_Order() locks the customer and the parts, and works everything out again. If the total isn't the one
  *    that the customer saw, because a price changed, it says so instead of just taking more money.
- * 3. The order, its parts, the payment, the shipment and the stock are saved together. Either all of it, or nothing.
+ * 4. The order, its parts, the payment, the shipment and the stock are saved together. Either all of it, or nothing.
  *
  * This page is below /cart, so that the voucher cookie also reaches it. The courier's charges are in src/sql.queries/orders.shipment.ts
  */
@@ -47,7 +55,25 @@ type T_Address = {                                          // what is in the bo
     district: string;
 };
 
-type T_CheckoutData = [DB_TCartItem[], number, number, number];
+type T_Draft = {                                            // what is picked on the page, so a mistake doesn't empty the form
+    address: T_Address;
+    courier: string;                                        // a key of COURIERS
+    method:  string;                                        // a key of METHODS.  '' ==> nothing is picked
+};
+
+/* What we answer to the form. */
+type T_Answer = {
+    next_page: string;                                      // '' ==> stay here, and show what went wrong
+    status:    number;                                      // the HTTP status
+    errors:    string[];
+};
+
+type T_Checkout = {
+    items:           DB_TCartItem[];
+    money_off:       number;                                // from the voucher
+    before_delivery: number;                                // the parts, less the voucher
+    balance:         number;                                // in the wallet
+};
 
 type T_Statement = {
     label: string;
@@ -63,38 +89,66 @@ type T_Statement = {
 /* In whole paisa, because 0.1 + 0.2 isn't 0.3 for a computer. */
 function taka_add(a: number, b: number): number { return (Math.round(a * 100) + Math.round(b * 100)) / 100; }
 
-function address_saved(saved: undefined | DB_TAddress): T_Address
+/* Someone could change the form by hand, so we look if these are really in our lists. */
+function is_courier(key: string): boolean { return Object.hasOwn(COURIERS, key); }
+function is_method (key: string): boolean { return Object.hasOwn(METHODS,  key); }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - What is in the form
+
+const FIRST_COURIER: string = Object.keys(COURIERS)[0];
+
+/* saved: the address of their last order. undefined and null ==> there is none yet, so the boxes are empty. */
+function make_first_draft(saved: undefined | DB_TAddress): T_Draft
 {
     return {
-        street:   saved?.street   ?? '',
-        area:     saved?.area     ?? '',
-        district: saved?.district ?? '',
+        address: {
+            street:   saved?.street   ?? '',
+            area:     saved?.area     ?? '',
+            district: saved?.district ?? '',
+        },
+        courier: FIRST_COURIER,
+        method:  '',
     };
 }
 
-function address_read(form: FormData): T_Address
+function read_draft(form: FormData): T_Draft
 {
     return {
-        street:   text(form, 'street',   100),
-        area:     text(form, 'area',     60),
-        district: text(form, 'district', 60),
+        address: {
+            street:   text(form, 'street',   100),
+            area:     text(form, 'area',     60),
+            district: text(form, 'district', 60),
+        },
+        courier: text(form, 'courier', 40),
+        method:  text(form, 'method',  10),
     };
 }
 
-/* What is wrong with the form. Empty ==> we can try to place the order. */
-function errors_find(address: T_Address, courier: string, method: string): string[]
-{
-    const errors:       string[] = [];
-    const has_address:  boolean  = (address.street !== '' && address.area !== '' && address.district !== '');
 
-    if (!has_address)                       errors.push('Fill in the street, area and district.');
-    if (!Object.hasOwn(COURIERS, courier))  errors.push('Pick a courier.');
-    if (!Object.hasOwn(METHODS,  method))   errors.push('Pick how you want to pay.');
+
+
+// ══════════════════════════════════════════════
+// MARK: - What went wrong
+
+/* Empty ==> we can try to place the order. */
+function what_is_missing(draft: T_Draft): string[]
+{
+    const errors:      string[]  = [];
+    const address:     T_Address = draft.address;
+    const has_address: boolean   = (address.street !== '' && address.area !== '' && address.district !== '');
+
+    if (!has_address)               errors.push('Fill in the street, area and district.');
+    if (!is_courier(draft.courier)) errors.push('Pick a courier.');
+    if (!is_method(draft.method))   errors.push('Pick how you want to pay.');
     return errors;
 }
 
 /* Why G12_place_Order() said no. */
-function refused_texts(result: DB_TCheckoutResult): string[]
+function why_order_was_refused(result: DB_TCheckoutResult): string[]
 {
     if (result.ok) return [];
 
@@ -115,63 +169,100 @@ function refused_texts(result: DB_TCheckoutResult): string[]
 
 
 // ══════════════════════════════════════════════
+// MARK: - The button "Place order"
+
+/* The kinds of T_Answer. */
+function answer_open_page(next_page: string):                T_Answer { return { next_page: next_page, status: 303,    errors: []     }; }
+function answer_errors   (status: number, errors: string[]): T_Answer { return { next_page: '',        status: status, errors: errors }; }
+
+async function place_order_from_form(customer_id: number, draft: T_Draft, expected: null | number, applied: VOUCHER_TApplied): Promise<T_Answer>
+{
+    const errors: string[] = what_is_missing(draft);
+
+    if (applied.problem !== undefined) errors.unshift(applied.problem);             // the voucher doesn't work anymore, so the total is different
+    if (errors.length > 0)             return answer_errors(400, errors);
+
+    const result: DB_TCheckoutResult = await G12_place_Order(customer_id, {
+        address:     draft.address,
+        method:      draft.method as DB_TMethod,            // what_is_missing() checked it
+        courier:     draft.courier,
+        voucherCode: applied.voucher?.code ?? null,
+        expected:    expected ?? -1,                        // -1 ==> it was missing, that's never the total
+    });
+
+    if (result.ok) {
+        dropVoucher(Astro);                                 // it's saved in the order now
+        return answer_open_page(`/account?placed=${result.orderId}`);
+    }
+    if (result.reason === 'empty') {                        // most likely a second click, and the first one placed the order
+        return answer_open_page('/account');
+    }
+    return answer_errors(409, why_order_was_refused(result));
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - From the database
+
+async function load_checkout(customer_id: number, voucher: undefined | DB_TVoucher): Promise<T_Checkout>
+{
+    const [items, parts_total, money_off, balance]: [DB_TCartItem[], number, number, number] = await Promise.all([      // all ==> they run together, we wait for the slowest one
+        G12_get_CartItems(customer_id),
+        G12_calc_CartTotal(customer_id),
+        voucher ? G12_calc_CartDiscount(customer_id, voucher.code) : 0,
+        G12_calc_WalletBalance(customer_id),
+    ]);
+
+    return {
+        items:           items,
+        money_off:       money_off,
+        before_delivery: taka_add(parts_total, -money_off),
+        balance:         balance,
+    };
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual Checkout Page
 
+/* 1. Who is it? */
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null)     return Astro.redirect('/login?next=/cart/checkout');
 if (!actor.is_customer) return Astro.redirect('/cart');     // that page says that only customers have a cart
 
-const { voucher, problem }: VOUCHER_TApplied = await appliedVoucher(Astro);
+/* 2. Is there a voucher? */
+const applied: VOUCHER_TApplied        = await appliedVoucher(Astro);                   // reads the cookie, and checks the code again
+const voucher: undefined | DB_TVoucher = applied.voucher;
 
-const errors:  string[]  = (problem === undefined) ? [] : [problem];
-let   address: T_Address = address_saved(await G12_get_CustomerAddress(actor.user_id));
-let   method:  string    = '';                              // nothing is picked at first
-let   courier: string    = Object.keys(COURIERS)[0];
+let errors: string[] = (applied.problem === undefined) ? [] : [applied.problem];
+let draft:  T_Draft  = make_first_draft(await G12_get_CustomerAddress(actor.user_id));
 
+/* 3. Did they press "Place order"? */
 if (Astro.request.method === 'POST') {
-    const form:           FormData      = await Astro.request.formData();
-    const picked_courier: string        = text(form, 'courier', 40);
-    const expected:       null | number = decimal(form, 'expected');                // the total that the customer saw
+    const form:     FormData      = await Astro.request.formData();
+    const expected: null | number = decimal(form, 'expected');                          // the total that the customer saw
+    draft = read_draft(form);
 
-    address = address_read(form);
-    method  = text(form, 'method', 10);
-    if (Object.hasOwn(COURIERS, picked_courier)) courier = picked_courier;
+    const answer: T_Answer = await place_order_from_form(actor.user_id, draft, expected, applied);
 
-    errors.push(...errors_find(address, picked_courier, method));
-    Astro.response.status = 400;
-
-    if (errors.length === 0) {
-        const result: DB_TCheckoutResult = await G12_place_Order(actor.user_id, {
-            address:     address,
-            method:      method as DB_TMethod,              // errors_find() checked it
-            courier:     courier,
-            voucherCode: voucher?.code ?? null,
-            expected:    expected ?? -1,                    // -1 ==> it was missing, that's never the total
-        });
-
-        if (result.ok) {
-            dropVoucher(Astro);
-            return Astro.redirect(`/account?placed=${result.orderId}`, 303);
-        }
-        if (result.reason === 'empty') {                    // most likely a second click, and the first one placed the order
-            return Astro.redirect('/account', 303);
-        }
-        Astro.response.status = 409;
-        errors.push(...refused_texts(result));
-    }
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
+    errors = answer.errors;
 }
 
-const [items, parts_total, money_off, balance]: T_CheckoutData = await Promise.all([
-    G12_get_CartItems(actor.user_id),
-    G12_calc_CartTotal(actor.user_id),
-    voucher ? G12_calc_CartDiscount(actor.user_id, voucher.code) : 0,
-    G12_calc_WalletBalance(actor.user_id),
-]);
+/* 4. What do we show? */
+const { items, money_off, before_delivery, balance }: T_Checkout = await load_checkout(actor.user_id, voucher);
 if (items.length === 0) return Astro.redirect('/cart', 303);
 
-const charge:          number = COURIERS[courier].charge;
-const before_delivery: number = taka_add(parts_total, -money_off);
-const total:           number = taka_add(before_delivery, charge);
+const address: T_Address = draft.address;
+const method:  string    = draft.method;
+const courier: string    = is_courier(draft.courier) ? draft.courier : FIRST_COURIER;
+const charge:  number    = COURIERS[courier].charge;
+const total:   number    = taka_add(before_delivery, charge);
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [

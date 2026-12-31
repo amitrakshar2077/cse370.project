@@ -45,10 +45,22 @@ import { image_credit, image_url }                                              
  *      Alternatives, and the tutorials and projects that use it
  *      Reviews, and a form for your own
  *
- * There are three buttons that send something. "action" says which one it was:
- *      add_to_cart
- *      save_review         a new one, or a change to yours. One review per customer for each part
- *      delete_review
+ * What happens when somebody opens /component/17?
+ *
+ * 1. G12_get_Part() looks for part 17. If there is none, they get the 404 page.
+ * 2. load_the_rest() asks for everything around it: the photos, the pins, the reviews ...
+ * 3. The HTML below only draws it.
+ *
+ * What happens when somebody presses a button?
+ *
+ * 1. The form is sent to this same page. "action" says which button it was.
+ * 2. on_form_sent() calls the function for it:
+ *
+ *      add_to_cart         add_part_to_cart()
+ *      save_review         save_review()           a new one, or a change to yours. One review per customer for each part
+ *      delete_review       delete_review()
+ *
+ * 3. That function gives back a T_Answer: either which page to open next, or what went wrong.
  *
  * Changing the part itself is on the staff's page, src/pages/staff/component/[id].astro
  */
@@ -62,6 +74,15 @@ type T_Draft = {                                            // what is in the re
     comment: string;
 };
 
+/* What we answer to a form. */
+type T_Answer = {
+    next_page:    string;                                   // '' ==> stay here, and show what went wrong
+    status:       number;                                   // the HTTP status, 200 ==> all good
+    error_cart:   string;                                   // above "Add to cart"
+    error_review: string;                                   // above the review form
+    draft:        null | T_Draft;                           // the review that was refused, so a mistake doesn't empty the form
+};
+
 type T_Photo = {
     url:    string;
     credit: null | IMAGE_TCredit;                           // who made it
@@ -69,20 +90,21 @@ type T_Photo = {
 
 type T_PartPrice = Omit<DB_TPriceChange, 'name'>;
 
+/* Everything around the part, in the order that load_the_rest() asks for it. */
 type T_PartData = [
-    DB_TCrumb[],
-    string[],
-    DB_TPin[],
-    T_PartPrice[],
-    DB_TLowestPrice,
-    DB_TPartRow[],
-    DB_TTutorialLink[],
-    DB_TProjectLink[],
-    DB_TReview[],
-    DB_TRating,
-    undefined | DB_TMyReview,
-    DB_TSchematic[],
-    DB_TSchematicPart[],
+    path:         DB_TCrumb[],                              // Home / Passives / Resistors
+    images:       string[],
+    pins:         DB_TPin[],
+    history:      T_PartPrice[],
+    lowest:       DB_TLowestPrice,
+    alternatives: DB_TPartRow[],
+    tutorials:    DB_TTutorialLink[],
+    projects:     DB_TProjectLink[],
+    reviews:      DB_TReview[],
+    rating:       DB_TRating,
+    mine:         undefined | DB_TMyReview,                 // your own review
+    schematics:   DB_TSchematic[],
+    needed:       DB_TSchematicPart[],                      // what else those circuits need
 ];
 
 type T_Statement = {
@@ -135,103 +157,148 @@ function photos_make(images: string[]): T_Photo[]
 
 function login_url(next: string): string { return '/login?next=' + encodeURIComponent(next); }
 
+/* ['Resistance', '10 kΩ'],  ['Package', 'DIP-8'] ... */
+function specs_make(part: DB_TPartDetail): FORMAT_TSpec[]
+{
+    return [
+        ...specRows(part),                                  // the ones that only this kind of part has
+        ['Package',      part.package      ?? 'Not listed'],
+        ['Brand',        part.brand        ?? 'Not listed'],
+        ['Manufacturer', part.manufacturer ?? 'Not listed'],
+        ['Category',     part.category_name],
+    ];
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - The buttons
+
+/* The kinds of T_Answer. */
+function answer_nothing     ():                                                      T_Answer { return { next_page: '',        status: 200,    error_cart: '',    error_review: '',    draft: null  }; }
+function answer_open_page   (next_page: string):                                     T_Answer { return { next_page: next_page, status: 303,    error_cart: '',    error_review: '',    draft: null  }; }
+function answer_cart_error  (status: number, error: string):                         T_Answer { return { next_page: '',        status: status, error_cart: error, error_review: '',    draft: null  }; }
+function answer_review_error(status: number, error: string, draft: null | T_Draft):  T_Answer { return { next_page: '',        status: status, error_cart: '',    error_review: error, draft: draft }; }
+
+async function add_part_to_cart(actor: null | DB_TActor, part_id: number, form: FormData): Promise<T_Answer>
+{
+    const quantity: null | number = whole(form, 'quantity');
+
+    if (actor === null)                    return answer_open_page (login_url(`/component/${part_id}`));
+    if (!actor.is_customer)                return answer_cart_error(403, 'Only customer accounts have a cart.');
+    if (quantity === null || quantity < 1) return answer_cart_error(400, 'The quantity must be a whole number, 1 or more.');
+
+    const result: DB_TCartAdded = await G12_addTo_Cart(actor.user_id, part_id, quantity);
+
+    if (result.added) return answer_open_page (`/component/${part_id}?cart=added`);
+    else              return answer_cart_error(409, cartRefusal(result));               // not enough in stock
+}
+
+async function save_review(customer_id: number, part_id: number, form: FormData): Promise<T_Answer>
+{
+    const rating:  null | number = whole(form, 'rating');
+    const comment: null | string = optional(form, 'comment', COMMENT_MAX);
+
+    if (rating === null || rating < 1 || rating > 5) {
+        const draft: T_Draft = { rating: text(form, 'rating', 3), comment: comment ?? '' };
+        return answer_review_error(400, 'Pick a rating from 1 to 5.', draft);
+    }
+
+    await G12_save_Review(customer_id, part_id, rating, comment);
+    return answer_open_page(`/component/${part_id}?review=saved#reviews`);
+}
+
+async function delete_review(customer_id: number, part_id: number): Promise<T_Answer>
+{
+    await G12_delete_Review(customer_id, part_id);
+    return answer_open_page(`/component/${part_id}?review=removed#reviews`);
+}
+
+/* Which button was it? */
+async function on_form_sent(actor: null | DB_TActor, part_id: number, form: FormData): Promise<T_Answer>
+{
+    const action: string = text(form, 'action', 20);
+
+    if (action === 'add_to_cart') return add_part_to_cart(actor, part_id, form);
+
+    /* Everything below is about reviews. */
+    if (actor === null || !actor.is_customer) {
+        return answer_review_error(403, 'Only customers can review parts. Log in with a customer account first.', null);
+    }
+    if (action === 'save_review')   return save_review  (actor.user_id, part_id, form);
+    if (action === 'delete_review') return delete_review(actor.user_id, part_id);
+    return                                 answer_nothing();                            // not one of our buttons
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - From the database
+
+/* customer_id: null ==> it isn't a customer, so there is no review of their own */
+async function load_the_rest(part: DB_TPartDetail, customer_id: null | number): Promise<T_PartData>
+{
+    const id: number = part.component_id;
+
+    return Promise.all([                                    // all ==> they run together, we wait for the slowest one
+        G12_get_CategoryPath(part.category_id),
+        G12_get_PartImages(id),
+        G12_get_PartPins(id),
+        G12_get_PartPriceHistory(id),
+        G12_get_PartLowestPrice(id),
+        G12_get_PartAlternatives(id),
+        G12_get_PartTutorials(id),
+        G12_get_PartProjects(id),
+        G12_get_PartReviews(id),
+        G12_calc_RatingSummary(id),
+        (customer_id === null) ? undefined : G12_get_MyReview(customer_id, id),
+        G12_get_PartSchematics(id),
+        G12_get_PartSchematicParts(id),
+    ]);
+}
+
 
 
 
 // ══════════════════════════════════════════════
 // MARK: - Actual Part Page
 
+/* 1. Which part? */
 const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
 const found: undefined | DB_TPartDetail = await G12_get_Part(id);
 if (found === undefined) return Astro.rewrite('/404');
 
+/* 2. Who is it? */
 const actor:       null | DB_TActor = Astro.locals.actor;
 const is_customer: boolean          = (actor !== null && actor.is_customer);
+const customer_id: null | number    = (actor !== null && actor.is_customer) ? actor.user_id : null;
 
-let error_cart:   string         = '';
-let error_review: string         = '';
-let posted:       null | T_Draft = null;                    // the review that was refused, so a mistake doesn't empty the form
+/* 3. Did they press a button? */
+let answer: T_Answer = answer_nothing();
 
 if (Astro.request.method === 'POST') {
-    const form:   FormData = await Astro.request.formData();
-    const action: string   = text(form, 'action', 20);
+    answer = await on_form_sent(actor, id, await Astro.request.formData());
 
-    if (action === 'add_to_cart') {
-        const quantity: null | number = whole(form, 'quantity');
-        if (actor === null) return Astro.redirect(login_url(`/component/${id}`), 303);
-
-        if (!actor.is_customer) {
-            Astro.response.status = 403;
-            error_cart = 'Only customer accounts have a cart.';
-        }
-        else if (quantity === null || quantity < 1) {
-            Astro.response.status = 400;
-            error_cart = 'The quantity must be a whole number, 1 or more.';
-        }
-        else {
-            const result: DB_TCartAdded = await G12_addTo_Cart(actor.user_id, id, quantity);
-            if (result.added) return Astro.redirect(`/component/${id}?cart=added`, 303);
-
-            Astro.response.status = 409;                    // not enough in stock
-            error_cart = cartRefusal(result);
-        }
-    }
-    else if (actor === null || !actor.is_customer) {        // everything below is about reviews
-        Astro.response.status = 403;
-        error_review = 'Only customers can review parts. Log in with a customer account first.';
-    }
-    else if (action === 'delete_review') {
-        await G12_delete_Review(actor.user_id, id);
-        return Astro.redirect(`/component/${id}?review=removed#reviews`);
-    }
-    else if (action === 'save_review') {
-        const rating:  null | number = whole(form, 'rating');
-        const comment: null | string = optional(form, 'comment', COMMENT_MAX);
-
-        if (rating !== null && rating >= 1 && rating <= 5) {
-            await G12_save_Review(actor.user_id, id, rating, comment);
-            return Astro.redirect(`/component/${id}?review=saved#reviews`);
-        }
-        Astro.response.status = 400;
-        error_review = 'Pick a rating from 1 to 5.';
-        posted = { rating: text(form, 'rating', 3), comment: comment ?? '' };
-    }
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
 }
+const { error_cart, error_review }: T_Answer = answer;
 
-const [path, images, pins, history, lowest, alternatives, tutorials, projects, reviews, rating, mine, schematics, needed]: T_PartData = await Promise.all([
-    G12_get_CategoryPath(found.category_id),
-    G12_get_PartImages(id),
-    G12_get_PartPins(id),
-    G12_get_PartPriceHistory(id),
-    G12_get_PartLowestPrice(id),
-    G12_get_PartAlternatives(id),
-    G12_get_PartTutorials(id),
-    G12_get_PartProjects(id),
-    G12_get_PartReviews(id),
-    G12_calc_RatingSummary(id),
-    is_customer ? G12_get_MyReview(actor!.user_id, id) : undefined,
-    G12_get_PartSchematics(id),
-    G12_get_PartSchematicParts(id),
-]);
+/* 4. What do we show? */
+const [path, images, pins, history, lowest, alternatives, tutorials, projects, reviews, rating, mine, schematics, needed]: T_PartData = await load_the_rest(found, customer_id);
 
-const photos: T_Photo[]    = photos_make(images);
-const draft: T_Draft       = posted ?? draft_of_review(mine);
-const left:  FORMAT_TStock = stock(found.stock_qty);        // { level: 'low', text: 'Only 4 left' }
+const photos:      T_Photo[]      = photos_make(images);
+const specs:       FORMAT_TSpec[] = specs_make(found);
+const draft:       T_Draft        = answer.draft ?? draft_of_review(mine);
+const left:        FORMAT_TStock  = stock(found.stock_qty);                             // { level: 'low', text: 'Only 4 left' }
+const lowest_line: string         = lowest_text(lowest, history);
+const is_lowest:   boolean        = lowest_line !== '' && lowest.ended_at === null;
 
-const lowest_line: string  = lowest_text(lowest, history);
-const is_lowest:   boolean = lowest_line !== '' && lowest.ended_at === null;
-
-const specs: FORMAT_TSpec[] = [                            // ['Resistance', '10 kΩ'],  ['Package', 'DIP-8'] ...
-    ...specRows(found),
-    ['Package',      found.package      ?? 'Not listed'],
-    ['Brand',        found.brand        ?? 'Not listed'],
-    ['Manufacturer', found.manufacturer ?? 'Not listed'],
-    ['Category',     found.category_name],
-];
-
-/* What just happened, from the address:  ?cart=added */
+/* 5. What just happened? It's in the address, like ?cart=added */
 const params:      URLSearchParams = Astro.url.searchParams;
 const review_done: null | string   = params.get('review');
 const in_cart:     boolean         = params.get('cart')  === 'added' && error_cart === '';

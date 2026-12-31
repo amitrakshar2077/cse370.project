@@ -36,6 +36,16 @@ import { size_text, TOO_BIG, upload_too_big, uploads_read }                     
  *
  * The customer who asked and the staff see the same page, each from their own side (is_mine).
  * The first message is saved in the ticket itself, all the others in TICKET_MESSAGE. MakeTable_Lines() puts them together.
+ *
+ * What happens when somebody presses a button?
+ *
+ * 1. The form is sent to this same page, and on_form_sent() reads it. If the files are too big, it stops right there.
+ * 2. "to" says which button it was:
+ *
+ *      approved, rejected      decide_refund()
+ *      nothing                 send_message()
+ *
+ * 3. That function gives back a T_Answer: it worked (then the page opens again), or what went wrong.
  */
 
 
@@ -50,9 +60,12 @@ type T_Line = {                                             // one message in th
     files:   DB_TTicketFile[];
 };
 
+/* What we answer to a form. */
 type T_Answer = {
-    status: number;
-    error:  string;                                         // '' ==> it worked
+    is_done: boolean;                                       // true ==> it worked, and the page opens again
+    status:  number;                                        // the HTTP status, 200 ==> all good
+    error:   string;
+    draft:   string;                                        // the message, so a mistake doesn't empty the box
 };
 
 type T_Statement = {
@@ -82,12 +95,17 @@ function time_text(sent_at: string): string { return `${date(sent_at)}, ${sent_a
 
 
 // ══════════════════════════════════════════════
-// MARK: - Helpers: The Form
+// MARK: - The buttons
+
+/* The kinds of T_Answer. */
+function answer_nothing():                                             T_Answer { return { is_done: false, status: 200,    error: '',    draft: ''    }; }
+function answer_done   ():                                             T_Answer { return { is_done: true,  status: 303,    error: '',    draft: ''    }; }
+function answer_error  (status: number, error: string, draft: string): T_Answer { return { is_done: false, status: status, error: error, draft: draft }; }
 
 /* The buttons Approve and Reject. */
-async function refund_decide(id: number, actor: DB_TActor, form: FormData, to: 'approved' | 'rejected', message: string, uploads: T_Uploads): Promise<T_Answer>
+async function decide_refund(id: number, actor: DB_TActor, form: FormData, to: 'approved' | 'rejected', message: string, uploads: T_Uploads): Promise<T_Answer>
 {
-    if (to === 'rejected' && message === '') return { status: 400, error: 'Write why you reject it.' };
+    if (to === 'rejected' && message === '') return answer_error(400, 'Write why you reject it.', message);
 
     const result: 'ok' | 'own' | 'closed' | 'full' = await G12_decide_Refund(id, actor, {
         status:  to,
@@ -96,31 +114,36 @@ async function refund_decide(id: number, actor: DB_TActor, form: FormData, to: '
         restock: form.get('restock') === 'on',
     });
 
-    if (result === 'ok')   return { status: 303, error: '' };
-    if (result === 'full') return { status: 409, error: FULL };
-    return                        { status: 409, error: 'Nothing was changed. This refund is already decided, or it isn’t yours to decide.' };
+    if (result === 'ok')   return answer_done();
+    if (result === 'full') return answer_error(409, FULL, message);
+    return                        answer_error(409, 'Nothing was changed. This refund is already decided, or it isn’t yours to decide.', message);
 }
 
 /* The button Send. */
-async function message_send(id: number, actor: DB_TActor, message: string, uploads: T_Uploads): Promise<T_Answer>
+async function send_message(id: number, actor: DB_TActor, message: string, uploads: T_Uploads): Promise<T_Answer>
 {
-    if (message === '' && uploads.files.length === 0) return { status: 400, error: 'Write something or pick a file.' };
+    if (message === '' && uploads.files.length === 0) return answer_error(400, 'Write something or pick a file.', message);
 
     const result: 'ok' | 'none' | 'full' = await G12_reply_Ticket(id, actor, message, uploads.files);
 
-    if (result === 'ok')   return { status: 303, error: '' };
-    if (result === 'full') return { status: 409, error: FULL };
-    return                        { status: 409, error: 'That didn’t work. Load the page again.' };
+    if (result === 'ok')   return answer_done();
+    if (result === 'full') return answer_error(409, FULL, message);
+    return                        answer_error(409, 'That didn’t work. Load the page again.', message);
 }
 
-async function form_run(id: number, actor: DB_TActor, form: FormData, message: string): Promise<T_Answer>
+/* Which button was it? */
+async function on_form_sent(id: number, actor: DB_TActor, request: Request): Promise<T_Answer>
 {
+    if (upload_too_big(request)) return answer_error(413, TOO_BIG, '');                 // so big that we don't even read it
+
+    const form:    FormData  = await request.formData();
     const to:      string    = text(form, 'to', 10);
+    const message: string    = paragraph(form, 'message', MESSAGE_MAX);
     const uploads: T_Uploads = await uploads_read(form);
 
-    if (uploads.error !== '')                  return { status: 400, error: `${uploads.error} Pick your files again.` };
-    if (to === 'approved' || to === 'rejected') return refund_decide(id, actor, form, to, message, uploads);
-    return                                             message_send (id, actor, message, uploads);
+    if (uploads.error !== '')                   return answer_error (400, `${uploads.error} Pick your files again.`, message);
+    if (to === 'approved' || to === 'rejected') return decide_refund(id, actor, form, to, message, uploads);
+    return                                             send_message (id, actor, message, uploads);
 }
 
 
@@ -193,6 +216,7 @@ function turn_text(ticket: DB_TStaffTicket, is_my_ticket: boolean): string
 // ══════════════════════════════════════════════
 // MARK: - Actual Ticket Page
 
+/* 1. Who is it, and which ticket? */
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null) return Astro.redirect('/login?next=' + encodeURIComponent(Astro.url.pathname));
 
@@ -201,28 +225,20 @@ const id:    number                      = /^\d{1,9}$/.test(param) ? Number(para
 const found: undefined | DB_TStaffTicket = await G12_find_Ticket(id, actor);                            // also undefined if it isn't yours
 if (found === undefined) return Astro.rewrite('/404');
 
+/* 2. Did they press a button? */
 let ticket: DB_TStaffTicket = found;
-let error:  string          = '';
-let draft:  string          = '';                           // what was typed, so a mistake doesn't empty the box
+let answer: T_Answer        = answer_nothing();
 
 if (Astro.request.method === 'POST') {
-    if (upload_too_big(Astro.request)) {                    // so big that we don't even read it
-        Astro.response.status = 413;
-        error = TOO_BIG;
-    }
-    else {
-        const form: FormData = await Astro.request.formData();
-        draft = paragraph(form, 'message', MESSAGE_MAX);
+    answer = await on_form_sent(id, actor, Astro.request);
 
-        const answer: T_Answer = await form_run(id, actor, form, draft);
-        if (answer.error === '') return Astro.redirect(`/requests/${id}#last`, 303);
-
-        Astro.response.status = answer.status;
-        error  = answer.error;
-        ticket = await G12_find_Ticket(id, actor) ?? ticket;    // somebody else may have changed it just now
-    }
+    if (answer.is_done) return Astro.redirect(`/requests/${id}#last`, 303);
+    Astro.response.status = answer.status;
+    ticket = await G12_find_Ticket(id, actor) ?? ticket;    // somebody else may have changed it just now
 }
+const { error, draft }: T_Answer = answer;
 
+/* 3. What do we show? */
 const [replies, files]: [DB_TTicketMessage[], DB_TTicketFile[]] = await Promise.all([G12_get_TicketMessages(id), G12_get_TicketFiles(id)]);
 
 const is_mine:    boolean  = (ticket.customer_id === actor.user_id);                    // staff who ask something are the customer in their own ticket

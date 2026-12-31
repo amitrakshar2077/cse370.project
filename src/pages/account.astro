@@ -33,10 +33,22 @@ import { parsePhone, text, whole }                                              
  *      Phone numbers       add and remove them
  *      Order history       only customers have orders
  *
- * There are three forms, and each one has a different input in it:
- *      remove_phone        takes a number off
- *      phone               adds one
- *      cancel              cancels an order that hasn't been sent yet. If it was paid, the money goes to the wallet
+ * What happens when somebody opens /account?
+ *
+ * 1. load_customer() gets the orders, the wallet and the points. load_educator() gets the tutorials.
+ *    One user can be a customer and an educator at the same time, or neither.
+ * 2. The HTML below only draws them.
+ *
+ * What happens when somebody presses a button?
+ *
+ * 1. Every button sends a form to this same page. Each form has a different input in it, so that's how we know which one it was.
+ * 2. on_form_sent() looks for that input, and calls the function for it:
+ *
+ *      remove_phone        remove_phone_number()       takes a number off
+ *      phone               add_phone_number()          adds one
+ *      cancel              cancel_order()              an order that hasn't been sent yet. If it was paid, the money goes to the wallet
+ *
+ * 3. That function gives back a T_Answer: either which page to open next, or what went wrong.
  *
  * Everything is asked with your own user_id, never with one from the address. So nobody can look at somebody else's orders.
  */
@@ -45,8 +57,25 @@ import { parsePhone, text, whole }                                              
 // ══════════════════════════════════════════════
 // MARK: - Types
 
-type T_CustomerData = [DB_TOrder[], number, number];
-type T_EducatorData = [undefined | DB_TEducator, DB_TTutorialLink[]];
+/* What we answer to a form. */
+type T_Answer = {
+    next_page:   string;                                    // '' ==> stay here, and show what went wrong
+    status:      number;                                    // the HTTP status, 200 ==> all good
+    error:       string;                                    // at the top of the page
+    error_phone: string;                                    // above the phone numbers
+    typed_phone: string;                                    // what was typed, so a mistake doesn't empty the box
+};
+
+type T_Customer = {
+    orders:  DB_TOrder[];
+    balance: number;                                        // in the wallet
+    points:  number;
+};
+
+type T_Educator = {
+    teacher:   undefined | DB_TEducator;                    // undefined ==> this user isn't an educator
+    tutorials: DB_TTutorialLink[];
+};
 
 type T_Statement = {
     label: string;
@@ -77,14 +106,6 @@ function full_name(user: DB_TActor): string
 {
     if (user.last_name === null || user.last_name === '') return user.first_name;
     return                                                       `${user.first_name} ${user.last_name}`;
-}
-
-/* Why the number wasn't added.  null ==> we couldn't even read it as a phone number. */
-function phone_error(result: null | 'have' | 'full'): string
-{
-    if (result === 'have') return 'You already have that number.';
-    if (result === 'full') return `You can save up to ${PHONES_MAX} numbers. Remove one first.`;
-    return                        'Enter a full phone number, like 01712-345678. For other countries, start with + and the country code.';
 }
 
 /* What just happened, from the address:  ?phone=added */
@@ -128,55 +149,123 @@ function can_ask_refund(order: DB_TOrder):  boolean { return order.status === 'd
 
 
 // ══════════════════════════════════════════════
+// MARK: - The buttons
+
+const ERROR_CANCEL:     string = 'That order can’t be cancelled any more. Check its status below.';
+const ERROR_PHONE:      string = 'Enter a full phone number, like 01712-345678. For other countries, start with + and the country code.';
+const ERROR_PHONE_HAVE: string = 'You already have that number.';
+const ERROR_PHONE_FULL: string = `You can save up to ${PHONES_MAX} numbers. Remove one first.`;
+
+/* The kinds of T_Answer. */
+function answer_nothing    ():                                                   T_Answer { return { next_page: '',        status: 200,    error: '',    error_phone: '',    typed_phone: ''          }; }
+function answer_open_page  (next_page: string):                                  T_Answer { return { next_page: next_page, status: 303,    error: '',    error_phone: '',    typed_phone: ''          }; }
+function answer_error      (status: number, error: string):                      T_Answer { return { next_page: '',        status: status, error: error, error_phone: '',    typed_phone: ''          }; }
+function answer_phone_error(status: number, typed_phone: string, error: string): T_Answer { return { next_page: '',        status: status, error: '',    error_phone: error, typed_phone: typed_phone }; }
+
+async function remove_phone_number(user_id: number, form: FormData): Promise<T_Answer>
+{
+    await G12_remove_Phone(user_id, text(form, 'remove_phone', 16));
+    return answer_open_page('/account?phone=removed');
+}
+
+async function add_phone_number(user_id: number, form: FormData): Promise<T_Answer>
+{
+    const typed_phone: string        = text(form, 'phone', 30);
+    const phone:       null | string = parsePhone(typed_phone);             // null ==> we can't read it as a phone number
+
+    if (phone === null) {
+        return answer_phone_error(400, typed_phone, ERROR_PHONE);
+    }
+
+    const result: 'ok' | 'have' | 'full' = await G12_add_Phone(user_id, phone);
+
+    if (result === 'have') return answer_phone_error(409, typed_phone, ERROR_PHONE_HAVE);
+    if (result === 'full') return answer_phone_error(409, typed_phone, ERROR_PHONE_FULL);
+    return                        answer_open_page('/account?phone=added');
+}
+
+async function cancel_order(actor: DB_TActor, form: FormData): Promise<T_Answer>
+{
+    const order_id: null | number = whole(form, 'cancel');
+
+    if (!actor.is_customer || order_id === null) {
+        return answer_error(409, ERROR_CANCEL);
+    }
+
+    const is_cancelled: boolean = await G12_cancel_Order(actor.user_id, order_id);
+
+    if (is_cancelled) return answer_open_page(`/account?cancelled=${order_id}`);
+    else              return answer_error(409, ERROR_CANCEL);               // it was sent meanwhile, or it isn't theirs
+}
+
+/* Which button was it? */
+async function on_form_sent(actor: DB_TActor, form: FormData): Promise<T_Answer>
+{
+    if (form.has('remove_phone')) return remove_phone_number(actor.user_id, form);
+    if (form.has('phone'))        return add_phone_number   (actor.user_id, form);
+    return                               cancel_order       (actor, form);
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - From the database
+
+async function load_customer(actor: DB_TActor): Promise<T_Customer>
+{
+    if (!actor.is_customer) {
+        return { orders: [], balance: 0, points: 0 };
+    }
+
+    const [orders, balance, points]: [DB_TOrder[], number, number] = await Promise.all([            // all ==> they run together, we wait for the slowest one
+        G12_get_CustomerOrders(actor.user_id),
+        G12_calc_WalletBalance(actor.user_id),
+        G12_get_RewardPoints(actor.user_id),
+    ]);
+    return { orders: orders, balance: balance, points: points };
+}
+
+async function load_educator(actor: DB_TActor): Promise<T_Educator>
+{
+    if (!actor.is_educator) {
+        return { teacher: undefined, tutorials: [] };
+    }
+
+    const [teacher, tutorials]: [undefined | DB_TEducator, DB_TTutorialLink[]] = await Promise.all([
+        G12_get_Educator(actor.user_id),
+        G12_get_EducatorTutorials(actor.user_id),
+    ]);
+    return { teacher: teacher, tutorials: tutorials };
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual Account Page
 
+/* 1. Who is it? */
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null) return Astro.redirect('/login?next=/account');
 
-let error:       string = '';
-let error_phone: string = '';
-let typed_phone: string = '';                               // what was typed, so a mistake doesn't empty the box
+/* 2. Did they press a button? */
+let answer: T_Answer = answer_nothing();
 
 if (Astro.request.method === 'POST') {
-    const form: FormData = await Astro.request.formData();
+    answer = await on_form_sent(actor, await Astro.request.formData());
 
-    if (form.has('remove_phone')) {
-        await G12_remove_Phone(actor.user_id, text(form, 'remove_phone', 16));
-        return Astro.redirect('/account?phone=removed', 303);
-    }
-    else if (form.has('phone')) {
-        typed_phone = text(form, 'phone', 30);
-
-        const phone:  null | string                   = parsePhone(typed_phone);
-        const result: null | 'ok' | 'have' | 'full'   = (phone === null) ? null : await G12_add_Phone(actor.user_id, phone);
-        if (result === 'ok') return Astro.redirect('/account?phone=added', 303);
-
-        Astro.response.status = (result === null) ? 400 : 409;
-        error_phone = phone_error(result);
-    }
-    else {
-        const order_id: null | number = whole(form, 'cancel');
-
-        if (actor.is_customer && order_id !== null && await G12_cancel_Order(actor.user_id, order_id)) {
-            return Astro.redirect(`/account?cancelled=${order_id}`, 303);
-        }
-        Astro.response.status = 409;
-        error = 'That order can’t be cancelled any more. Check its status below.';
-    }
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
 }
+const { error, error_phone, typed_phone }: T_Answer = answer;
 
-/* One user can be a customer and an educator at the same time, or neither. */
-let customer_data: T_CustomerData = [[], 0, 0];
-let educator_data: T_EducatorData = [undefined, []];
+/* 3. What do we show? */
+const { orders, balance, points }: T_Customer = await load_customer(actor);
+const { teacher, tutorials }:      T_Educator = await load_educator(actor);
+const phones:                      string[]   = await G12_get_UserPhones(actor.user_id);
 
-if (actor.is_customer) customer_data = await Promise.all([G12_get_CustomerOrders(actor.user_id), G12_calc_WalletBalance(actor.user_id), G12_get_RewardPoints(actor.user_id)]);
-if (actor.is_educator) educator_data = await Promise.all([G12_get_Educator(actor.user_id), G12_get_EducatorTutorials(actor.user_id)]);
-
-const [orders, balance, points]: T_CustomerData = customer_data;
-const [teacher, tutorials]:      T_EducatorData = educator_data;
-const phones:                    string[]       = await G12_get_UserPhones(actor.user_id);
-
-/* What just happened, from the address */
+/* 4. What just happened? It's in the address, like ?phone=added */
 const params:     URLSearchParams       = Astro.url.searchParams;
 const phone_done: string                = (error_phone === '') ? phone_done_text(params.get('phone')) : '';
 const placed:     undefined | DB_TOrder = order_find(orders, params.get('placed'));

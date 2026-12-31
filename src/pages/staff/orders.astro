@@ -27,6 +27,11 @@ import { text, whole }                                                          
  *
  * An order moves one step at a time:  pending ==> shipped ==> delivered.  G12_advance_Order() does that.
  * When it is delivered, the cash is taken in, and the customer gets their reward points.
+ *
+ * What happens when somebody presses "Mark shipped" or "Mark delivered"?
+ *
+ * 1. The form is sent to this same page, with the number of the order and the next status.
+ * 2. move_order() does it, and gives back a T_Answer: either which page to open next, or what went wrong.
  */
 
 
@@ -34,6 +39,13 @@ import { text, whole }                                                          
 // MARK: - Types
 
 type T_NextStatus = 'shipped' | 'delivered';
+
+/* What we answer to a form. */
+type T_Answer = {
+    next_page: string;                                      // '' ==> stay here, and show what went wrong
+    status:    number;                                      // the HTTP status, 200 ==> all good
+    error:     string;
+};
 
 type T_Statement = {
     label: string;
@@ -85,34 +97,54 @@ function delivered_text(order: DB_TStaffOrder): string
 
 
 // ══════════════════════════════════════════════
+// MARK: - The buttons
+
+/* The kinds of T_Answer. */
+function answer_nothing  ():                              T_Answer { return { next_page: '',        status: 200,    error: ''    }; }
+function answer_open_page(next_page: string):             T_Answer { return { next_page: next_page, status: 303,    error: ''    }; }
+function answer_error    (status: number, error: string): T_Answer { return { next_page: '',        status: status, error: error }; }
+
+async function move_order(form: FormData): Promise<T_Answer>
+{
+    const id: null | number = whole(form, 'order_id');
+    const to: string        = text(form, 'to', 10);
+
+    if (id === null || id <= 0 || !is_next_status(to)) {
+        return answer_error(400, 'That didn’t work. Try again from the list below.');
+    }
+
+    const is_moved: boolean = await G12_advance_Order(id, to);
+
+    if (is_moved) return answer_open_page(`/staff/orders?order=${id}&done=${to}`);
+    else          return answer_error(409, `Order ${id} wasn’t changed: someone may have updated it already. The list below is up to date.`);
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual Orders Page
 
+/* 1. Who is it? */
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
 
-let error: string = '';
+/* 2. Did they press a button? */
+let answer: T_Answer = answer_nothing();
 
 if (Astro.request.method === 'POST') {
-    const form: FormData      = await Astro.request.formData();
-    const id:   null | number = whole(form, 'order_id');
-    const to:   string        = text(form, 'to', 10);
+    answer = await move_order(await Astro.request.formData());
 
-    if (id !== null && id > 0 && is_next_status(to)) {
-        if (await G12_advance_Order(id, to)) return Astro.redirect(`/staff/orders?order=${id}&done=${to}`, 303);
-
-        Astro.response.status = 409;
-        error = `Order ${id} wasn’t changed: someone may have updated it already. The list below is up to date.`;
-    }
-    else {
-        Astro.response.status = 400;
-        error = 'That didn’t work. Try again from the list below.';
-    }
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
 }
+const error: string = answer.error;
 
+/* 3. What do we show? */
 const finished: boolean          = Astro.url.searchParams.get('show') === 'finished';
 const orders:   DB_TStaffOrder[] = await G12_get_StaffOrders(finished);
 
-/* What just happened, from the address:  ?order=5&done=shipped */
+/* 4. What just happened? It's in the address, like ?order=5&done=shipped */
 const done:       null | string = Astro.url.searchParams.get('done');
 const done_id:    number        = Number(Astro.url.searchParams.get('order'));
 const shows_done: boolean       = error === '' && Number.isInteger(done_id) && done_id > 0 && is_next_status(done);

@@ -29,6 +29,16 @@ import { text, whole }                                                          
  *
  * The balance isn't saved anywhere, it's always the sum of the history.
  * Points can only be turned into money here, they aren't a discount at the checkout.
+ *
+ * What happens when somebody presses a button?
+ *
+ * 1. The form is sent to this same page. The hidden input "action" says which one it was.
+ * 2. on_form_sent() calls the function for it:
+ *
+ *      add         add_money()
+ *      points      use_points()        turns points into money
+ *
+ * 3. That function gives back a T_Answer: either what was done, or what went wrong.
  */
 
 
@@ -41,7 +51,11 @@ type T_Answer = {
     error:  string;
 };
 
-type T_WalletData = [number, number, DB_TWalletEntry[]];
+type T_Wallet = {
+    balance: number;
+    points:  number;
+    entries: DB_TWalletEntry[];                             // the history
+};
 
 type T_Statement = {
     label: string;
@@ -52,12 +66,14 @@ type T_Statement = {
 
 
 // ══════════════════════════════════════════════
-// MARK: - Helpers
+// MARK: - The buttons
 
-function answer_done(done: string):                    T_Answer { return { done: done, status: 303,    error: ''    }; }
-function answer_error(status: number, error: string):  T_Answer { return { done: '',   status: status, error: error }; }
+/* The kinds of T_Answer. */
+function answer_nothing():                              T_Answer { return { done: '',   status: 200,    error: ''    }; }
+function answer_done   (done: string):                  T_Answer { return { done: done, status: 303,    error: ''    }; }
+function answer_error  (status: number, error: string): T_Answer { return { done: '',   status: status, error: error }; }
 
-async function money_add(customer_id: number, form: FormData): Promise<T_Answer>
+async function add_money(customer_id: number, form: FormData): Promise<T_Answer>
 {
     const amount: null | number = whole(form, 'amount');
     const source: string        = text(form, 'source', 10);
@@ -69,7 +85,7 @@ async function money_add(customer_id: number, form: FormData): Promise<T_Answer>
     return answer_done('added');
 }
 
-async function points_use(customer_id: number, form: FormData): Promise<T_Answer>
+async function use_points(customer_id: number, form: FormData): Promise<T_Answer>
 {
     const points: null | number = whole(form, 'points');
 
@@ -78,14 +94,41 @@ async function points_use(customer_id: number, form: FormData): Promise<T_Answer
     return                                                    answer_error(409, 'You don’t have that many points.');
 }
 
-async function form_run(customer_id: number, form: FormData): Promise<T_Answer>
+/* Which button was it? */
+async function on_form_sent(customer_id: number, form: FormData): Promise<T_Answer>
 {
     const action: string = text(form, 'action', 10);
 
-    if (action === 'add')    return money_add (customer_id, form);
-    if (action === 'points') return points_use(customer_id, form);
+    if (action === 'add')    return add_money (customer_id, form);
+    if (action === 'points') return use_points(customer_id, form);
     return                          answer_error(400, 'That didn’t work. Try again.');
 }
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - From the database
+
+async function load_wallet(actor: DB_TActor): Promise<T_Wallet>
+{
+    if (!actor.is_customer) {                               // only customers have a wallet
+        return { balance: 0, points: 0, entries: [] };
+    }
+
+    const [balance, points, entries]: [number, number, DB_TWalletEntry[]] = await Promise.all([     // all ==> they run together, we wait for the slowest one
+        G12_calc_WalletBalance(actor.user_id),
+        G12_get_RewardPoints(actor.user_id),
+        G12_get_WalletEntries(actor.user_id),
+    ]);
+    return { balance: balance, points: points, entries: entries };
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Helpers
 
 /* What just happened, from the address:  ?done=added */
 function done_text(done: null | string): string
@@ -110,6 +153,7 @@ function entry_text(entry: DB_TWalletEntry): string
 // ══════════════════════════════════════════════
 // MARK: - Actual Wallet Page
 
+/* 1. Who is it, and where do they come from? */
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null) return Astro.redirect('/login?next=/wallet');
 
@@ -117,22 +161,20 @@ const from_checkout: boolean = Astro.url.searchParams.get('from') === 'checkout'
 const here:          string  = from_checkout ? '/wallet?from=checkout'       : '/wallet';
 const here_done:     string  = from_checkout ? '/wallet?from=checkout&done=' : '/wallet?done=';
 
-let error: string = '';
+/* 2. Did they press a button? */
+let answer: T_Answer = answer_nothing();
 
 if (Astro.request.method === 'POST' && actor.is_customer) {
-    const answer: T_Answer = await form_run(actor.user_id, await Astro.request.formData());
+    answer = await on_form_sent(actor.user_id, await Astro.request.formData());
+
     if (answer.done !== '') return Astro.redirect(here_done + answer.done, 303);
-
     Astro.response.status = answer.status;
-    error = answer.error;
 }
+const error: string = answer.error;
 
-let data: T_WalletData = [0, 0, []];                        // somebody who isn't a customer has no wallet
-if (actor.is_customer) {
-    data = await Promise.all([G12_calc_WalletBalance(actor.user_id), G12_get_RewardPoints(actor.user_id), G12_get_WalletEntries(actor.user_id)]);
-}
-const [balance, points, entries]: T_WalletData = data;
-const message:                    string       = (error === '') ? done_text(Astro.url.searchParams.get('done')) : '';
+/* 3. What do we show? */
+const { balance, points, entries }: T_Wallet = await load_wallet(actor);
+const message:                      string   = (error === '') ? done_text(Astro.url.searchParams.get('done')) : '';
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [

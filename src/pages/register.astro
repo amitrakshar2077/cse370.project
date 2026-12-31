@@ -23,10 +23,13 @@ import { parseRegistration, PASSWORD_MAX, PASSWORD_MIN, text }        from '../l
  *
  * Nobody can make themselves staff here. Those roles are only given in the database.
  *
+ * What happens when somebody sends the form?
+ *
  * 1. parseRegistration() checks every box.
- * 2. hashPassword() turns the password into a hash. The password itself is never saved, and never sent back into the form.
- * 3. G12_register_Customer() saves the user and their CUSTOMER row.
- * 4. logIn(), so you don't have to type it all again.
+ * 2. make_account() makes the account:
+ *      hashPassword()              turns the password into a hash. The password itself is never saved, and never sent back into the form
+ *      G12_register_Customer()     saves the user and their CUSTOMER row
+ * 3. log_in_new_user(), so you don't have to type it all again.
  *
  * The "Dev mode" switch beside the form turns the password rules off, for making test accounts quickly.
  */
@@ -42,16 +45,20 @@ type T_Draft = {                                            // what was typed, s
     email:      string;
 };
 
+/* What we answer to the form. */
+type T_Answer = {
+    is_done: boolean;                                       // true ==> the account is made, and they are logged in
+    status:  number;                                        // the HTTP status, 200 ==> all good
+    errors:  string[];
+};
+
 
 
 
 // ══════════════════════════════════════════════
 // MARK: - Helpers
 
-const TAKEN: Record<'username' | 'email', string> = {
-    username: 'That username is taken. Pick another one.',
-    email:    'That email already has an account. Log in instead.',
-};
+const EMPTY_DRAFT: T_Draft = { first_name: '', last_name: '', username: '', email: '' };
 
 function draft_read(form: FormData): T_Draft
 {
@@ -67,49 +74,84 @@ function draft_read(form: FormData): T_Draft
 
 
 // ══════════════════════════════════════════════
-// MARK: - Actual Register Page
+// MARK: - The button
 
-const next: string = localPath(Astro.url.searchParams.get('next'));                     // only a page of our own site
-if (Astro.locals.actor !== null && Astro.request.method !== 'POST') return Astro.redirect(next);
+const ERROR_USERNAME: string = 'That username is taken. Pick another one.';
+const ERROR_EMAIL:    string = 'That email already has an account. Log in instead.';
+const ERROR_CREATE:   string = 'The account could not be created. Try again.';
+const ERROR_LOGIN:    string = 'Your account is ready, but logging in failed. Try the log in page.';
 
-let errors:   string[] = [];
-let override: boolean  = false;                             // the "Dev mode" switch
-let draft:    T_Draft  = { first_name: '', last_name: '', username: '', email: '' };
+/* The kinds of T_Answer. */
+function answer_nothing():                                 T_Answer { return { is_done: false, status: 200,    errors: []     }; }
+function answer_done   ():                                 T_Answer { return { is_done: true,  status: 303,    errors: []     }; }
+function answer_errors (status: number, errors: string[]): T_Answer { return { is_done: false, status: status, errors: errors }; }
 
-if (Astro.request.method === 'POST') {
-    const form:         FormData                         = await Astro.request.formData();
-    const registration: FORM_TResult<FORM_TRegistration> = parseRegistration(form);
-
-    draft    = draft_read(form);
-    override = form.get('override') === 'on';
-    errors   = registration.errors;
-    Astro.response.status = 400;
-
-    if (registration.value !== undefined) {
-        const { password, ...person } = registration.value;                             // person ==> everything except the password
-        let is_created: boolean       = false;                                          // outside the try, because the catch has to know it
-
-        try {
-            const result: number | 'username' | 'email' = await G12_register_Customer({ ...person, password_hash: await hashPassword(password) });
-
-            if (typeof result === 'string') {               // somebody already has that username or email
-                Astro.response.status = 409;
-                errors.push(TAKEN[result]);
-            }
-            else {                                          // it's the id of the new user
-                is_created = true;
-                await logIn(Astro, result);
-                return Astro.redirect(next, 303);
-            }
-        }
-        catch (problem: unknown) {
-            console.error(problem);
-            Astro.response.status = 500;
-            errors.push(is_created ? 'Your account is ready, but logging in failed. Try the log in page.' : 'The account could not be created. Try again.');
-        }
+async function log_in_new_user(user_id: number): Promise<T_Answer>
+{
+    try {
+        await logIn(Astro, user_id);                        // Astro ==> it has the cookies
+        return answer_done();
+    }
+    catch (problem: unknown) {                              // the account is there already, only the login didn't work
+        console.error(problem);
+        return answer_errors(500, [ERROR_LOGIN]);
     }
 }
 
+async function make_account(registration: FORM_TRegistration): Promise<T_Answer>
+{
+    const { password, ...person } = registration;           // person ==> everything except the password
+    let result: number | 'username' | 'email';              // the id of the new user, or what somebody else already has
+
+    try {
+        const password_hash: string = await hashPassword(password);
+        result = await G12_register_Customer({ ...person, password_hash: password_hash });
+    }
+    catch (problem: unknown) {
+        console.error(problem);
+        return answer_errors(500, [ERROR_CREATE]);
+    }
+
+    if (result === 'username') return answer_errors(409, [ERROR_USERNAME]);
+    if (result === 'email')    return answer_errors(409, [ERROR_EMAIL]);
+    return                            log_in_new_user(result);
+}
+
+async function on_form_sent(form: FormData): Promise<T_Answer>
+{
+    const registration: FORM_TResult<FORM_TRegistration> = parseRegistration(form);
+
+    if (registration.value === undefined) return answer_errors(400, registration.errors);
+    else                                  return make_account(registration.value);
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - Actual Register Page
+
+/* 1. Already logged in ==> go on. */
+const next: string = localPath(Astro.url.searchParams.get('next'));                     // only a page of our own site
+if (Astro.locals.actor !== null && Astro.request.method !== 'POST') return Astro.redirect(next);
+
+/* 2. Did they send the form? */
+let answer:   T_Answer = answer_nothing();
+let override: boolean  = false;                             // the "Dev mode" switch
+let draft:    T_Draft  = EMPTY_DRAFT;
+
+if (Astro.request.method === 'POST') {
+    const form: FormData = await Astro.request.formData();
+    draft    = draft_read(form);
+    override = form.get('override') === 'on';
+    answer   = await on_form_sent(form);
+
+    if (answer.is_done) return Astro.redirect(next, 303);
+    Astro.response.status = answer.status;
+}
+
+/* 3. What do we show? */
+const errors: string[] = answer.errors;
 const login_url: string = (next === '/') ? '/login' : '/login?next=' + encodeURIComponent(next);
 ---
 

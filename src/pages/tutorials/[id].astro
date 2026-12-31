@@ -50,21 +50,29 @@ import { taka }                                                                 
  *      E  Featured in projects
  *      F  Edit your tutorial       only its own educator sees this
  *
- * A section that this tutorial doesn't have is left out, and the letters move up. contents_make() decides that.
+ * A section that this tutorial doesn't have is left out, and the letters move up. The end of "Actual Tutorial Page" decides that.
  *
- * "Add all to cart" leaves out the parts that we don't have enough of. It comes back with their ids in the address
- * (?short=1-17), and the page says which ones they are.
+ * What happens when somebody presses a button?
  *
- * Every button in the edit section sends a form, and "action" says what it is for. edit_run() has the list.
+ * 1. The form is sent to this same page, and "action" says which button it was.
+ * 2. on_form_sent() calls the function for it:
+ *
+ *      cart                add_all_to_cart()       leaves out the parts that we don't have enough of. Their ids go into
+ *                                                  the address (?short=1-17), and the page says which ones they are
+ *      everything else     edit_tutorial()         the buttons in the edit section, it has the list of them
+ *
+ * 3. That function gives back a T_Answer: either what the next address says (?done=video), or what went wrong.
  */
 
 
 // ══════════════════════════════════════════════
 // MARK: - Types
 
+/* What we answer to a form. */
 type T_Answer = {
-    done:  string;                                          // 'video' ==> it worked, a key of DONE.  '' ==> it didn't, then there's an error
-    error: string;
+    result: string;                                         // 'done=video#edit' ==> it worked, and this goes into the next address.  '' ==> it didn't
+    status: number;                                         // the HTTP status, 200 ==> all good
+    error:  string;
 };
 
 type T_Content = {                                          // a heading, and its line in the contents
@@ -74,14 +82,15 @@ type T_Content = {                                          // a heading, and it
     note:   string;
 };
 
+/* Everything around the tutorial, in the order that load_the_rest() asks for it. */
 type T_TutorialData = [
-    DB_TPartRow[],
-    DB_TCostRow[],
-    DB_TExtraRow[],
-    DB_TTutorialTotal,
-    DB_TProjectLink[],
-    DB_TComponentOption[],
-    DB_TProjectLink[],
+    parts:        DB_TPartRow[],
+    costs:        DB_TCostRow[],
+    extras:       DB_TExtraRow[],                           // the things that aren't sold here
+    totals:       DB_TTutorialTotal,
+    featured:     DB_TProjectLink[],
+    all_parts:    DB_TComponentOption[],                    // for the two lists in the edit section
+    all_projects: DB_TProjectLink[],
 ];
 
 type T_Statement = {
@@ -113,8 +122,12 @@ const DONE: Map<null | string, string> = new Map([          // what the page say
     ['unfeatured', 'The project is removed.'],
 ]);
 
-function answer_done(done: string):    T_Answer { return { done: done, error: ''    }; }
-function answer_error(error: string):  T_Answer { return { done: '',   error: error }; }
+/* The kinds of T_Answer. */
+function answer_nothing  ():              T_Answer { return { result: '',                   status: 200, error: ''    }; }
+function answer_cart     (cart: string):  T_Answer { return { result: `${cart}#parts`,      status: 303, error: ''    }; }
+function answer_done     (done: string):  T_Answer { return { result: `done=${done}#edit`,  status: 303, error: ''    }; }         // a key of DONE
+function answer_error    (error: string): T_Answer { return { result: '',                   status: 400, error: error }; }
+function answer_forbidden(error: string): T_Answer { return { result: '',                   status: 403, error: error }; }
 
 function is_good_quantity(n: null | number): n is number { return n !== null && n >= 1    && n <= QUANTITY_MAX; }
 function is_good_price   (n: null | number): n is number { return n !== null && n >= 0.01 && n <= PRICE_MAX;    }
@@ -151,7 +164,7 @@ function site_of(url: string): string { return new URL(url).hostname.replace(/^w
 
 
 // ══════════════════════════════════════════════
-// MARK: - Helpers: The Edit Forms
+// MARK: - The buttons in the edit section
 
 async function edit_video(id: number, form: FormData): Promise<T_Answer>
 {
@@ -233,7 +246,8 @@ async function edit_unfeature(id: number, form: FormData): Promise<T_Answer>
     return answer_done('unfeatured');
 }
 
-async function edit_run(id: number, action: string, form: FormData): Promise<T_Answer>
+/* Which one was it? */
+async function edit_tutorial(id: number, action: string, form: FormData): Promise<T_Answer>
 {
     if (action === 'video')     return edit_video    (id, form);
     if (action === 'need')      return edit_need     (id, form);
@@ -244,6 +258,55 @@ async function edit_run(id: number, action: string, form: FormData): Promise<T_A
     if (action === 'feature')   return edit_feature  (id, form);
     if (action === 'unfeature') return edit_unfeature(id, form);
     return                             answer_error('');    // not one of our buttons
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - All the buttons
+
+async function add_all_to_cart(customer_id: number, id: number): Promise<T_Answer>
+{
+    const short: number[] = await G12_addTutorialTo_Cart(customer_id, id);              // the parts it had to leave out
+
+    if (short.length > 0) return answer_cart('short=' + short.join('-'));
+    else                  return answer_cart('done=cart');
+}
+
+/* Only the educator who wrote it can change it. */
+function is_writer(actor: DB_TActor, tutorial: DB_TTutorial): boolean { return actor.is_educator && actor.user_id === tutorial.educator_id; }
+
+async function on_form_sent(actor: DB_TActor, tutorial: DB_TTutorial, form: FormData): Promise<T_Answer>
+{
+    const action: string = text(form, 'action', 20);
+
+    if (action === 'cart') {
+        if (actor.is_customer) return add_all_to_cart(actor.user_id, tutorial.tutorial_id);
+        else                   return answer_forbidden('Only customer accounts have a cart.');
+    }
+
+    if (is_writer(actor, tutorial)) return edit_tutorial(tutorial.tutorial_id, action, form);
+    else                            return answer_forbidden('Only the educator who wrote this tutorial can change it.');
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - From the database
+
+async function load_the_rest(id: number, is_own: boolean): Promise<T_TutorialData>
+{
+    return Promise.all([                                    // all ==> they run together, we wait for the slowest one
+        G12_get_NeededParts(id),
+        G12_get_TutorialCost(id),
+        G12_get_TutorialExtras(id),
+        G12_calc_TutorialTotal(id),
+        G12_get_FeaturedProjects(id),
+        is_own ? G12_get_ComponentOptions() : [],           // only its own educator needs these two
+        is_own ? G12_get_ProjectOptions()   : [],
+    ]);
 }
 
 
@@ -321,58 +384,37 @@ function letter_of(contents: T_Content[], id: string): string
 // ══════════════════════════════════════════════
 // MARK: - Actual Tutorial Page
 
+/* 1. Which tutorial? */
 const id: number = Number(Astro.params.id);
 if (!Number.isInteger(id) || id <= 0) return Astro.rewrite('/404');
 
 const found: undefined | DB_TTutorial = await G12_get_Tutorial(id);
 if (found === undefined) return Astro.rewrite('/404');
 
+/* 2. Who is it? */
 const actor:       null | DB_TActor = Astro.locals.actor;
 const is_customer: boolean          = (actor !== null && actor.is_customer);
-const is_own:      boolean          = (actor !== null && actor.is_educator && actor.user_id === found.educator_id);    // only the one who wrote it can change it
+const is_own:      boolean          = (actor !== null && is_writer(actor, found));
 const can_buy:     boolean          = (actor === null || actor.is_customer);            // without a login too, the button then asks for one
 
-let error: string = '';
-let typed: string = found.video_url ?? '';                  // what is in the box for the video link
+/* 3. Did they press a button? */
+let answer: T_Answer = answer_nothing();
+let typed:  string   = found.video_url ?? '';               // what is in the box for the video link
 
 if (Astro.request.method === 'POST') {
     if (actor === null) return Astro.redirect('/login?next=' + encodeURIComponent(`/tutorials/${id}`), 303);
 
-    const form:   FormData = await Astro.request.formData();
-    const action: string   = text(form, 'action', 20);
+    const form: FormData = await Astro.request.formData();
+    answer = await on_form_sent(actor, found, form);
 
-    if (action === 'cart' && actor.is_customer) {
-        const short:  number[] = await G12_addTutorialTo_Cart(actor.user_id, id);       // the parts it had to leave out
-        const result: string   = (short.length > 0) ? 'short=' + short.join('-') : 'done=cart';
-        return Astro.redirect(`/tutorials/${id}?${result}#parts`, 303);
-    }
-    else if (action === 'cart') {
-        Astro.response.status = 403;
-        error = 'Only customer accounts have a cart.';
-    }
-    else if (!is_own) {
-        Astro.response.status = 403;
-        error = 'Only the educator who wrote this tutorial can change it.';
-    }
-    else {
-        const answer: T_Answer = await edit_run(id, action, form);
-        if (answer.done !== '') return Astro.redirect(`/tutorials/${id}?done=${answer.done}#edit`, 303);
-
-        Astro.response.status = 400;
-        error = answer.error;
-        if (action === 'video') typed = text(form, 'video_url', 2000);                  // so a mistake doesn't empty the box
-    }
+    if (answer.result !== '') return Astro.redirect(`/tutorials/${id}?${answer.result}`, 303);
+    Astro.response.status = answer.status;
+    if (text(form, 'action', 20) === 'video') typed = text(form, 'video_url', 2000);    // so a mistake doesn't empty the box
 }
+const error: string = answer.error;
 
-const [parts, costs, extras, totals, featured, all_parts, all_projects]: T_TutorialData = await Promise.all([
-    G12_get_NeededParts(id),
-    G12_get_TutorialCost(id),
-    G12_get_TutorialExtras(id),
-    G12_calc_TutorialTotal(id),
-    G12_get_FeaturedProjects(id),
-    is_own ? G12_get_ComponentOptions() : [],               // for the two lists in the edit section
-    is_own ? G12_get_ProjectOptions()   : [],
-]);
+/* 4. What do we show? */
+const [parts, costs, extras, totals, featured, all_parts, all_projects]: T_TutorialData = await load_the_rest(id, is_own);
 
 const quantities:    Map<number, number>   = quantities_of(costs);
 const open_parts:    DB_TComponentOption[] = parts_left(all_parts, parts);

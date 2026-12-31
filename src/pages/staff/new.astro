@@ -10,7 +10,7 @@ import SqlNote                                                                  
 import { G12_create_Component, G12_get_CategoryOptions, G12_get_ComponentOptions }      from '../../sql.queries';
 import { G12_sqlSubtypeInsert, KINDS, SQL_COMPONENT_INSERT, SUBTYPES }                  from '../../sql.queries';
 import { SQL_BRAND_SAVE, SQL_COMPANY_SAVE, SQL_MANUFACTURER_SAVE }                      from '../../sql.queries';
-import { draftOf, parseComponent, parseSubtype }                                        from '../../lib/forms';
+import { draftOf, parseComponent, parseSubtype, text }                                  from '../../lib/forms';
 
 
 
@@ -24,9 +24,16 @@ import { draftOf, parseComponent, parseSubtype }                                
  *
  * Every part is exactly one kind: a resistor, a capacitor, an IC ... And every kind has its own questions, like the ohms of a resistor.
  *
+ * What happens when somebody opens /staff/new?
+ *
  * 1. The page draws the questions of all six kinds, each in its own <fieldset>. Only the one of the chosen kind can be seen.
  * 2. The script at the bottom switches between them.
- * 3. G12_create_Component() saves the part and its one subtype row together. Either both are saved, or none.
+ *
+ * What happens when somebody sends the form?
+ *
+ * 1. read_new_part() checks every box, and collects everything that is wrong.
+ * 2. add_part() calls G12_create_Component(), which saves the part and its one subtype row together. Either both are saved, or none.
+ * 3. It gives back a T_Answer: either the page of the new part, or what went wrong.
  *
  * The questions come from SUBTYPES, in src/sql.queries/.subtypes.ts
  */
@@ -34,6 +41,22 @@ import { draftOf, parseComponent, parseSubtype }                                
 
 // ══════════════════════════════════════════════
 // MARK: - Types
+
+/* The form, after checking it. No errors ==> the other three are there. */
+type T_NewPart = {
+    kind?:   DB_TKind;                                      // 'Resistor'
+    base?:   DB_TComponentInput;                            // what every part has: name, price, category ...
+    values?: FORM_TSubtypeValues;                           // what only this kind has: { resistance: 220, tolerance: 5, ... }
+    errors:  string[];
+};
+
+/* What we answer to the form. */
+type T_Answer = {
+    next_page: string;                                      // '' ==> stay here, and show what went wrong
+    status:    number;                                      // the HTTP status, 200 ==> all good
+    errors:    string[];
+    typed:     Record<string, string>;                      // what was typed, so a mistake doesn't empty the form
+};
 
 type T_Statement = {
     label: string;
@@ -76,47 +99,67 @@ function keyboard_of(field: SUBTYPE_TField): undefined | 'numeric' | 'decimal'
 
 
 // ══════════════════════════════════════════════
+// MARK: - The button
+
+/* The kinds of T_Answer. */
+function answer_nothing  ():                                                 T_Answer { return { next_page: '',        status: 200, errors: [],     typed: {}    }; }
+function answer_open_page(next_page: string):                                T_Answer { return { next_page: next_page, status: 303, errors: [],     typed: {}    }; }
+function answer_errors   (errors: string[], typed: Record<string, string>):  T_Answer { return { next_page: '',        status: 400, errors: errors, typed: typed }; }
+
+/* Collects everything that is wrong, so all of it can be fixed in one go. */
+function read_new_part(form: FormData, choices: FORM_TChoices): T_NewPart
+{
+    const kind: undefined | DB_TKind             = kind_find(text(form, 'kind'));
+    const base: FORM_TResult<DB_TComponentInput> = parseComponent(form, choices);
+
+    if (kind === undefined) {
+        return { errors: [...base.errors, 'Pick what kind of part this is.'] };         // without a kind, we don't know which questions to check
+    }
+
+    const subtype: FORM_TSubtypeResult = parseSubtype(form, kind);
+    return { kind: kind, base: base.value, values: subtype.values, errors: [...base.errors, ...subtype.errors] };
+}
+
+async function add_part(form: FormData, choices: FORM_TChoices): Promise<T_Answer>
+{
+    const typed: Record<string, string> = draftOf(form);
+    const part:  T_NewPart              = read_new_part(form, choices);
+
+    if (part.errors.length > 0) return answer_errors(part.errors, typed);
+
+    try {
+        const id: number = await G12_create_Component(part.base!, part.kind!, part.values!);            // no errors ==> all three are there
+        return answer_open_page(`/component/${id}?added=1`);
+    }
+    catch (problem: unknown) {
+        console.error(problem);
+        return answer_errors(['The part could not be saved. Try again.'], typed);
+    }
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual "Add a part" Page
 
+/* 1. Who is it? */
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null || !actor.is_staff) return Astro.redirect('/login?need=staff&next=' + encodeURIComponent(Astro.url.pathname));
 
+/* 2. What can be picked in the form? */
 const [categories, parts]: [DB_TCategoryOption[], DB_TComponentOption[]] = await Promise.all([G12_get_CategoryOptions(), G12_get_ComponentOptions()]);
 
-let errors: string[]               = [];
-let typed:  Record<string, string> = {};                    // what was typed, so a mistake doesn't empty the form
+/* 3. Did they send it? */
+let answer: T_Answer = answer_nothing();
 
 if (Astro.request.method === 'POST') {
-    const form: FormData = await Astro.request.formData();
-    typed = draftOf(form);
+    answer = await add_part(await Astro.request.formData(), choices_make(categories, parts));
 
-    const kind:   undefined | DB_TKind             = kind_find(typed.kind);
-    const base:   FORM_TResult<DB_TComponentInput> = parseComponent(form, choices_make(categories, parts));
-    let   values: undefined | FORM_TSubtypeValues  = undefined;
-
-    errors.push(...base.errors);
-
-    if (kind === undefined) {
-        errors.push('Pick what kind of part this is.');
-    }
-    else {
-        const subtype: FORM_TSubtypeResult = parseSubtype(form, kind);
-        errors.push(...subtype.errors);
-        values = subtype.values;
-    }
-
-    if (errors.length === 0) {
-        try {
-            const id: number = await G12_create_Component(base.value!, kind!, values!);     // no errors ==> all three are there
-            return Astro.redirect(`/component/${id}?added=1`);
-        }
-        catch (problem: unknown) {
-            console.error(problem);
-            errors.push('The part could not be saved. Try again.');
-        }
-    }
-    Astro.response.status = 400;
+    if (answer.next_page !== '') return Astro.redirect(answer.next_page, 303);
+    Astro.response.status = answer.status;
 }
+const { errors, typed }: T_Answer = answer;
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [

@@ -31,16 +31,35 @@ import { TOO_BIG, upload_too_big, uploads_read }                                
  *
  * There are two kinds of tickets: a refund for an order, or just a message.
  * The conversation in a ticket is on its own page, src/pages/requests/[id].astro
+ *
+ * What happens when somebody sends one of the two forms?
+ *
+ * 1. It is sent to this same page, and on_form_sent() reads it. If the files are too big, it stops right there.
+ * 2. start_ticket() saves the ticket. Only the refund form has an order_id, so that's how it knows which form it was.
+ * 3. It gives back a T_Answer: either the number of the new ticket, or what went wrong.
  */
 
 
 // ══════════════════════════════════════════════
 // MARK: - Types
 
+/* What was in the form, so a mistake doesn't empty it. */
+type T_Draft = {
+    message:  string;
+    order_id: null | string;                                // the order that is picked.  null ==> it's about the other form
+};
+
+/* What we answer to a form. */
 type T_Answer = {
     ticket_id: null | number;                               // the new ticket.  null ==> there is none, then there's an error
-    status:    number;
+    status:    number;                                      // the HTTP status, 200 ==> all good
     error:     string;
+    draft:     T_Draft;
+};
+
+type T_Tickets = {
+    tickets: DB_TTicket[];
+    orders:  DB_TOrder[];
 };
 
 type T_Statement = {
@@ -57,10 +76,8 @@ type T_Statement = {
 const MESSAGE_MAX: number = 500;                            // letters
 const TICKET_NO:   RegExp = /^(?:ticket)?\s*#?\s*(\d{1,9})$/i;                      // '12', '#12', 'Ticket 12'
 
-function answer_error(status: number, error: string): T_Answer { return { ticket_id: null, status: status, error: error }; }
-
 /* What was typed into the search box ==> the ticket's number, if it's one that this user may open. */
-async function wanted_find(wanted: string, actor: DB_TActor): Promise<null | number>
+async function find_wanted_ticket(wanted: string, actor: DB_TActor): Promise<null | number>
 {
     const match: null | RegExpMatchArray = wanted.match(TICKET_NO);
     if (match === null) return null;
@@ -68,24 +85,6 @@ async function wanted_find(wanted: string, actor: DB_TActor): Promise<null | num
     const id: number = Number(match[1]);
     if (await G12_find_Ticket(id, actor) === undefined) return null;
     else                                                return id;
-}
-
-/* Saves a new ticket. Only the refund form has an order_id. */
-async function ticket_start(customer_id: number, form: FormData, message: string): Promise<T_Answer>
-{
-    const is_refund: boolean       = form.has('order_id');
-    const order_id:  null | number = whole(form, 'order_id');
-    const uploads:   T_Uploads     = await uploads_read(form);
-
-    if (message === '')       return answer_error(400, is_refund ? 'Say why you want a refund.' : 'Write a message first.');
-    if (uploads.error !== '') return answer_error(400, `${uploads.error} Pick your files again.`);
-
-    let ticket_id: null | number = null;
-    if      (!is_refund)        ticket_id = await G12_ask_Help  (customer_id,           message, uploads.files);
-    else if (order_id !== null) ticket_id = await G12_ask_Refund(customer_id, order_id, message, uploads.files);
-
-    if (ticket_id === null) return answer_error(409, 'You can ask for a refund once per order, after it is delivered.');
-    else                    return { ticket_id: ticket_id, status: 303, error: '' };
 }
 
 /* Only delivered orders that they haven't asked about yet. */
@@ -102,53 +101,106 @@ function refundable_find(orders: DB_TOrder[]): DB_TOrder[]
 
 
 // ══════════════════════════════════════════════
+// MARK: - The two forms
+
+/* The kinds of T_Answer. */
+function answer_nothing   (draft: T_Draft):                                T_Answer { return { ticket_id: null,      status: 200,    error: '',    draft: draft }; }
+function answer_new_ticket(ticket_id: number, draft: T_Draft):             T_Answer { return { ticket_id: ticket_id, status: 303,    error: '',    draft: draft }; }
+function answer_error     (status: number, error: string, draft: T_Draft): T_Answer { return { ticket_id: null,      status: status, error: error, draft: draft }; }
+
+function read_draft(form: FormData): T_Draft
+{
+    return {
+        message:  paragraph(form, 'message', MESSAGE_MAX),
+        order_id: form.has('order_id') ? String(whole(form, 'order_id')) : null,
+    };
+}
+
+async function start_ticket(customer_id: number, form: FormData, draft: T_Draft): Promise<T_Answer>
+{
+    const is_refund: boolean       = form.has('order_id');
+    const order_id:  null | number = whole(form, 'order_id');
+    const uploads:   T_Uploads     = await uploads_read(form);
+
+    if (draft.message === '') return answer_error(400, is_refund ? 'Say why you want a refund.' : 'Write a message first.', draft);
+    if (uploads.error !== '') return answer_error(400, `${uploads.error} Pick your files again.`, draft);
+
+    let ticket_id: null | number = null;
+    if      (!is_refund)        ticket_id = await G12_ask_Help  (customer_id,           draft.message, uploads.files);
+    else if (order_id !== null) ticket_id = await G12_ask_Refund(customer_id, order_id, draft.message, uploads.files);
+
+    if (ticket_id === null) return answer_error(409, 'You can ask for a refund once per order, after it is delivered.', draft);
+    else                    return answer_new_ticket(ticket_id, draft);
+}
+
+/* first_draft: what the form shows if we can't read what they sent */
+async function on_form_sent(customer_id: number, request: Request, first_draft: T_Draft): Promise<T_Answer>
+{
+    if (upload_too_big(request)) return answer_error(413, TOO_BIG, first_draft);        // so big that we don't even read it
+
+    const form: FormData = await request.formData();
+    return start_ticket(customer_id, form, read_draft(form));
+}
+
+
+
+
+// ══════════════════════════════════════════════
+// MARK: - From the database
+
+async function load_tickets(actor: DB_TActor): Promise<T_Tickets>
+{
+    if (!actor.is_customer) {                               // only customers have any
+        return { tickets: [], orders: [] };
+    }
+
+    const [tickets, orders]: [DB_TTicket[], DB_TOrder[]] = await Promise.all([          // all ==> they run together
+        G12_get_CustomerTickets(actor.user_id),
+        G12_get_CustomerOrders(actor.user_id),
+    ]);
+    return { tickets: tickets, orders: orders };
+}
+
+
+
+
+// ══════════════════════════════════════════════
 // MARK: - Actual Tickets Page
 
+/* 1. Who is it? */
 const actor: null | DB_TActor = Astro.locals.actor;
 if (actor === null) return Astro.redirect('/login?next=' + encodeURIComponent(Astro.url.pathname + Astro.url.search));
 
-/* 1. The search box */
+/* 2. Did they search for a ticket? */
 const wanted:       string = (Astro.url.searchParams.get('ticket') ?? '').trim().slice(0, 20);
 let   wanted_error: string = '';
 
 if (wanted !== '' && Astro.request.method === 'GET') {
-    const found: null | number = await wanted_find(wanted, actor);
+    const found: null | number = await find_wanted_ticket(wanted, actor);
     if (found !== null) return Astro.redirect(`/requests/${found}`);
 
     Astro.response.status = 404;
     wanted_error = `You have no ticket “${wanted}”.`;
 }
 
-/* 2. The two forms */
-let error: string        = '';
-let draft: string        = '';                                              // the message, so a mistake doesn't empty the box
-let asked: null | string = Astro.url.searchParams.get('order');             // the order that is picked.  null ==> it's about the other form
+/* 3. Did they send one of the two forms? */
+const first_draft: T_Draft  = { message: '', order_id: Astro.url.searchParams.get('order') };       // ?order=3 ==> order 3 is picked already
+let   answer:      T_Answer = answer_nothing(first_draft);
 
 if (Astro.request.method === 'POST' && actor.is_customer) {
-    if (upload_too_big(Astro.request)) {                    // so big that we don't even read it
-        Astro.response.status = 413;
-        error = TOO_BIG;
-    }
-    else {
-        const form: FormData = await Astro.request.formData();
-        asked = form.has('order_id') ? String(whole(form, 'order_id')) : null;
-        draft = paragraph(form, 'message', MESSAGE_MAX);
+    answer = await on_form_sent(actor.user_id, Astro.request, first_draft);
 
-        const answer: T_Answer = await ticket_start(actor.user_id, form, draft);
-        if (answer.ticket_id !== null) return Astro.redirect(`/requests/${answer.ticket_id}`, 303);
-
-        Astro.response.status = answer.status;
-        error = answer.error;
-    }
+    if (answer.ticket_id !== null) return Astro.redirect(`/requests/${answer.ticket_id}`, 303);
+    Astro.response.status = answer.status;
 }
 
-/* 3. The page */
-let data: [DB_TTicket[], DB_TOrder[]] = [[], []];           // only customers have any
-if (actor.is_customer) {
-    data = await Promise.all([G12_get_CustomerTickets(actor.user_id), G12_get_CustomerOrders(actor.user_id)]);
-}
-const [tickets, orders]: [DB_TTicket[], DB_TOrder[]] = data;
-const refundable:        DB_TOrder[]                 = refundable_find(orders);
+/* 4. What do we show? */
+const error: string        = answer.error;
+const draft: string        = answer.draft.message;
+const asked: null | string = answer.draft.order_id;
+
+const { tickets, orders }: T_Tickets   = await load_tickets(actor);
+const refundable:          DB_TOrder[] = refundable_find(orders);
 
 /* For "SQL behind this page", at the bottom. */
 const statements: T_Statement[] = [
